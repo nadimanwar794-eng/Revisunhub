@@ -363,32 +363,44 @@ export const getMaxReadingSeconds = (level: number): number => {
   return base + (level - 8) * 60;
 };
 
-export const getLevelTopBarEffects = (lvl: LevelInfo): Array<{id:string;enabled:boolean;color:string;speed?:number;opacity?:number}> => {
+export const DEFAULT_LEVEL_ANIMATION_SPEED = 0.45;
+
+export const clampLevelAnimationSpeed = (speed?: number): number => {
+  if (typeof speed !== 'number' || !Number.isFinite(speed)) return DEFAULT_LEVEL_ANIMATION_SPEED;
+  return Math.max(0.15, Math.min(3, Number(speed.toFixed(2))));
+};
+
+export const getLevelTopBarEffects = (
+  lvl: LevelInfo,
+  speedMultiplier?: number
+): Array<{id:string;enabled:boolean;color:string;speed?:number;opacity?:number}> => {
   const c = lvl.color;
   const g = lvl.glowColor;
+  const m = clampLevelAnimationSpeed(speedMultiplier);
+  const sp = (base: number) => Math.max(0.1, Math.min(6, Number((base * m).toFixed(2))));
   switch (lvl.animationIntensity) {
     case 0: return [];
     case 1:
-      return [{ id: 'shimmer-forward', enabled: true, color: c, speed: 3, opacity: 0.3 }];
+      return [{ id: 'shimmer-forward', enabled: true, color: c, speed: sp(0.9), opacity: 0.3 }];
     case 2:
       return [
-        { id: 'shimmer-forward', enabled: true, color: c, speed: 2, opacity: 0.5 },
-        { id: 'glow-bottom',     enabled: true, color: g, speed: 1.5, opacity: 0.6 },
+        { id: 'shimmer-forward', enabled: true, color: c, speed: sp(0.95), opacity: 0.5 },
+        { id: 'glow-bottom',     enabled: true, color: g, speed: sp(0.85), opacity: 0.6 },
       ];
     case 3:
       return [
-        { id: 'shimmer-forward', enabled: true, color: c, speed: 1.5 },
-        { id: 'shimmer-reverse', enabled: true, color: c, speed: 2 },
-        { id: 'glow-both',       enabled: true, color: g, speed: 1 },
-        { id: 'sparkle-top',     enabled: true, color: c, speed: 1 },
+        { id: 'shimmer-forward', enabled: true, color: c, speed: sp(1.0) },
+        { id: 'shimmer-reverse', enabled: true, color: c, speed: sp(0.9) },
+        { id: 'glow-both',       enabled: true, color: g, speed: sp(0.85) },
+        { id: 'sparkle-top',     enabled: true, color: c, speed: sp(0.85) },
       ];
     case 4:
       return [
-        { id: 'shimmer-forward', enabled: true, color: c, speed: 1 },
-        { id: 'shimmer-reverse', enabled: true, color: c, speed: 1.2 },
-        { id: 'glow-both',       enabled: true, color: g, speed: 0.8 },
-        { id: 'sparkle-full',    enabled: true, color: c, speed: 0.8 },
-        { id: 'sparkle-top',     enabled: true, color: '#fbbf24', speed: 1.2 },
+        { id: 'shimmer-forward', enabled: true, color: c, speed: sp(1.05) },
+        { id: 'shimmer-reverse', enabled: true, color: c, speed: sp(0.95) },
+        { id: 'glow-both',       enabled: true, color: g, speed: sp(0.9) },
+        { id: 'sparkle-full',    enabled: true, color: c, speed: sp(0.85) },
+        { id: 'sparkle-top',     enabled: true, color: '#fbbf24', speed: sp(0.9) },
       ];
     default: return [];
   }

@@ -11,9 +11,10 @@
     "scripts"
   ],
   "scripts": {
-    "dev": "vite artifacts/iic-study-app-replit --config artifacts/iic-study-app-replit/vite.config.ts --host 0.0.0.0 --port 3000",
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "vite build artifacts/iic-study-app-replit --config artifacts/iic-study-app-replit/vite.config.ts",
-    "android:sync": "npm run build && ([ -d android ] || npx cap add android) && cp mobile/android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml && cp mobile/android-overrides/build.gradle android/app/build.gradle && cp mobile/android-overrides/styles.xml android/app/src/main/res/values/styles.xml && npx cap sync android",
+    "android:sync": "npm run build && ([ -d android ] || npx cap add android) && cp mobile/android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml && cp mobile/android-overrides/build.gradle android/app/build.gradle && cp mobile/android-overrides/styles.xml android/app/src/main/res/values/styles.xml && mkdir -p android/app/src/main/res/values-v35 && cp mobile/android-overrides/values-v35/styles.xml android/app/src/main/res/values-v35/styles.xml && cp mobile/android-overrides/MainActivity.java android/app/src/main/java/com/nsta/studyapp/MainActivity.java && npx cap sync android",
     "typecheck:libs": "tsc --build",
     "typecheck": "npm run typecheck:libs && tsc -p artifacts/iic-study-app-replit/tsconfig.json --noEmit",
     "lint": "tsc --build"
@@ -33,6 +34,10 @@
     "@capacitor/core": "7",
     "@capacitor/splash-screen": "7",
     "@capacitor/status-bar": "7",
-    "@supabase/supabase-js": "^2.120.0"
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/express": "^5.0.6",
+    "@types/nodemailer": "^8.0.2",
+    "express": "^5.3.0",
+    "nodemailer": "^10.6.5"
   }
 }

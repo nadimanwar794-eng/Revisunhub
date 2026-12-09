@@ -9,6 +9,7 @@ import { pedroSpeak, stopPedroVoice, getPedroVoiceMuted, setPedroVoiceMuted } fr
 
 export interface PedroAuthGuideProps {
   mode: 'LOGIN' | 'SIGNUP' | 'RECOVERY';
+  recoveryStep?: 1 | 2;
   onSwitchMode: (mode: 'LOGIN' | 'SIGNUP' | 'RECOVERY') => void;
   highlightedField?: string | null;
   onSelectFieldHighlight?: (field: string | null) => void;
@@ -49,24 +50,24 @@ const LOGIN_TOUR_STEPS: TourStep[] = [
     isPointing: true,
   },
   {
-    field: 'google_btn',
-    label: '4. Google Sign-in (1-Click)',
-    speech: 'Ya fir direct Google Sign-in button dabakar bina password ke 1 click me login karein!',
-    pose: 'pointing',
-    isPointing: true,
-  },
-  {
     field: 'recovery',
-    label: '5. Recovery',
-    speech: 'Agar kabhi password bhool jayein, toh yahan Recovery dabakar bina password ke login kar sakte hain!',
+    label: '4. Forgot Password (Gmail OTP)',
+    speech: 'Agar kabhi password bhool jayein, toh yahan Forgot Password OTP dabakar apne registered Gmail par 6-digit OTP mangwa sakte hain!',
     pose: 'pointing',
     isPointing: true,
   },
   {
     field: 'signup',
-    label: '6. Sign Up',
-    speech: 'Aur agar aap naye student hain, toh yahan Sign Up par click karke naya account banayein!',
+    label: '5. Create Account',
+    speech: 'Agar aap naye student hain, toh yahan Create Account par click karke naya account banayein!',
     pose: 'wave',
+    isPointing: true,
+  },
+  {
+    field: 'guest_btn',
+    label: '6. Continue as Guest',
+    speech: 'Ya bina account banaye seedha app try karne ke liye Continue as Guest par tap karein!',
+    pose: 'pointing',
     isPointing: true,
   },
 ];
@@ -82,14 +83,14 @@ const SIGNUP_TOUR_STEPS: TourStep[] = [
   {
     field: 'signup_mobile',
     label: '2. Mobile Number',
-    speech: 'Yahan apna 10-digit mobile number daalein taaki OTP aur updates mil sakein!',
+    speech: 'Yahan apna 10-digit mobile number daalein taaki account login aur updates aasaan rahein!',
     pose: 'pointing',
     isPointing: true,
   },
   {
     field: 'signup_email',
-    label: '3. Email Address',
-    speech: 'Yahan apna active email address enter karein!',
+    label: '3. Active Gmail / Email',
+    speech: 'Yahan apna active Gmail address enter karein — password bhoolne par 6-digit OTP isi Gmail par aayega!',
     pose: 'pointing',
     isPointing: true,
   },
@@ -101,57 +102,68 @@ const SIGNUP_TOUR_STEPS: TourStep[] = [
     isPointing: true,
   },
   {
-    field: 'signup_question',
-    label: '5. Security Question',
-    speech: 'Yahan ek simple security question select karein!',
-    pose: 'pointing',
-    isPointing: true,
-  },
-  {
-    field: 'signup_answer',
-    label: '6. Security Answer',
-    speech: 'Aur yahan uska secret answer likhein. Password bhoolne par ye answer aapka account turant open kar dega!',
-    pose: 'pointing',
-    isPointing: true,
-  },
-  {
     field: 'signup_btn',
-    label: '7. CREATE ACCOUNT',
+    label: '5. CREATE ACCOUNT',
     speech: 'Ab CREATE ACCOUNT button dabayein aur 50 bonus credits ke saath padhai shuru karein!',
     pose: 'celebrating',
     isPointing: true,
   },
 ];
 
-const RECOVERY_TOUR_STEPS: TourStep[] = [
+const RECOVERY_STEP1_TOUR_STEPS: TourStep[] = [
   {
     field: 'recovery_id',
-    label: '1. Registered ID / Mobile',
-    speech: 'Yahan apna registered Mobile number, Email ya Student ID enter karein aur FIND ACCOUNT dabayein!',
+    label: '1. Registered Email / Mobile / ID',
+    speech: 'Pehle yahan apna registered Email, Mobile number ya Student ID enter karein!',
     pose: 'pointing',
     isPointing: true,
   },
   {
-    field: 'recovery_answer',
-    label: '2. Security Answer',
-    speech: 'Security question ka sahi answer yahan enter karein aur VERIFY & LOGIN dabakar direct login ho jayein!',
+    field: 'find_btn',
+    label: '2. SEND GMAIL OTP Button',
+    speech: 'Ab SEND GMAIL OTP par click karein — selfstudy.nsta@gmail.com se aapke registered Gmail par 6-digit OTP bheja jayega!',
     pose: 'celebrating',
     isPointing: true,
-  }
+  },
 ];
 
-const GOOGLE_TOUR_STEPS: TourStep[] = [
+const RECOVERY_STEP2_TOUR_STEPS: TourStep[] = [
   {
-    field: 'google_btn',
-    label: 'Google Sign-in (1-Click Login)',
-    speech: 'Google Sign-in se aap bina mobile number ya password enter kiye, sirf 1 click me apne Google account se direct login kar sakte hain!',
+    field: 'recovery_answer',
+    label: '1. 6-Digit Gmail OTP',
+    speech: 'Apne Gmail inbox me aaya 6-digit OTP yahan enter karein!',
+    pose: 'pointing',
+    isPointing: true,
+  },
+  {
+    field: 'recovery_new_password',
+    label: '2. Naya Password Set Karein',
+    speech: 'Ab apna naya password (kam se kam 6 characters) aur Confirm password dono boxes me likhein!',
+    pose: 'pointing',
+    isPointing: true,
+  },
+  {
+    field: 'verify_btn',
+    label: '3. VERIFY OTP & LOGIN',
+    speech: 'Ab VERIFY OTP & LOGIN dabayein — aapka naya password save hokar direct login ho jayega!',
     pose: 'celebrating',
     isPointing: true,
-  }
+  },
+];
+
+const GUEST_TOUR_STEPS: TourStep[] = [
+  {
+    field: 'guest_btn',
+    label: 'Continue as Guest (1-Click)',
+    speech: 'Bina account ya password banaye, sirf 1 click me Continue as Guest dabakar aap turant app try kar sakte hain!',
+    pose: 'celebrating',
+    isPointing: true,
+  },
 ];
 
 export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   mode,
+  recoveryStep = 1,
   onSwitchMode,
   highlightedField,
   onSelectFieldHighlight,
@@ -169,7 +181,7 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   const [showOptionsModal, setShowOptionsModal] = useState<boolean>(false);
 
   // Active tour state
-  const [activeTour, setActiveTour] = useState<'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GOOGLE' | null>(null);
+  const [activeTour, setActiveTour] = useState<'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST' | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
   const tourAutoAdvanceTimerRef = useRef<any>(null);
 
@@ -292,15 +304,15 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   }, [activeTour]);
 
   // Get current tour steps
-  const getTourSteps = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GOOGLE'): TourStep[] => {
+  const getTourSteps = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST'): TourStep[] => {
     if (tourType === 'LOGIN') return LOGIN_TOUR_STEPS;
     if (tourType === 'SIGNUP') return SIGNUP_TOUR_STEPS;
-    if (tourType === 'GOOGLE') return GOOGLE_TOUR_STEPS;
-    return RECOVERY_TOUR_STEPS;
-  }, []);
+    if (tourType === 'GUEST') return GUEST_TOUR_STEPS;
+    return recoveryStep === 2 ? RECOVERY_STEP2_TOUR_STEPS : RECOVERY_STEP1_TOUR_STEPS;
+  }, [recoveryStep]);
 
   // Run a tour step with automatic advance
-  const runTourStep = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GOOGLE', index: number) => {
+  const runTourStep = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST', index: number) => {
     clearAutoAdvanceTimer();
     const steps = getTourSteps(tourType);
     if (index < 0 || index >= steps.length) return;
@@ -361,10 +373,10 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   }, [getTourSteps, onSelectFieldHighlight, isMuted]);
 
   // Start Tour
-  const startTour = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GOOGLE') => {
+  const startTour = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST') => {
     clearAutoAdvanceTimer();
     setShowOptionsModal(false);
-    const targetMode = tourType === 'GOOGLE' ? 'LOGIN' : tourType;
+    const targetMode = tourType === 'GUEST' ? 'LOGIN' : tourType;
     if (mode !== targetMode) {
       onSwitchMode(targetMode);
     }
@@ -414,7 +426,7 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   // Tap on Pedro Mascot
   const handlePedroClick = () => {
     setShowOptionsModal(true);
-    speak('Haan dost! Main Pedro hoon. Login, Sign Up ya Recovery chunein, main khud ba khud ek-ek field highlight karke samjha dunga!', 'wave');
+    speak('Haan dost! Main Pedro hoon. Log In, Sign Up, Forgot Password OTP ya Guest Mode chunein, main khud ba khud ek-ek field highlight karke samjha dunga!', 'wave');
   };
 
   const currentTourSteps = activeTour ? getTourSteps(activeTour) : [];
@@ -481,7 +493,7 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                  {(activeTour === 'GOOGLE' ? 'GOOGLE AUTH' : activeTour)} GUIDE • STEP {activeStepIndex + 1}/{currentTourSteps.length} (AUTO)
+                  {(activeTour === 'RECOVERY' ? 'GMAIL OTP' : activeTour === 'GUEST' ? 'GUEST MODE' : activeTour)} GUIDE • STEP {activeStepIndex + 1}/{currentTourSteps.length} (AUTO)
                 </span>
               </div>
               <button 
@@ -627,7 +639,7 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-snug">
-                    Pedro automatically Mobile, Password aur Sign In button ko screen par highlight karke bolkar samjhaye ga.
+                    Pedro automatically Mobile/Email, Password, Sign In aur Forgot Password (OTP) button highlight karke bolkar samjhaye ga.
                   </p>
                 </div>
                 <ArrowRight size={16} className="text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all shrink-0" />
@@ -652,62 +664,57 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-snug">
-                    Pura Naam, Mobile, Email, Password aur Security Answer har box ko khud ba khud highlight karega.
+                    Pura Naam, Mobile, Active Gmail (OTP ke liye) aur Password har box ko khud ba khud highlight karega.
                   </p>
                 </div>
                 <ArrowRight size={16} className="text-slate-400 group-hover:text-purple-600 group-hover:translate-x-0.5 transition-all shrink-0" />
               </button>
 
-              {/* Tour 3: Recovery */}
+              {/* Tour 3: Forgot Password (Gmail OTP) */}
               <button
                 type="button"
                 onClick={() => startTour('RECOVERY')}
-                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-rose-50/70 border border-slate-200/80 hover:border-rose-300 text-left transition-all group flex items-center gap-3.5 cursor-pointer shadow-sm hover:shadow"
+                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 text-left transition-all group flex items-center gap-3.5 cursor-pointer shadow-sm hover:shadow"
               >
-                <div className="w-11 h-11 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 group-hover:bg-rose-600 group-hover:text-white transition-colors shadow-sm">
+                <div className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition-colors shadow-sm">
                   <KeyRound size={20} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5">
-                    <span className="text-xs font-black text-slate-900 group-hover:text-rose-900">
-                      Recovery
+                    <span className="text-xs font-black text-slate-900 group-hover:text-indigo-900">
+                      Forgot Password (OTP)
                     </span>
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 border border-rose-200">
-                      Bina Password
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 border border-indigo-200">
+                      Gmail OTP
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-snug">
-                    Bina password ke security question answer se turant account find aur verify karke login karne ka live tour.
+                    Registered Email/Mobile se 6-digit Gmail OTP mangwana, verify karna aur naya password set karna step-by-step samjhayega.
                   </p>
                 </div>
-                <ArrowRight size={16} className="text-slate-400 group-hover:text-rose-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+                <ArrowRight size={16} className="text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
               </button>
 
-              {/* Tour 4: Google Auth Guide */}
+              {/* Tour 4: Continue as Guest */}
               <button
                 type="button"
-                onClick={() => startTour('GOOGLE')}
+                onClick={() => startTour('GUEST')}
                 className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-300 text-left transition-all group flex items-center gap-3.5 cursor-pointer shadow-sm hover:shadow"
               >
-                <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center shrink-0 group-hover:border-emerald-400 group-hover:bg-emerald-50 transition-colors shadow-sm">
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-                  </svg>
+                <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-colors shadow-sm">
+                  <UserIcon size={20} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-0.5">
                     <span className="text-xs font-black text-slate-900 group-hover:text-emerald-900">
-                      Google Auth
+                      Continue as Guest
                     </span>
                     <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200">
-                      1-Click Login
+                      1-Click Try
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-snug">
-                    Bina password ya mobile number ke direct apne Google account se 1 click mein login karein.
+                    Bina account ya password banaye 1 click me Guest mode me app try karne ka direct highlight tour.
                   </p>
                 </div>
                 <ArrowRight size={16} className="text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all shrink-0" />

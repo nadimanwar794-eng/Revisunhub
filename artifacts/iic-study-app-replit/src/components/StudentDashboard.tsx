@@ -10,7 +10,7 @@ import { AdminLucentMediaModal } from './AdminLucentMediaModal';
 import { createPortal } from "react-dom";
 import { FeatureHints, FeatureTipsList } from "./FeatureHints";
 import { TopBarEffectsLayer } from "../utils/topBarEffects";
-import { getLevelInfo, getNextLevelInfo, getLevelProgress, LEVEL_INFO, ACTIVITY_SCORES, getLevelTopBarEffects, getLevelLimitBonus, getLevelDailyLimits, getLevelDailyLimitsWithOverride, getEffectiveDailyLimit, UNLIMITED, getMaxReadingSeconds, getLevelCoinReward, getLevelSubTier, getSubTierRewardSummary, SUB_TIER_COIN_REWARD } from "../utils/levelSystem";
+import { getLevelInfo, getNextLevelInfo, getLevelProgress, LEVEL_INFO, ACTIVITY_SCORES, getLevelTopBarEffects, clampLevelAnimationSpeed, getLevelLimitBonus, getLevelDailyLimits, getLevelDailyLimitsWithOverride, getEffectiveDailyLimit, UNLIMITED, getMaxReadingSeconds, getLevelCoinReward, getLevelSubTier, getSubTierRewardSummary, SUB_TIER_COIN_REWARD } from "../utils/levelSystem";
 import { tryEarnScore, awardMilestone, getDailyScoreEarned, DAILY_SCORE_LIMIT, getDailyScoreLimit, getActiveBoost, getCombinedBoost, logScoreActivity, getUserScoreMultiplier, subtractDailyScore } from "../utils/scoreSystem";
 import { ScoreHistoryDashboard } from "./ScoreHistoryDashboard";
 import { StudentProgressDashboard } from "./StudentProgressDashboard";
@@ -1268,6 +1268,12 @@ export const StudentDashboard: React.FC<Props> = ({
   const isCommunityUnlocked = true;
   const isMcqHubUnlocked = true;
 
+  // Sync global CSS variable for level badge & accent animations with admin speed setting
+  useEffect(() => {
+    const speed = clampLevelAnimationSpeed(settings?.levelAnimationSpeed);
+    document.documentElement.style.setProperty('--level-anim-speed', String(speed));
+  }, [settings?.levelAnimationSpeed]);
+
   // Active Top Bar Effects (Custom user animation -> Admin configured Top Bar Effects -> Level fallback)
   const activeTopBarEffects = React.useMemo(() => {
     if (levelAnimOff) return [];
@@ -1284,8 +1290,8 @@ export const StudentDashboard: React.FC<Props> = ({
       return adminEffects;
     }
     const effLvl = (user.role === 'ADMIN' || user.role === 'SUB_ADMIN') ? LEVEL_INFO[14] : _userLevelInfo;
-    return getLevelTopBarEffects(effLvl);
-  }, [levelAnimOff, user.customAnimation, user.role, _userLevelInfo, settings?.topBarEffects]);
+    return getLevelTopBarEffects(effLvl, settings?.levelAnimationSpeed);
+  }, [levelAnimOff, user.customAnimation, user.role, _userLevelInfo, settings?.topBarEffects, settings?.levelAnimationSpeed]);
 
   // Active Profile Card Effects (Admin Profile Card Effects -> Admin Top Bar Effects -> Active Top Bar Effects)
   const activeProfileEffects = React.useMemo(() => {

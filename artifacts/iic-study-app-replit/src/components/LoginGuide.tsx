@@ -31,7 +31,7 @@ export const LoginGuide: React.FC<Props> = ({ onClose }) => {
                         <div>
                             <h4 className="font-bold text-slate-800">पासवर्ड भूल गए?</h4>
                             <p className="text-xs text-slate-600 mt-1">
-                                नीचे दिए गए <strong>"Request Login without Password"</strong> बटन पर क्लिक करें। अपना मोबाइल नंबर डालें और रिक्वेस्ट भेजें। एडमिन अप्रूव करेंगे तो आप सीधे लॉगिन कर पाएंगे।
+                                <strong>"Forgot Password (OTP)"</strong> बटन पर क्लिक करें, अपना Email/Mobile डालें और आपके Gmail पर आए 6-digit OTP से नया पासवर्ड सेट करें।
                             </p>
                         </div>
                     </div>

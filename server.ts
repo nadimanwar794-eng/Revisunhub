@@ -1,0 +1,103 @@
+import express from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import {
+  getOtpServiceStatus,
+  handleSendGmailOtp,
+  handleVerifyGmailOtp,
+} from './server/gmailOtp.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const ALLOWED_ORIGINS = new Set(
+  [
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+    'https://nsta20-xi.vercel.app',
+    ...(process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  ]
+);
+
+function getClientIp(req: express.Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length > 0) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  // Scoped CORS for /api/auth/* (supports web app, Vercel backend, and Capacitor Android APK)
+  app.use('/api/auth', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.run.app') || origin.endsWith('.vercel.app'))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.use('/api/auth', express.json({ limit: '16kb' }));
+
+  app.get('/api/auth/otp-status', (_req, res) => {
+    res.json(getOtpServiceStatus());
+  });
+
+  app.post('/api/auth/send-otp', async (req, res) => {
+    const result = await handleSendGmailOtp(req.body || {}, getClientIp(req));
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/verify-otp', (req, res) => {
+    const result = handleVerifyGmailOtp(req.body || {});
+    res.status(result.status).json(result.body);
+  });
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      configFile: path.resolve(__dirname, 'artifacts/iic-study-app-replit/vite.config.ts'),
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'artifacts/iic-study-app-replit/dist/public');
+    app.use(express.static(distDir));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[NSTA Server] Running on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'dev'})`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('[NSTA Server] Failed to start:', err);
+  process.exit(1);
+});

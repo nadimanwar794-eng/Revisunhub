@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User, SystemSettings } from '../types';
-import { getLevelInfo, getNextLevelInfo, getLevelProgress } from '../utils/levelSystem';
+import { getLevelInfo, getNextLevelInfo, getLevelProgress, clampLevelAnimationSpeed } from '../utils/levelSystem';
 import { Zap } from 'lucide-react';
 
 export function formatXpDisplay(num: number): string {
@@ -39,6 +39,9 @@ export const TopBarRow2XpBar: React.FC<TopBarRow2XpBarProps> = ({
   const isLevelAnimDisabled = propLevelAnimOff ?? (() => {
     try { return localStorage.getItem('nst_level_anim_off') === '1'; } catch { return false; }
   })();
+  const levelAnimSpeed = clampLevelAnimationSpeed(settings?.levelAnimationSpeed);
+  const shimmerDur = `${(1.2 / Math.max(0.35, levelAnimSpeed)).toFixed(2)}s`;
+  const binduPulseDur = `${(2 / levelAnimSpeed).toFixed(2)}s`;
   const currentTotalScore = user.totalScore || 0;
   const currentLevelInfo = getLevelInfo(currentTotalScore, settings);
   const nextLevelInfo = getNextLevelInfo(currentTotalScore);
@@ -195,7 +198,7 @@ export const TopBarRow2XpBar: React.FC<TopBarRow2XpBarProps> = ({
                 style={{
                   width: '60%',
                   background: 'linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.95) 50%, transparent 100%)',
-                  animation: shimmerKey > 0 ? 'row2ShimmerSweep 1.2s cubic-bezier(0.4, 0, 0.2, 1) forwards' : 'none',
+                  animation: shimmerKey > 0 ? `row2ShimmerSweep ${shimmerDur} cubic-bezier(0.4, 0, 0.2, 1) forwards` : 'none',
                 }}
               />
             )}
@@ -216,7 +219,7 @@ export const TopBarRow2XpBar: React.FC<TopBarRow2XpBarProps> = ({
               isExpanded ? 'w-2 h-2 sm:w-2.5 sm:h-2.5' : 'w-2.5 h-2.5 sm:w-3 sm:h-3'
             }`}
             style={{
-              animation: isLevelAnimDisabled ? 'none' : 'row2BinduPulse 2s infinite ease-in-out',
+              animation: isLevelAnimDisabled ? 'none' : `row2BinduPulse ${binduPulseDur} infinite ease-in-out`,
               boxShadow: isLevelAnimDisabled ? `0 0 4px ${levelGlow}` : undefined,
             }}
           />

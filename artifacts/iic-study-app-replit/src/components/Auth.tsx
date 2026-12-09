@@ -2,9 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import type { User, SystemSettings } from '../types';
 import { ADMIN_EMAIL } from '../constants';
-import { saveUserToLive, auth, getUserByEmail, getUserByMobileOrId, getUserData, getFreshUserData, getUserByLinkedGoogleUid } from '../firebase';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, setPersistence, browserLocalPersistence, signInAnonymously, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult } from 'firebase/auth';
-import { Lock, User as UserIcon, Phone, Mail, ShieldCheck, KeyRound, Copy, Check, XCircle, HelpCircle, Eye, EyeOff, ShieldQuestion, Loader2, ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { saveUserToLive, auth, getUserByEmail, getUserByMobileOrId, getUserData, getFreshUserData } from '../firebase';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, setPersistence, browserLocalPersistence, signInAnonymously } from 'firebase/auth';
+import { Lock, User as UserIcon, Phone, Mail, ShieldCheck, KeyRound, Copy, Check, XCircle, HelpCircle, Eye, EyeOff, ShieldQuestion, Loader2, ArrowRight, CheckCircle2, Sparkles, RefreshCw } from 'lucide-react';
+import { getApiUrl } from '../utils/nativeAndroid';
 import { LoginGuide } from './LoginGuide';
 import { CustomAlert } from './CustomDialogs';
 import { PedroAuthGuide } from './PedroAuthGuide';
@@ -47,10 +48,6 @@ const getAuthErrorMessage = (error: any, fallback: string) => {
   switch (error?.code) {
     case 'auth/unauthorized-domain':
       return 'Is app domain ko Firebase Auth me authorize nahi kiya gaya. Firebase Console ke Authorized domains me current app domain add karein.';
-    case 'auth/popup-blocked':
-      return 'Google sign-in popup browser ne block kiya. Redirect sign-in try karein.';
-    case 'auth/popup-closed-by-user':
-      return 'Sign-in window band kar di gayi.';
     case 'auth/network-request-failed':
       return 'Network problem hai. Internet check karke dobara try karein.';
     case 'auth/too-many-requests':
@@ -102,8 +99,24 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
 
   const [recoveryUserObj, setRecoveryUserObj] = useState<any>(null);
   const [recoveryStep, setRecoveryStep] = useState<1 | 2>(1);
-  const [userEnteredAnswer, setUserEnteredAnswer] = useState('');
+  const [recoveryOtp, setRecoveryOtp] = useState('');
+  const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
+  const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
+  const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
+  const [otpTargetEmail, setOtpTargetEmail] = useState('');
+  const [otpToken, setOtpToken] = useState('');
+  const [otpSender, setOtpSender] = useState('selfstudy.nsta@gmail.com');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpInfoMsg, setOtpInfoMsg] = useState<string | null>(null);
   const [highlightedField, setHighlightedField] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldown]);
 
   useEffect(() => {
     if (highlightedField) {
@@ -159,118 +172,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     onLogin(safeUser);
   };
 
-  const completeGoogleRedirectLogin = async (firebaseUser: any) => {
-    const userEmail = (firebaseUser.email || '').trim().toLowerCase();
-    const userDisplayName = firebaseUser.displayName || 'Student';
-    const userPhoto = firebaseUser.photoURL || '';
-    const uid = firebaseUser.uid;
-
-    let appUser: any = await withTimeout(getFreshUserData(uid), 8000, null);
-    if (!appUser && userEmail) appUser = await withTimeout(getUserByEmail(userEmail), 8000, null);
-    if (!appUser) appUser = await withTimeout(getUserByLinkedGoogleUid(uid), 8000, null);
-
-    const newUser: User = appUser ? {
-      ...appUser,
-      id: uid,
-      uid,
-      displayId: appUser.displayId || generateUserId(),
-      email: appUser.email || userEmail,
-      name: appUser.name || userDisplayName,
-      provider: 'google',
-      photoURL: userPhoto || appUser.photoURL,
-      profileCompleted: true,
-      securityQuestion: appUser.securityQuestion || DEFAULT_QUESTIONS[0],
-      securityAnswer: appUser.securityAnswer || 'google',
-      credits: typeof appUser.credits === 'number' ? appUser.credits : 50,
-    } : {
-      id: uid,
-      uid,
-      displayId: generateUserId(),
-      name: userDisplayName,
-      email: userEmail,
-      password: '',
-      mobile: '',
-      role: 'STUDENT',
-      createdAt: new Date().toISOString(),
-      credits: (settings && typeof settings.signupBonus === 'number') ? settings.signupBonus : (appSettings?.signupBonus || 50),
-      streak: 1,
-      totalScore: 0,
-      lastLoginDate: new Date().toISOString(),
-      board: 'CBSE',
-      classLevel: '10',
-      provider: 'google',
-      photoURL: userPhoto,
-      avatarChoice: userPhoto ? 'gmail' : 'app',
-      profileCompleted: true,
-      securityQuestion: DEFAULT_QUESTIONS[0],
-      securityAnswer: 'google',
-      progress: {},
-      subscriptionTier: 'FREE',
-      isPremium: false,
-      studyMode: 'CREDIT',
-    };
-
-    // Auth should succeed even when a Firestore/RTDB mirror is temporarily unavailable.
-    void saveUserToLive(newUser, { immediate: true });
-    localStorage.setItem('nst_current_user', JSON.stringify(newUser));
-    localStorage.setItem('nst_last_user_id', uid);
-    if (!appUser) {
-      try {
-        localStorage.removeItem('nsta_first_assembly_seen');
-        sessionStorage.removeItem('nsta_home_assembly_seen');
-      } catch {}
-    }
-    if (logActivity) logActivity(appUser ? "LOGIN" : "SIGNUP_GOOGLE", appUser ? "Logged In via Google Auth" : "New Student via Google", newUser);
-    triggerLoginSuccess(newUser);
-  };
-
-  useEffect(() => {
-    let active = true;
-    getRedirectResult(auth)
-      .then(async (result) => {
-        if (!active || !result?.user) return;
-        setLoading(true);
-        await completeGoogleRedirectLogin(result.user);
-      })
-      .catch((err) => {
-        if (active && err?.code !== 'auth/no-auth-event') {
-          setError(getAuthErrorMessage(err, 'Google Login fail hua.'));
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
-
-  const handleGoogleAuth = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-
-      // Run persistence in background without blocking synchronous user click gesture:
-      void setPersistence(auth, browserLocalPersistence).catch(() => {});
-
-      // In-App Popup: Keeps user inside the application without navigating away
-      const result = await signInWithPopup(auth, provider);
-      await completeGoogleRedirectLogin(result.user);
-    } catch (err: any) {
-      console.warn('[Auth] Google in-app sign-in error:', err);
-      if (err.code === 'auth/popup-closed-by-user') {
-        // User closed the account selector popup voluntarily
-        setError(null);
-      } else if (err.code === 'auth/popup-blocked') {
-        setError('Google popup window block ho gayi. Kripya browser setting me popups allow karein ya button par dobara tap karein.');
-      } else if (err.code === 'auth/cancelled-popup-request') {
-        // Ignored
-      } else {
-        setError(getAuthErrorMessage(err, 'Google Login fail hua.'));
-      }
-    } finally {
-      setLoading(false);
-    }
+  const maskEmail = (email: string) => {
+    const [localPart, domainPart] = email.split('@');
+    if (!localPart || !domainPart) return email;
+    const visible = localPart.slice(0, Math.min(2, localPart.length));
+    return `${visible}***@${domainPart}`;
   };
 
   const handleContinueAsGuest = () => {
@@ -384,9 +290,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           triggerLoginSuccess(completeUser);
           return;
          } catch (e: any) {
-           setError(getAuthErrorMessage(e, 'Email Login fail hua.'));
-           setLoading(false);
-           return;
+           // Allow fallback lookup in case password was reset via Gmail OTP
+           const code = e?.code || '';
+           if (!['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found'].includes(code)) {
+             setError(getAuthErrorMessage(e, 'Email Login fail hua.'));
+             setLoading(false);
+             return;
+           }
         }
       }
 
@@ -453,13 +363,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           return;
         }
 
-        if (targetUser.provider === 'google' || targetUser.provider === 'gmail') {
-          setError("Yeh account Google se bana hai. 'Google Sign-in' button use karein.");
+        if ((targetUser.provider === 'google' || targetUser.provider === 'gmail') && !targetUser.password) {
+          setError("Is account ka password set nahi hai. 'Forgot Password (OTP)' par click karke Gmail OTP se naya password set karein.");
           setLoading(false);
           return;
         }
 
-        setError("Galat Password! Sahi password enter karein.");
+        setError("Galat Password! Sahi password enter karein ya 'Forgot Password (OTP)' use karein.");
         setLoading(false);
         return;
       }
@@ -480,15 +390,14 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     const cleanEmail = formData.email.trim().toLowerCase();
     const cleanMobile = formData.mobile.trim();
     const cleanPassword = formData.password.trim();
-    const cleanAnswer = formData.securityAnswer.trim().toLowerCase();
 
-    if (!cleanName || !cleanEmail || !cleanPassword || !cleanAnswer) {
-      setError("Sabhi fields aur Security Answer bharna zaroori hai.");
+    if (!cleanName || !cleanEmail || !cleanPassword) {
+      setError("Naam, Email aur Password bharna zaroori hai.");
       return;
     }
 
     if (!validateEmail(cleanEmail)) {
-      setError("Valid email address enter karein.");
+      setError("Valid Gmail / Email address enter karein.");
       return;
     }
 
@@ -513,8 +422,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         email: cleanEmail,
         mobile: cleanMobile,
         password: cleanPassword,
-        securityQuestion: formData.securityQuestion,
-        securityAnswer: cleanAnswer,
+        securityQuestion: formData.securityQuestion || DEFAULT_QUESTIONS[0],
+        securityAnswer: '',
         role: 'STUDENT',
         isGuest: false,
         isAnonymous: false,
@@ -569,13 +478,34 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
+  const requestGmailOtpForEmail = async (email: string, name?: string) => {
+    const resp = await fetch(getApiUrl('/api/auth/send-otp'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name: name || 'Student' }),
+    });
+    const data = await resp.json().catch(() => ({ ok: false, message: 'Server response error.' }));
+    if (!resp.ok || !data?.ok) {
+      if (typeof data?.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {
+        setOtpCooldown(data.cooldownSeconds);
+      }
+      throw new Error(data?.message || 'OTP send karne me problem aayi.');
+    }
+    setOtpToken(data.otpToken || '');
+    setOtpSender(data.sender || 'selfstudy.nsta@gmail.com');
+    setOtpCooldown(data.cooldownSeconds || 60);
+    setOtpInfoMsg(`6-digit OTP ${maskEmail(email)} par bhej diya gaya hai.`);
+    return data;
+  };
+
   const handleFindRecoveryAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setOtpInfoMsg(null);
     const identifier = formData.id.trim().toLowerCase();
 
     if (!identifier) {
-      setError("Mobile, Email ya Student ID (NSTA-XXXXXX) enter karein.");
+      setError("Registered Email, Mobile ya Student ID (NSTA-XXXXXX) enter karein.");
       return;
     }
 
@@ -587,98 +517,157 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
       if (identifier.includes('@')) targetUser = await getUserByEmail(identifier);
       if (!targetUser) targetUser = await getUserByMobileOrId(identifier);
 
-      if (targetUser) {
-        if (targetUser.isArchived) {
-          setError("Yeh account deleted hai.");
-          setLoading(false);
-          return;
-        }
-
-        const uid = targetUser.id || targetUser.uid;
-        const freshData = await getUserData(uid);
-        const mergedRecoveryUser = {
-          ...targetUser,
-          ...(freshData || {}),
-          id: uid,
-          uid: uid,
-          email: targetUser.email || freshData?.email || (identifier.includes('@') ? identifier : ""),
-          mobile: targetUser.mobile || freshData?.mobile || (!identifier.includes('@') ? identifier : "")
-        };
-
-        setRecoveryUserObj(mergedRecoveryUser);
-        setRecoveryStep(2);
-      } else {
+      if (!targetUser) {
         setError("Is detail se koi account nahi mila.");
+        return;
       }
-    } catch {
-      setError("Account search karte waqt samasya aayi.");
+
+      if (targetUser.isArchived) {
+        setError("Yeh account deleted hai.");
+        return;
+      }
+
+      const uid = targetUser.id || targetUser.uid;
+      const freshData = await getUserData(uid);
+      const resolvedEmail = (
+        freshData?.email ||
+        targetUser.email ||
+        (identifier.includes('@') ? identifier : '')
+      ).trim().toLowerCase();
+
+      if (!resolvedEmail || !resolvedEmail.includes('@')) {
+        setError("Is account ke saath koi Gmail/Email linked nahi hai. Admin se contact karein.");
+        return;
+      }
+
+      const mergedRecoveryUser = {
+        ...targetUser,
+        ...(freshData || {}),
+        id: uid,
+        uid: uid,
+        email: resolvedEmail,
+        mobile: targetUser.mobile || freshData?.mobile || (!identifier.includes('@') ? identifier : "")
+      };
+
+      await requestGmailOtpForEmail(resolvedEmail, mergedRecoveryUser.name);
+      setRecoveryUserObj(mergedRecoveryUser);
+      setOtpTargetEmail(resolvedEmail);
+      setRecoveryOtp('');
+      setRecoveryNewPassword('');
+      setRecoveryConfirmPassword('');
+      setRecoveryStep(2);
+    } catch (err: any) {
+      setError(err?.message || "OTP bhejne me samasya aayi. Dobara try karein.");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleVerifyAnswerSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResendOtp = async () => {
+    if (otpCooldown > 0 || !otpTargetEmail || loading) return;
     setError(null);
-    const entered = userEnteredAnswer.trim().toLowerCase();
-    const originalAnswer = (recoveryUserObj?.securityAnswer || '').trim().toLowerCase();
-
-    if (!entered) {
-      setError("Apna security answer enter karein.");
-      return;
-    }
-
-    if (originalAnswer && entered === originalAnswer) {
-      setLoading(true);
-      try {
-        const validId = recoveryUserObj.id || recoveryUserObj.uid;
-        let freshProfile = await getFreshUserData(validId);
-        const raw = freshProfile || recoveryUserObj;
-
-        const completeUser: User = {
-          ...raw,
-          id: validId,
-          uid: validId,
-          displayId: raw.displayId || recoveryUserObj.displayId || validId.slice(0, 8)?.toUpperCase(),
-          name: raw.name || recoveryUserObj.name || "Student",
-          email: raw.email || recoveryUserObj.email || "",
-          mobile: raw.mobile || recoveryUserObj.mobile || "",
-          securityQuestion: raw.securityQuestion || recoveryUserObj.securityQuestion || DEFAULT_QUESTIONS[0],
-          securityAnswer: originalAnswer,
-          role: raw.role || "STUDENT",
-          board: raw.board || "CBSE",
-          classLevel: raw.classLevel || "10",
-          credits: typeof raw.credits === 'number' ? raw.credits : 50,
-          streak: raw.streak ?? 1,
-          totalScore: raw.totalScore ?? 0,
-          profileCompleted: true,
-          provider: raw.provider || 'recovery'
-        };
-
-        if (!await saveUserToLive(completeUser, { immediate: true })) throw new Error('Account could not be saved to the backend.');
-        localStorage.setItem('nst_current_user', JSON.stringify(completeUser));
-        localStorage.setItem('nst_last_user_id', validId);
-
-        if (logActivity) logActivity("INSTANT_SECURITY_LOGIN", "Login via Security Answer", completeUser);
-        setLoading(false);
-        triggerLoginSuccess(completeUser);
-      } catch {
-        setLoading(false);
-        setError("Recovery session restore fail hua.");
-      }
-    } else {
-      setError("Galat Answer! Sahi answer likhein.");
+    setLoading(true);
+    try {
+      await requestGmailOtpForEmail(otpTargetEmail, recoveryUserObj?.name);
+    } catch (err: any) {
+      setError(err?.message || 'OTP dobara bhejne me samasya aayi.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const GoogleBrandIcon = () => (
-    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z" />
-      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z" />
-      <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z" />
-      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z" />
-    </svg>
-  );
+  const handleVerifyOtpAndResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleanOtp = recoveryOtp.replace(/\D/g, '').trim();
+    const nextPass = recoveryNewPassword.trim();
+    const confirmPass = recoveryConfirmPassword.trim();
+
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setError("Gmail par aaya 6-digit OTP enter karein.");
+      return;
+    }
+    if (nextPass.length < 6) {
+      setError("Naya password kam se kam 6 characters ka hona chahiye.");
+      return;
+    }
+    if (nextPass !== confirmPass) {
+      setError("Naya password aur Confirm password match nahi kar rahe.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const resp = await fetch(getApiUrl('/api/auth/verify-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: otpTargetEmail,
+          otp: cleanOtp,
+          otpToken,
+        }),
+      });
+      const data = await resp.json().catch(() => ({ ok: false, verified: false, message: 'Verification fail hui.' }));
+
+      if (!resp.ok || !data?.verified) {
+        setError(data?.message || "Galat ya expired OTP! Dobara check karein.");
+        setLoading(false);
+        return;
+      }
+
+      const validId = recoveryUserObj.id || recoveryUserObj.uid;
+      const freshProfile = await getFreshUserData(validId);
+      const raw = freshProfile || recoveryUserObj;
+
+      // Best-effort sync with Firebase Auth password when old password is available
+      if (otpTargetEmail && raw.password) {
+        try {
+          const cred = await signInWithEmailAndPassword(auth, otpTargetEmail, raw.password);
+          if (cred?.user) {
+            await updatePassword(cred.user, nextPass);
+          }
+        } catch {
+          // Fallback still persists verified password on user profile
+        }
+      }
+
+      const completeUser: User = {
+        ...raw,
+        id: validId,
+        uid: validId,
+        displayId: raw.displayId || recoveryUserObj.displayId || validId.slice(0, 8)?.toUpperCase(),
+        name: raw.name || recoveryUserObj.name || "Student",
+        email: otpTargetEmail,
+        mobile: raw.mobile || recoveryUserObj.mobile || "",
+        password: nextPass,
+        securityQuestion: raw.securityQuestion || recoveryUserObj.securityQuestion || DEFAULT_QUESTIONS[0],
+        securityAnswer: raw.securityAnswer || recoveryUserObj.securityAnswer || "",
+        role: raw.role || "STUDENT",
+        board: raw.board || "CBSE",
+        classLevel: raw.classLevel || "10",
+        credits: typeof raw.credits === 'number' ? raw.credits : 50,
+        streak: raw.streak ?? 1,
+        totalScore: raw.totalScore ?? 0,
+        profileCompleted: true,
+        provider: 'email'
+      };
+
+      if (!await saveUserToLive(completeUser, { immediate: true })) {
+        throw new Error('Password save karne me samasya aayi. Dobara try karein.');
+      }
+      localStorage.setItem('nst_current_user', JSON.stringify(completeUser));
+      localStorage.setItem('nst_last_user_id', validId);
+      localStorage.removeItem('nst_is_guest');
+
+      if (logActivity) logActivity("OTP_PASSWORD_RESET", "Password reset & login via Gmail OTP", completeUser);
+      setLoading(false);
+      triggerLoginSuccess(completeUser);
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || "OTP verification fail hui.");
+    }
+  };
 
   if (view === 'SUCCESS_ID') {
     return (
@@ -771,6 +760,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         <div className="flex items-center">
           <PedroAuthGuide
             mode={view === 'SUCCESS_ID' ? 'LOGIN' : view}
+            recoveryStep={recoveryStep}
             onSwitchMode={(newMode) => {
               setView(newMode);
               setError(null);
@@ -790,27 +780,29 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         <div className="w-full max-w-[405px] my-auto" style={{ perspective: '1000px' }}>
         {view === 'RECOVERY' ? (
           <div className="w-full rounded-3xl bg-white/95 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12),0_1px_3px_rgba(0,0,0,0.04)] border border-slate-200/90 p-5 sm:p-6 flex flex-col items-center relative overflow-hidden">
-            <div className="absolute top-0 left-8 right-8 h-[2.5px] bg-gradient-to-r from-transparent via-rose-500 to-transparent opacity-85" />
-            <div className="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-1.5 shadow-sm border border-rose-100">
-              <KeyRound size={22} />
+            <div className="absolute top-0 left-8 right-8 h-[2.5px] bg-gradient-to-r from-transparent via-indigo-500 to-transparent opacity-85" />
+            <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-1.5 shadow-sm border border-indigo-100">
+              <Mail size={22} />
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mb-0.5 text-center">
-              Instant Recovery
+              Forgot Password (OTP)
             </h2>
             <p className="text-[11px] sm:text-xs font-medium text-slate-500 mb-3.5 text-center">
-              {recoveryStep === 1 ? 'Apna account search karein' : 'Sahi answer se instant login'}
+              {recoveryStep === 1
+                ? 'Registered Email, Mobile ya ID daalein — Gmail OTP milega'
+                : 'Gmail OTP verify karke naya password set karein'}
             </p>
 
             {error && (
-              <div className="w-full mb-3 px-3.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold flex items-center gap-2">
-                <XCircle size={15} className="shrink-0 text-rose-500" />
-                <span className="truncate">{error}</span>
+              <div className="w-full mb-3 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold flex items-start gap-2">
+                <XCircle size={15} className="shrink-0 text-rose-500 mt-0.5" />
+                <span className="leading-snug">{error}</span>
               </div>
             )}
 
             {recoveryStep === 1 && (
               <form onSubmit={handleFindRecoveryAccount} className="w-full space-y-3">
-                <div 
+                <div
                   id="field-recovery_id"
                   className={`relative flex items-center rounded-xl transition-all duration-300 ${
                     highlightedField === 'recovery_id' ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
@@ -818,25 +810,31 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 >
                   {highlightedField === 'recovery_id' && (
                     <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 Mobile, Email ya ID yahan daalein</span>
+                      <span>👉 Registered Email, Mobile ya ID daalein</span>
                     </div>
                   )}
-                  <UserIcon size={16} className="absolute left-3.5 text-slate-400" />
+                  <Mail size={16} className="absolute left-3.5 text-slate-400" />
                   <input
                     name="id"
                     type="text"
                     required
-                    placeholder="Mobile / Email / Student ID"
+                    placeholder="Registered Email / Mobile / Student ID"
                     value={formData.id}
                     onChange={handleChange}
                     onFocus={() => {
                       if (highlightedField === 'recovery_id') setHighlightedField(null);
                     }}
                     className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
+                    autoCapitalize="none"
                   />
                 </div>
 
-                <div 
+                <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-2 text-[11px] text-slate-600">
+                  <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
+                  <span>6-digit OTP <strong className="text-slate-800">{otpSender}</strong> se aapke registered Gmail par aayega.</span>
+                </div>
+
+                <div
                   id="field-find_btn"
                   className={`relative rounded-xl transition-all duration-300 ${
                     highlightedField === 'find_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
@@ -844,7 +842,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 >
                   {highlightedField === 'find_btn' && (
                     <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 Find Account par click karein</span>
+                      <span>👉 Send Gmail OTP par click karein</span>
                     </div>
                   )}
                   <button
@@ -852,7 +850,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                     disabled={loading}
                     className="w-full py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-black tracking-wider text-white bg-slate-900 hover:bg-black shadow-md shadow-slate-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 uppercase cursor-pointer border border-slate-800"
                   >
-                    {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>FIND ACCOUNT</span>}
+                    {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>SEND GMAIL OTP</span>}
                     <ArrowRight size={16} />
                   </button>
                 </div>
@@ -860,16 +858,30 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
             )}
 
             {recoveryStep === 2 && (
-              <div className="w-full space-y-3.5">
-                <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 text-left">
-                  <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">SECURITY QUESTION:</span>
-                  <p className="text-xs sm:text-sm font-bold text-slate-800 mt-0.5">
-                    {recoveryUserObj?.securityQuestion || "Aapka favorite subject kaunsa hai?"}
+              <div className="w-full space-y-3">
+                <div className="p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200/80 text-left space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider">GMAIL OTP SENT</span>
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={otpCooldown > 0 || loading}
+                      className="text-[10px] font-black text-indigo-700 hover:underline disabled:text-slate-400 disabled:no-underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw size={11} />
+                      <span>{otpCooldown > 0 ? `Resend in ${otpCooldown}s` : 'Resend OTP'}</span>
+                    </button>
+                  </div>
+                  <p className="text-xs font-bold text-slate-800">
+                    {otpInfoMsg || `OTP ${maskEmail(otpTargetEmail)} par bhej diya gaya hai.`}
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    From: <span className="font-semibold text-slate-700">{otpSender}</span> · Valid 5 min
                   </p>
                 </div>
 
-                <form onSubmit={handleVerifyAnswerSubmit} className="space-y-3">
-                  <div 
+                <form onSubmit={handleVerifyOtpAndResetSubmit} className="space-y-2.5">
+                  <div
                     id="field-recovery_answer"
                     className={`relative flex items-center rounded-xl transition-all duration-300 ${
                       highlightedField === 'recovery_answer' ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
@@ -877,32 +889,81 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                   >
                     {highlightedField === 'recovery_answer' && (
                       <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                        <span>👉 Secret Answer yahan daalein</span>
+                        <span>👉 6-Digit Gmail OTP yahan daalein</span>
                       </div>
                     )}
-                    <ShieldQuestion size={16} className="absolute left-3.5 text-slate-400" />
+                    <KeyRound size={16} className="absolute left-3.5 text-slate-400" />
                     <input
                       type="text"
+                      inputMode="numeric"
+                      maxLength={6}
                       required
-                      placeholder="Enter Security Answer"
-                      value={userEnteredAnswer}
-                      onChange={(e) => { setUserEnteredAnswer(e.target.value); setError(null); }}
+                      placeholder="Enter 6-Digit Gmail OTP"
+                      value={recoveryOtp}
+                      onChange={(e) => { setRecoveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
                       onFocus={() => {
                         if (highlightedField === 'recovery_answer') setHighlightedField(null);
                       }}
-                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
+                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-mono font-black tracking-[0.25em]"
                     />
                   </div>
 
-                  <div 
+                  <div
+                    id="field-recovery_new_password"
+                    className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                      highlightedField === 'recovery_new_password' ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
+                    }`}
+                  >
+                    {highlightedField === 'recovery_new_password' && (
+                      <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
+                        <span>👉 Naya Password yahan banayein</span>
+                      </div>
+                    )}
+                    <Lock size={15} className="absolute left-3.5 text-slate-400" />
+                    <input
+                      type={showRecoveryPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Naya Password (Min 6 chars)"
+                      value={recoveryNewPassword}
+                      onChange={(e) => { setRecoveryNewPassword(e.target.value); setError(null); }}
+                      onFocus={() => {
+                        if (highlightedField === 'recovery_new_password') setHighlightedField(null);
+                      }}
+                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-10 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setShowRecoveryPassword((v) => !v)}
+                      className="absolute right-3 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+                    >
+                      {showRecoveryPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+
+                  <div className="relative flex items-center rounded-xl">
+                    <Lock size={15} className="absolute left-3.5 text-slate-400" />
+                    <input
+                      type={showRecoveryPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Confirm Naya Password"
+                      value={recoveryConfirmPassword}
+                      onChange={(e) => { setRecoveryConfirmPassword(e.target.value); setError(null); }}
+                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
+                    />
+                  </div>
+
+                  <div
                     id="field-verify_btn"
-                    className={`relative rounded-xl transition-all duration-300 ${
+                    className={`relative rounded-xl transition-all duration-300 pt-0.5 ${
                       highlightedField === 'verify_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
                     }`}
                   >
                     {highlightedField === 'verify_btn' && (
                       <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                        <span>👉 Verify & Login dabayein</span>
+                        <span>👉 Verify OTP & Reset dabayein</span>
                       </div>
                     )}
                     <button
@@ -910,10 +971,18 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                       disabled={loading}
                       className="w-full py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-black tracking-wider text-white bg-slate-900 hover:bg-black shadow-md shadow-slate-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 uppercase cursor-pointer border border-slate-800"
                     >
-                      {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>VERIFY &amp; LOGIN</span>}
+                      {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>VERIFY OTP &amp; LOGIN</span>}
                       <CheckCircle2 size={16} />
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => { setRecoveryStep(1); setError(null); setOtpInfoMsg(null); }}
+                    className="w-full py-1.5 text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    ← Doosra Email / Account try karein
+                  </button>
                 </form>
               </div>
             )}
@@ -922,7 +991,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
               Wapas login screen par jaane ke liye:{' '}
               <button
                 type="button"
-                onClick={() => { setView('LOGIN'); setError(null); }}
+                onClick={() => { setView('LOGIN'); setRecoveryStep(1); setError(null); setOtpInfoMsg(null); }}
                 className="font-black text-slate-900 hover:underline cursor-pointer"
               >
                 Login karein
@@ -1050,25 +1119,25 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
 
                   <div className="relative">
                     {highlightedField === 'recovery' && (
-                      <div className="absolute -top-4 right-0 px-2 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black uppercase tracking-wider shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
-                        <span>👉 Instant Recovery yahan hai</span>
+                      <div className="absolute -top-4 right-0 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] font-black uppercase tracking-wider shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
+                        <span>👉 Forgot Password (OTP) yahan hai</span>
                       </div>
                     )}
-                    <button 
+                    <button
                       id="field-recovery"
-                      type="button" 
-                      onClick={() => { setView('RECOVERY'); setRecoveryStep(1); setError(null); }}
-                      className={`text-rose-700 font-bold transition-all flex items-center gap-1.5 text-[11px] sm:text-xs px-2.5 py-1 rounded-full cursor-pointer border ${
-                        highlightedField === 'recovery' ? 'ring-4 ring-rose-400 bg-rose-100/90 border-rose-300 shadow-md scale-105 font-black' : 'bg-rose-50/80 border-rose-200/70 hover:bg-rose-100 hover:border-rose-300 shadow-2xs'
+                      type="button"
+                      onClick={() => { setView('RECOVERY'); setRecoveryStep(1); setError(null); setOtpInfoMsg(null); }}
+                      className={`text-indigo-700 font-bold transition-all flex items-center gap-1.5 text-[11px] sm:text-xs px-2.5 py-1 rounded-full cursor-pointer border ${
+                        highlightedField === 'recovery' ? 'ring-4 ring-indigo-400 bg-indigo-100/90 border-indigo-300 shadow-md scale-105 font-black' : 'bg-indigo-50/80 border-indigo-200/70 hover:bg-indigo-100 hover:border-indigo-300 shadow-2xs'
                       }`}
                     >
-                      <KeyRound size={12} className="text-rose-600" />
-                      <span>Instant Recovery</span>
+                      <Mail size={12} className="text-indigo-600" />
+                      <span>Forgot Password (OTP)</span>
                     </button>
                   </div>
                 </div>
 
-                <div 
+                <div
                   id="field-login_btn"
                   className={`relative rounded-xl transition-all duration-300 mt-1 ${
                     highlightedField === 'login_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
@@ -1089,33 +1158,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 </div>
               </form>
 
-              <div className="w-full flex items-center my-2 sm:my-2.5">
-                <div className="flex-1 border-t border-slate-200" />
-                <span className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-widest">or</span>
-                <div className="flex-1 border-t border-slate-200" />
-              </div>
-
-              {/* 2. Google Sign-in (1-Click) */}
-              <div id="field-google_btn" className="relative w-full">
-                <button 
-                  type="button" 
-                  onClick={handleGoogleAuth} 
-                  disabled={loading}
-                  className={`w-full py-2.5 sm:py-3 rounded-xl bg-white border border-slate-200/90 hover:bg-slate-50/90 hover:border-slate-300 shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer ${
-                    highlightedField === 'google_btn' ? 'ring-4 ring-emerald-500 bg-emerald-50/70 shadow-[0_0_25px_rgba(16,185,129,0.55)] scale-[1.02] border-emerald-400' : ''
-                  }`}
-                >
-                  <GoogleBrandIcon />
-                  <span>Sign in with Google</span>
-                </button>
-                {highlightedField === 'google_btn' && (
-                  <div className="absolute -top-3.5 right-2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-black uppercase tracking-wider shadow-lg animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                    <span>👉 1-Click Google Sign-In</span>
-                  </div>
-                )}
-              </div>
-
-              {/* 3. Naye user ke liye [ Create Account ] */}
+              {/* 2. Naye user ke liye [ Create Account ] */}
               <div 
                 id="field-signup"
                 className={`text-[11px] sm:text-xs text-slate-500 mt-2 sm:mt-2.5 text-center rounded-xl transition-all duration-300 relative w-full ${
@@ -1144,13 +1187,20 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 <div className="flex-1 border-t border-slate-200" />
               </div>
 
-              {/* 4. Professional & Clean "Continue as Guest" Button (matching Google sign-in style) */}
-              <div className="w-full">
-                <button 
-                  type="button" 
-                  onClick={handleContinueAsGuest} 
+              {/* 4. Professional & Clean "Continue as Guest" Button */}
+              <div id="field-guest_btn" className="relative w-full">
+                {highlightedField === 'guest_btn' && (
+                  <div className="absolute -top-3.5 right-2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-black uppercase tracking-wider shadow-lg animate-bounce flex items-center gap-1 z-30 pointer-events-none">
+                    <span>👉 Bina Account ke 1-Click Guest Try</span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleContinueAsGuest}
                   disabled={loading}
-                  className="w-full py-2.5 sm:py-3 rounded-xl bg-white border border-slate-200/90 hover:bg-slate-50/90 hover:border-slate-300 shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer"
+                  className={`w-full py-2.5 sm:py-3 rounded-xl bg-white border border-slate-200/90 hover:bg-slate-50/90 hover:border-slate-300 shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer ${
+                    highlightedField === 'guest_btn' ? 'ring-4 ring-emerald-500 bg-emerald-50/70 shadow-[0_0_25px_rgba(16,185,129,0.55)] scale-[1.02] border-emerald-400' : ''
+                  }`}
                 >
                   <UserIcon size={16} className="text-slate-500 shrink-0" />
                   <span>Continue as Guest</span>
@@ -1252,7 +1302,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 >
                   {highlightedField === 'signup_email' && (
                     <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 3. Email ID yahan enter karein</span>
+                      <span>👉 3. Active Gmail daalein (OTP ke liye)</span>
                     </div>
                   )}
                   <Mail size={15} className="absolute left-3.5 text-slate-400" />
@@ -1260,7 +1310,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                     name="email"
                     type="email"
                     required
-                    placeholder="Email address"
+                    placeholder="Active Gmail / Email (OTP Recovery ke liye)"
                     value={formData.email}
                     onChange={handleChange}
                     onFocus={() => {
@@ -1270,11 +1320,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                   />
                 </div>
 
-                <div 
+                <div
                   id="field-signup_password"
                   className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_password' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
+                    highlightedField === 'signup_password'
+                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]'
                       : ''
                   }`}
                 >
@@ -1298,65 +1348,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                   />
                 </div>
 
-                <div 
-                  id="field-signup_question"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_question' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_question' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 5. Security Question select karein</span>
-                    </div>
-                  )}
-                  <ShieldQuestion size={15} className="absolute left-3.5 text-slate-400 pointer-events-none" />
-                  <select
-                    name="securityQuestion"
-                    value={formData.securityQuestion}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'signup_question') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-8 py-2 text-xs sm:text-sm text-slate-900 font-medium outline-none transition-all shadow-2xs appearance-none cursor-pointer"
-                  >
-                    {DEFAULT_QUESTIONS.map((q, idx) => (
-                      <option key={idx} value={q}>{q}</option>
-                    ))}
-                  </select>
-                  <div className="absolute right-3.5 pointer-events-none text-slate-400 text-xs">▼</div>
-                </div>
-                
-                <div 
-                  id="field-signup_answer"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_answer' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_answer' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 6. Secret Answer yahan likhein</span>
-                    </div>
-                  )}
-                  <KeyRound size={15} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="securityAnswer"
-                    type="text"
-                    required
-                    placeholder="Secret Answer (Recovery ke liye)"
-                    value={formData.securityAnswer}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'signup_answer') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                  />
+                <div className="px-3 py-1.5 rounded-xl bg-emerald-50/80 border border-emerald-200/70 flex items-center gap-2 text-[10.5px] text-emerald-800 font-medium">
+                  <ShieldCheck size={13} className="text-emerald-600 shrink-0" />
+                  <span>Password bhoolne par aapke registered Gmail par instant 6-digit OTP milega.</span>
                 </div>
 
-                <div 
+                <div
                   id="field-signup_btn"
                   className={`relative rounded-xl transition-all duration-300 mt-1 ${
                     highlightedField === 'signup_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
@@ -1364,7 +1361,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 >
                   {highlightedField === 'signup_btn' && (
                     <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 7. CREATE ACCOUNT dabayein &amp; 50 credits paayein</span>
+                      <span>👉 5. CREATE ACCOUNT dabayein &amp; 50 credits paayein</span>
                     </div>
                   )}
                   <button

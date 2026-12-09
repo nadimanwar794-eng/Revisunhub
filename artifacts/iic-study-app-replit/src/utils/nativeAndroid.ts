@@ -124,8 +124,20 @@ function showExitToast(message: string): void {
 
 let _initialized = false;
 
+async function enforceNonOverlappingStatusBar(color: string): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    await StatusBar.show();
+    await StatusBar.setOverlaysWebView({ overlay: false });
+    await applyNativeStatusBarColor(color);
+  } catch {
+    // Ignore on unsupported platforms
+  }
+}
+
 /**
  * Bootstraps native Android features:
+ * - Forces StatusBar non-overlapping so app headers never collide with system clock/battery
  * - Syncs Android StatusBar color dynamically with <meta name="theme-color">
  * - Hides native splash screen smoothly after web app mounts
  * - Handles Android hardware Back button with history back + double-tap to exit
@@ -137,8 +149,7 @@ export function initNativeAndroid(): void {
   // 1. Sync status bar with current & future theme-color meta tag updates
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const initialColor = themeMeta?.getAttribute('content') || '#030717';
-  void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
-  void applyNativeStatusBarColor(initialColor);
+  void enforceNonOverlappingStatusBar(initialColor);
 
   if (themeMeta) {
     const observer = new MutationObserver(() => {
@@ -150,9 +161,15 @@ export function initNativeAndroid(): void {
     observer.observe(themeMeta, { attributes: true, attributeFilter: ['content'] });
   }
 
-  // 2. Smoothly hide Capacitor native splash screen once JS is mounted
+  // 2. Smoothly hide Capacitor native splash screen once JS is mounted,
+  //    then re-assert non-overlapping status bar in case splash toggled window flags.
   window.setTimeout(() => {
-    void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+    void SplashScreen.hide({ fadeOutDuration: 250 })
+      .catch(() => {})
+      .finally(() => {
+        const currentColor = themeMeta?.getAttribute('content') || '#030717';
+        void enforceNonOverlappingStatusBar(currentColor);
+      });
   }, 350);
 
   // 3. Handle Android hardware Back button cleanly

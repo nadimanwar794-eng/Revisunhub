@@ -3912,22 +3912,22 @@ body.force-desktop-mode {
   inset: 0;
   pointer-events: none;
   background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.4) 50%, transparent 100%);
-  animation: level-badge-shimmer 3s ease-in-out infinite;
+  animation: level-badge-shimmer calc(3s / var(--level-anim-speed, 0.45)) ease-in-out infinite;
 }
 
 /* Level 7-10 Radiant Pulse */
 .level-badge-pulse-active {
-  animation: level-badge-pulse-glow 2.4s ease-in-out infinite;
+  animation: level-badge-pulse-glow calc(2.4s / var(--level-anim-speed, 0.45)) ease-in-out infinite;
 }
 
 /* Level 11-14 Cosmic Aura */
 .level-badge-cosmic-active {
-  animation: level-badge-pulse-glow 1.8s ease-in-out infinite;
+  animation: level-badge-pulse-glow calc(1.8s / var(--level-anim-speed, 0.45)) ease-in-out infinite;
 }
 
 /* Level 15 Supreme Apex */
 .level-badge-l15-apex {
-  animation: level-badge-pulse-glow 1.4s ease-in-out infinite;
+  animation: level-badge-pulse-glow calc(1.4s / var(--level-anim-speed, 0.45)) ease-in-out infinite;
   background: linear-gradient(135deg, rgba(165,243,252,0.25) 0%, rgba(192,132,252,0.3) 50%, rgba(251,191,36,0.25) 100%);
 }
 
@@ -3937,7 +3937,7 @@ body.force-desktop-mode {
   background: linear-gradient(135deg, #090d16 0%, #1e1b4b 35%, #172554 70%, #090d16 100%);
   background-size: 250% 250%;
   border: 1.5px solid rgba(192, 132, 252, 0.85) !important;
-  animation: pinnacle-diamond-shine 3.5s ease infinite !important;
+  animation: pinnacle-diamond-shine calc(3.5s / var(--level-anim-speed, 0.45)) ease infinite !important;
 }
 
 .level-badge-pinnacle-diamond-v::before {
@@ -3951,13 +3951,13 @@ body.force-desktop-mode {
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  animation: level-badge-border-rotate 4s linear infinite;
+  animation: level-badge-border-rotate calc(4s / var(--level-anim-speed, 0.45)) linear infinite;
   pointer-events: none;
 }
 
 .pinnacle-sparkle-icon {
   display: inline-block;
-  animation: pinnacle-sparkle-float 2s ease-in-out infinite;
+  animation: pinnacle-sparkle-float calc(2s / var(--level-anim-speed, 0.45)) ease-in-out infinite;
 }
 
 /* Name badge (Tier badge): 3 types Free, Basic, Ultra */

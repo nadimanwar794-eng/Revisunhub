@@ -1244,6 +1244,7 @@ export interface SystemSettings {
   hiddenChapters?: string[]; // NEW: Granular Chapter Hiding
   hiddenTopBarButtons?: string[]; // NEW: Per-button top bar hide/unhide (CREDITS, LIGHTNING, NOTIFICATION, SALE, STREAK)
   topBarEffects?: Array<{ id: string; enabled: boolean; color: string; speed?: number }>; // Admin-configurable top bar visual effects
+  levelAnimationSpeed?: number; // Admin-configurable global speed multiplier for level animations (0.15 = ultra slow, 0.45 = default smooth, 3 = ultra fast)
   topBarAutoScroll?: boolean; // Auto-scroll the top bar button strip left/right
   topBarAutoScrollInterval?: number; // Seconds between each scroll step (default 3)
   profileBarEffects?: Array<{ id: string; enabled: boolean; color: string; speed?: number }>; // Separate effects for Profile page header card

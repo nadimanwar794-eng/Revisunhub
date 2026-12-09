@@ -14,6 +14,7 @@ import { runAutoPilot, runCommandMode } from '../services/autoPilot';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
 import { saveTopicNotes } from '../utils/revisionTrackerV2';
 import { TOP_BAR_EFFECTS, EFFECT_CATEGORIES, TopBarEffectsLayer } from '../utils/topBarEffects';
+import { LEVEL_INFO, getLevelTopBarEffects, DEFAULT_LEVEL_ANIMATION_SPEED, clampLevelAnimationSpeed } from '../utils/levelSystem';
 import { generateSecureRandomString, generateSecureRandomId } from '../utils/cryptoUtils';
 import { saveChapterData, bulkSaveLinks, checkFirebaseConnection, saveSystemSettings, subscribeToUsers, getUsersPage, subscribeToRecentUsers, rtdb, saveUserToLive, db, getChapterData, saveCustomSyllabus, deleteCustomSyllabus, subscribeToUniversalAnalysis, saveAiInteraction, saveSecureKeys, getSecureKeys, subscribeToApiUsage, subscribeToDrafts, resetAllContent, recoverContentFromCache, checkRecoveryStatus, backupAllContentToFirebase, restoreContentFromFirebaseBackup, rebuildContentIndex, deleteHomeworkEntry, deleteLucentEntry, subscribeToDemands, updateDemandStatus, subscribeGlobalChat, subscribeSupportChat, deleteGlobalMessage, deleteSupportMessage, subscribeAllSupportThreads, sendGlobalMessage, sendSupportMessage, subscribeToCompareAnalytics, deleteCompareAnalyticsByQuery, addCompreBookNote, deleteCompreBookNote, getCompreBookNotes, updateCompreBookNote, getAppFeedbacks, exportBackupAsJson, importBackupFromJson, subscribeSuggestions, adminReplySuggestion, deleteSuggestion, reactToSuggestion, resolvesuggestion, applyNoteCorrection, applyMcqCorrection, applyMcqFullEdit, saveMcqLesson, fetchMcqLesson, deleteMcqLesson, getUserByMobileOrId, VAPID_KEY } from '../firebase'; // IMPORT FIREBASE
 import { getStoredFcmToken, getNotificationPermissionStatus, subscribeUserToPush, dispatchSmartNotification } from './NotificationManager';
@@ -481,6 +482,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
 
   const [activeTab, setActiveTab] = useState<AdminTab>('DASHBOARD');
   const [effectsSubTab, setEffectsSubTab] = useState<'TOPBAR' | 'PROFILE'>('TOPBAR');
+  const [previewAnimLevel, setPreviewAnimLevel] = useState<number>(15);
 
   // --- SMART CRASH PROTECTION: Maintenance State ---
   const [maintenanceData, setMaintenanceData] = useState<MaintenanceState | null>(null);
@@ -7093,9 +7095,174 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
               <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200 shrink-0"><ArrowLeft size={20} /></button>
               <div className="flex-1">
                 <h3 className="text-xl font-black text-slate-800">Animations & Effects</h3>
-                <p className="text-xs text-slate-500">Top Bar + Profile Card — 80+ animations, 100+ colors</p>
+                <p className="text-xs text-slate-500">Level Animation Speed + Top Bar & Profile Card — 80+ animations, 100+ colors</p>
               </div>
             </div>
+
+            {/* ── LEVEL ANIMATION SPEED CONTROLLER ── */}
+            {(() => {
+              const currentLevelSpeed = clampLevelAnimationSpeed(localSettings.levelAnimationSpeed);
+              const previewLvlInfo = LEVEL_INFO.find(l => l.level === previewAnimLevel) || LEVEL_INFO[14];
+              const levelSpeedLabel =
+                currentLevelSpeed <= 0.25 ? 'Ultra Slow'
+                : currentLevelSpeed <= 0.55 ? 'Smooth (Default)'
+                : currentLevelSpeed <= 0.9 ? 'Medium'
+                : currentLevelSpeed <= 1.4 ? 'Normal'
+                : currentLevelSpeed <= 2.2 ? 'Fast'
+                : 'Ultra Fast';
+              const hasCustomEnabledEffects =
+                (localSettings.topBarEffects || []).some(e => e.enabled) ||
+                (localSettings.profileBarEffects || []).some(e => e.enabled);
+              const setLevelSpeed = (val: number) => {
+                setLocalSettings({ ...localSettings, levelAnimationSpeed: clampLevelAnimationSpeed(val) });
+              };
+              const applySpeedToCustomEffects = () => {
+                const syncList = (list?: Array<{ id: string; enabled: boolean; color: string; speed?: number }>) =>
+                  list ? list.map(e => (e.enabled ? { ...e, speed: currentLevelSpeed } : e)) : undefined;
+                setLocalSettings({
+                  ...localSettings,
+                  levelAnimationSpeed: currentLevelSpeed,
+                  topBarEffects: syncList(localSettings.topBarEffects),
+                  profileBarEffects: syncList(localSettings.profileBarEffects),
+                });
+              };
+              const speedPresets = [
+                { label: 'Ultra Slow', val: 0.2 },
+                { label: 'Default', val: DEFAULT_LEVEL_ANIMATION_SPEED },
+                { label: 'Medium', val: 0.8 },
+                { label: 'Normal', val: 1.2 },
+                { label: 'Fast', val: 2.0 },
+                { label: 'Max', val: 3.0 },
+              ];
+              return (
+                <div className="mb-6 rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50/75 via-white to-violet-50/75 p-4 shadow-sm space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                        <Gauge size={20} />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-slate-800">Level Animation Speed</h4>
+                        <p className="text-[11px] text-slate-500">Level Top Bar, Profile Card & Badge animations ki speed kam ya zyada karein</p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl bg-indigo-100 text-indigo-700 text-xs font-black whitespace-nowrap border border-indigo-200">
+                      {levelSpeedLabel} · {currentLevelSpeed}×
+                    </span>
+                  </div>
+
+                  {/* Live Preview Bar + Level Selector */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Live Preview</span>
+                      <div className="flex items-center gap-1">
+                        {[3, 6, 9, 15].map(lvlNum => (
+                          <button
+                            key={lvlNum}
+                            type="button"
+                            onClick={() => setPreviewAnimLevel(lvlNum)}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition-all ${
+                              previewAnimLevel === lvlNum
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            L{lvlNum}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div
+                      className="relative overflow-hidden rounded-xl border border-slate-700/70 shadow-inner"
+                      style={{ height: 42, background: 'linear-gradient(135deg, #090d16 0%, #171536 50%, #0c1222 100%)' }}
+                    >
+                      <TopBarEffectsLayer effects={getLevelTopBarEffects(previewLvlInfo, currentLevelSpeed)} />
+                      <div className="absolute inset-0 flex items-center justify-between px-3 pointer-events-none z-10">
+                        <span className="text-[11px] font-black text-white/90 flex items-center gap-1.5">
+                          <span>{previewLvlInfo.emoji}</span>
+                          <span>Level {previewLvlInfo.level} — {previewLvlInfo.label}</span>
+                        </span>
+                        <span className="text-[10px] font-bold text-white/75 bg-white/10 px-2 py-0.5 rounded-md border border-white/15">
+                          {currentLevelSpeed}×
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Range Slider */}
+                  <div className="bg-white rounded-xl p-3 border border-slate-200 space-y-2">
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] font-bold text-slate-500 whitespace-nowrap">Slow</span>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={3}
+                        step={0.05}
+                        value={currentLevelSpeed}
+                        onChange={e => setLevelSpeed(parseFloat(e.target.value))}
+                        className="flex-1 h-2 accent-indigo-600 cursor-pointer"
+                      />
+                      <span className="text-[11px] font-bold text-slate-500 whitespace-nowrap">Fast</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 font-semibold px-1">
+                      <span>0.15× Ultra Slow</span>
+                      <span>{DEFAULT_LEVEL_ANIMATION_SPEED}× Default</span>
+                      <span>1.0× Normal</span>
+                      <span>3.0× Max</span>
+                    </div>
+                  </div>
+
+                  {/* Quick Presets */}
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {speedPresets.map(p => {
+                      const active = Math.abs(currentLevelSpeed - p.val) < 0.01;
+                      return (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => setLevelSpeed(p.val)}
+                          className={`py-1.5 px-2 rounded-xl text-[10px] font-black transition-all border ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-700'
+                          }`}
+                        >
+                          {p.label} ({p.val}×)
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Save & Sync Actions */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveSettings()}
+                      className="flex-1 min-w-[160px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-black hover:opacity-95 transition-opacity shadow-sm flex items-center justify-center gap-2"
+                    >
+                      <Save size={15} /> Save Level Speed
+                    </button>
+                    {hasCustomEnabledEffects && (
+                      <button
+                        type="button"
+                        onClick={applySpeedToCustomEffects}
+                        className="py-2.5 px-3 rounded-xl bg-violet-100 text-violet-700 text-[11px] font-black hover:bg-violet-200 transition-colors"
+                        title="Custom Top Bar & Profile effects par bhi yahi speed lagao"
+                      >
+                        Sync Custom Effects
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setLevelSpeed(DEFAULT_LEVEL_ANIMATION_SPEED)}
+                      className="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-black hover:bg-slate-200 transition-colors"
+                    >
+                      Reset ({DEFAULT_LEVEL_ANIMATION_SPEED}×)
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ── GLOBAL COLOR PALETTE ── */}
             <div className="mb-6 rounded-2xl border border-violet-100 overflow-hidden">
@@ -7212,15 +7379,15 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           const current = (localSettings.topBarEffects || []).find(e => e.id === eff.id);
                           const isEnabled = current?.enabled ?? false;
                           const color = current?.color ?? eff.defaultColor;
-                          const speed = current?.speed ?? 1;
+                          const speed = current?.speed ?? DEFAULT_LEVEL_ANIMATION_SPEED;
                           const patchEffect = (patch: Partial<{ enabled: boolean; color: string; speed: number }>) => {
-                            const base = localSettings.topBarEffects || TOP_BAR_EFFECTS.map(e => ({ id: e.id, enabled: false, color: e.defaultColor, speed: 1 }));
+                            const base = localSettings.topBarEffects || TOP_BAR_EFFECTS.map(e => ({ id: e.id, enabled: false, color: e.defaultColor, speed: DEFAULT_LEVEL_ANIMATION_SPEED }));
                             const updated = base.some(e => e.id === eff.id)
                               ? base.map(e => e.id === eff.id ? { ...e, ...patch } : e)
                               : [...base, { id: eff.id, enabled: isEnabled, color, speed, ...patch }];
                             setLocalSettings({ ...localSettings, topBarEffects: updated });
                           };
-                          const speedLabel = speed <= 0.4 ? 'Very Slow' : speed <= 0.7 ? 'Slow' : speed <= 1.3 ? 'Normal' : speed <= 2 ? 'Fast' : speed <= 3 ? 'Very Fast' : 'Ultra';
+                          const speedLabel = speed <= 0.35 ? 'Very Slow' : speed <= 0.7 ? 'Slow' : speed <= 1.3 ? 'Normal' : speed <= 2 ? 'Fast' : speed <= 2.7 ? 'Very Fast' : 'Ultra';
                           return (
                             <div key={eff.id} className={`p-3 rounded-xl border transition-all ${isEnabled ? 'bg-violet-50 border-violet-200' : 'bg-slate-50 border-slate-200'}`}>
                               <div className="relative overflow-hidden rounded-xl mb-2.5 border border-slate-700/60 shadow-inner" style={{ height: 26, background: 'linear-gradient(135deg, #090d16 0%, #171536 50%, #0c1222 100%)' }}>
@@ -7246,7 +7413,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                               {isEnabled && (
                                 <div className="mt-2.5 flex items-center gap-2">
                                   <span className="text-[10px] text-slate-400 w-14 flex-shrink-0">Speed</span>
-                                  <input type="range" min={0.25} max={4} step={0.25} value={speed} onChange={e => patchEffect({ speed: parseFloat(e.target.value) })} className="flex-1 h-1.5 accent-violet-500" />
+                                  <input type="range" min={0.15} max={3} step={0.05} value={speed} onChange={e => patchEffect({ speed: parseFloat(e.target.value) })} className="flex-1 h-1.5 accent-violet-500" />
                                   <span className="text-[10px] font-bold text-violet-600 w-16 text-right flex-shrink-0">{speedLabel} ({speed}×)</span>
                                 </div>
                               )}
@@ -7295,15 +7462,15 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           const current = (localSettings.profileBarEffects || []).find(e => e.id === eff.id);
                           const isEnabled = current?.enabled ?? false;
                           const color = current?.color ?? eff.defaultColor;
-                          const speed = current?.speed ?? 1;
+                          const speed = current?.speed ?? DEFAULT_LEVEL_ANIMATION_SPEED;
                           const patchProfileEffect = (patch: Partial<{ enabled: boolean; color: string; speed: number }>) => {
-                            const base = localSettings.profileBarEffects || TOP_BAR_EFFECTS.map(e => ({ id: e.id, enabled: false, color: e.defaultColor, speed: 1 }));
+                            const base = localSettings.profileBarEffects || TOP_BAR_EFFECTS.map(e => ({ id: e.id, enabled: false, color: e.defaultColor, speed: DEFAULT_LEVEL_ANIMATION_SPEED }));
                             const updated = base.some(e => e.id === eff.id)
                               ? base.map(e => e.id === eff.id ? { ...e, ...patch } : e)
                               : [...base, { id: eff.id, enabled: isEnabled, color, speed, ...patch }];
                             setLocalSettings({ ...localSettings, profileBarEffects: updated });
                           };
-                          const speedLabel = speed <= 0.4 ? 'Very Slow' : speed <= 0.7 ? 'Slow' : speed <= 1.3 ? 'Normal' : speed <= 2 ? 'Fast' : speed <= 3 ? 'Very Fast' : 'Ultra';
+                          const speedLabel = speed <= 0.35 ? 'Very Slow' : speed <= 0.7 ? 'Slow' : speed <= 1.3 ? 'Normal' : speed <= 2 ? 'Fast' : speed <= 2.7 ? 'Very Fast' : 'Ultra';
                           return (
                             <div key={eff.id} className={`p-3 rounded-xl border transition-all ${isEnabled ? 'bg-pink-50 border-pink-200' : 'bg-slate-50 border-slate-200'}`}>
                               <div className="relative overflow-hidden rounded-xl mb-2.5 border border-slate-700/60 shadow-inner" style={{ height: 26, background: 'linear-gradient(135deg, #090d16 0%, #171536 50%, #0c1222 100%)' }}>
@@ -7329,7 +7496,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                               {isEnabled && (
                                 <div className="mt-2.5 flex items-center gap-2">
                                   <span className="text-[10px] text-slate-400 w-14 flex-shrink-0">Speed</span>
-                                  <input type="range" min={0.25} max={4} step={0.25} value={speed} onChange={e => patchProfileEffect({ speed: parseFloat(e.target.value) })} className="flex-1 h-1.5 accent-pink-500" />
+                                  <input type="range" min={0.15} max={3} step={0.05} value={speed} onChange={e => patchProfileEffect({ speed: parseFloat(e.target.value) })} className="flex-1 h-1.5 accent-pink-500" />
                                   <span className="text-[10px] font-bold text-pink-600 w-16 text-right flex-shrink-0">{speedLabel} ({speed}×)</span>
                                 </div>
                               )}

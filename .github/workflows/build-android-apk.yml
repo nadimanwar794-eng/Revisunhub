@@ -74,6 +74,9 @@ jobs:
             cp mobile/android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
             cp mobile/android-overrides/build.gradle android/app/build.gradle
             cp mobile/android-overrides/styles.xml android/app/src/main/res/values/styles.xml
+            mkdir -p android/app/src/main/res/values-v35
+            cp mobile/android-overrides/values-v35/styles.xml android/app/src/main/res/values-v35/styles.xml
+            cp mobile/android-overrides/MainActivity.java android/app/src/main/java/com/nsta/studyapp/MainActivity.java
           fi
 
       - name: Generate Android App Icons & Splash Screen

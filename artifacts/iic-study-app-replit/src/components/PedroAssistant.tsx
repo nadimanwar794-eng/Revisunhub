@@ -1027,18 +1027,18 @@ export const PEDRO_PAGE_KNOWLEDGE: Record<string, PedroPageConfig> = {
         id: 'PROFILE_RECOVERY',
         title: 'Account Recovery Card',
         icon: '🔐',
-        description: 'Mobile, Email aur Security Question.',
+        description: 'Mobile aur Gmail OTP Recovery.',
         targetSelector: '#profile-recovery-card',
-        speechText: 'Yeh Account Recovery Card hai! Yahan aapka registered mobile number, email aur secret security question save hota hai taaki phone khone ya badalne par aapka account hamesha safe rahe.',
+        speechText: 'Yeh Account Recovery Card hai! Yahan aapka registered mobile number aur Gmail save hota hai taaki password bhoolne par Gmail OTP se aapka account hamesha safe aur recoverable rahe.',
         items: [
           {
             id: 'PROFILE_RECOVERY_ITEM',
-            title: 'Security & Recovery',
+            title: 'Security & Gmail OTP Recovery',
             icon: '🔐',
-            summary: 'Keep your student account safe.',
-            speechText: 'Yeh Account Recovery Card hai! Yahan aapka registered mobile number, email aur secret security question save hota hai taaki phone khone ya badalne par aapka account hamesha safe rahe.',
+            summary: 'Keep your student account safe with Gmail OTP.',
+            speechText: 'Yeh Account Recovery Card hai! Yahan aapka registered mobile number aur Gmail save hota hai taaki password bhoolne par Gmail OTP se aapka account turant recover ho sake.',
             targetSelector: '#profile-recovery-card',
-            bullets: ['Mobile & Email verification.', 'Security question backup.', 'Account protection.']
+            bullets: ['Registered Gmail for 6-digit OTP.', 'Mobile number backup.', 'Safe account recovery.']
           }
         ]
       },
