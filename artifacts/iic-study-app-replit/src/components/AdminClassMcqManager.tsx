@@ -3,7 +3,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Save, Trash2, ChevronRight, ArrowLeft, Plus, BookOpen, Edit2, X, ArrowRight, Copy, Library } from 'lucide-react';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
 import { saveMcqLesson, deleteMcqLesson, subscribeMcqLessons } from '../firebase';
-import { getLucentSubjectOptions, LUCENT_SUBJECT_OPTIONS_BASE, getClassSubjectOptions } from '../constants';
+import { getLucentSubjectOptions, LUCENT_SUBJECT_OPTIONS_BASE, getClassSubjectOptions, isSubjectMatch } from '../constants';
+import { saveTopicNotes } from '../utils/revisionTrackerV2';
 
 const CLASSES = ['6', '7', '8', '9', '10', '11', '12', 'COMPETITION'];
 
