@@ -13,6 +13,7 @@
   "scripts": {
     "dev": "vite artifacts/iic-study-app-replit --config artifacts/iic-study-app-replit/vite.config.ts --host 0.0.0.0 --port 3000",
     "build": "vite build artifacts/iic-study-app-replit --config artifacts/iic-study-app-replit/vite.config.ts",
+    "android:sync": "npm run build && ([ -d android ] || npx cap add android) && cp mobile/android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml && cp mobile/android-overrides/build.gradle android/app/build.gradle && cp mobile/android-overrides/styles.xml android/app/src/main/res/values/styles.xml && npx cap sync android",
     "typecheck:libs": "tsc --build",
     "typecheck": "npm run typecheck:libs && tsc -p artifacts/iic-study-app-replit/tsconfig.json --noEmit",
     "lint": "tsc --build"
@@ -23,5 +24,15 @@
     "tsx": "^4.21.0",
     "typescript": "~5.9.3",
     "vite": "^7.3.2"
+  },
+  "dependencies": {
+    "@capacitor/android": "7",
+    "@capacitor/app": "7",
+    "@capacitor/browser": "7",
+    "@capacitor/cli": "7",
+    "@capacitor/core": "7",
+    "@capacitor/splash-screen": "7",
+    "@capacitor/status-bar": "7",
+    "@supabase/supabase-js": "^2.120.0"
   }
 }

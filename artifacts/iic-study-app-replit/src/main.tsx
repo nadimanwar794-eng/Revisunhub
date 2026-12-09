@@ -8,16 +8,22 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { registerSW } from 'virtual:pwa-register';
 import { installStorageQuotaProtection } from './utils/safeUtils';
 import { logErrorToFirebase } from './utils/errorLogger';
+import { initNativeAndroid, isNativeApp } from './utils/nativeAndroid';
 
 // Intercept and protect localStorage against QuotaExceededError crashes
 installStorageQuotaProtection();
 
-registerSW({
-  onNeedRefresh() {},
-  onOfflineReady() {
-    console.log('[PWA] App is ready to work offline');
-  },
-});
+// Bootstrap Capacitor native Android features (status bar, splash screen, hardware back button)
+initNativeAndroid();
+
+if (!isNativeApp()) {
+  registerSW({
+    onNeedRefresh() {},
+    onOfflineReady() {
+      console.log('[PWA] App is ready to work offline');
+    },
+  });
+}
 
 // Request persistent storage so the browser does NOT auto-evict
 // IndexedDB data (nst_content_* chapter cache, nst_user_history, etc.)

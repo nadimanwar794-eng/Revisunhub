@@ -16,6 +16,8 @@
  * - Files are served via /api/telegram/file with full CORS, Range requests & caching
  */
 
+import { getApiUrl } from '../utils/nativeAndroid';
+
 export const DEFAULT_STORAGE_CHAT_ID = '7849468653'; // Verified Telegram chat ID
 export const DEFAULT_BOT_TOKEN = '8938213127:AAEjjjXmxjOuqpo5PP2TgorWOa17uYeD-Dw';
 export const DEFAULT_STORAGE_BOT_TOKEN = '8938213127:AAEjjjXmxjOuqpo5PP2TgorWOa17uYeD-Dw';
@@ -274,7 +276,7 @@ export async function uploadDirectToTelegram(
  */
 export async function checkTelegramStorageHealth(): Promise<{ ok: boolean; message: string }> {
   try {
-    const res = await fetch('/api/telegram/health');
+    const res = await fetch(getApiUrl('/api/telegram/health'));
     const rawText = await res.text();
     let data: any = null;
     try {
@@ -415,7 +417,7 @@ export async function uploadToTelegramStorage(
       };
 
       try {
-        xhr.open('POST', '/api/telegram/upload', true);
+        xhr.open('POST', getApiUrl('/api/telegram/upload'), true);
         xhr.send(formData);
       } catch (openErr) {
         fallbackToDirect();
@@ -436,7 +438,7 @@ export async function uploadToTelegramStorage(
   try {
     if (opts.onProgress) opts.onProgress(20);
 
-    const res = await fetch('/api/telegram/upload', {
+    const res = await fetch(getApiUrl('/api/telegram/upload'), {
       method: 'POST',
       body: formData,
       signal: controller.signal,
@@ -551,7 +553,7 @@ export async function sendTelegramChatMessage(
   options?: { chatId?: string; replyToMessageId?: number; parseMode?: string }
 ): Promise<{ ok: boolean; result?: any; error?: string }> {
   try {
-    const res = await fetch('/api/telegram/sendMessage', {
+    const res = await fetch(getApiUrl('/api/telegram/sendMessage'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -1,0 +1,26 @@
+name: Supabase Keep-Alive Ping
+
+on:
+  schedule:
+    # Runs every 4 days at 06:00 UTC so Supabase free tier never auto-pauses after 7 days of inactivity
+    - cron: '0 6 */4 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Keep Supabase Project Active
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://ovdwfamvgkacixpkdcnn.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im92ZHdmYW12Z2thY2l4cGtkY25uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY3NjU2NTMsImV4cCI6MjExMjM0MTY1M30.DjP-N4KT5at1E8V79ec8ae1yCZoygEUAV9soeZ4-Xnc' }}
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "apikey: ${SUPABASE_ANON_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+            "${SUPABASE_URL}/rest/v1/nsta_content_data?select=id&limit=1")
+          echo "Supabase keep-alive HTTP status: ${STATUS}"
+          if [ "$STATUS" -ge 500 ] || [ "$STATUS" -eq 000 ]; then
+            exit 1
+          fi

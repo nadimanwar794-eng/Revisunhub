@@ -1,0 +1,177 @@
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { Browser } from '@capacitor/browser';
+
+const DEFAULT_NATIVE_API_BASE = 'https://nsta20-xi.vercel.app';
+
+/**
+ * Returns true when running inside the Capacitor native Android/iOS APK shell.
+ */
+export function isNativeApp(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Returns true specifically when running as an Android native APK.
+ */
+export function isNativeAndroid(): boolean {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves relative /api/* paths so they continue working seamlessly inside the
+ * Android APK (where window.location.origin is https://localhost) by routing to
+ * VITE_API_BASE_URL when set, or the hosted NSTA backend fallback on native.
+ * On web, returns the original relative path unchanged.
+ */
+export function getApiUrl(path: string): string {
+  if (!path) return path;
+  if (/^https?:\/\//i.test(path)) return path;
+
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const configuredBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+  if (configuredBase) {
+    return `${configuredBase}${normalizedPath}`;
+  }
+
+  if (isNativeApp()) {
+    return `${DEFAULT_NATIVE_API_BASE}${normalizedPath}`;
+  }
+
+  return normalizedPath;
+}
+
+/**
+ * Opens an external URL in Android Chrome Custom Tabs when native,
+ * or standard browser tab on web.
+ */
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!url) return;
+  if (isNativeApp()) {
+    try {
+      await Browser.open({ url, toolbarColor: '#030717' });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function isLightHexColor(hex: string): boolean {
+  const clean = hex.replace('#', '').trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62;
+}
+
+async function applyNativeStatusBarColor(color: string): Promise<void> {
+  if (!isNativeApp() || !color || !color.startsWith('#')) return;
+  try {
+    await StatusBar.setBackgroundColor({ color });
+    await StatusBar.setStyle({
+      style: isLightHexColor(color) ? Style.Light : Style.Dark,
+    });
+  } catch {
+    // Ignore on unsupported platforms
+  }
+}
+
+function showExitToast(message: string): void {
+  const existing = document.getElementById('nsta-native-exit-toast');
+  if (existing) existing.remove();
+
+  const el = document.createElement('div');
+  el.id = 'nsta-native-exit-toast';
+  el.textContent = message;
+  Object.assign(el.style, {
+    position: 'fixed',
+    bottom: '84px',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    backgroundColor: 'rgba(15, 23, 42, 0.94)',
+    color: '#f8fafc',
+    padding: '10px 18px',
+    borderRadius: '999px',
+    fontSize: '13px',
+    fontWeight: '600',
+    zIndex: '2147483647',
+    boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+    border: '1px solid rgba(255,255,255,0.12)',
+    pointerEvents: 'none',
+    transition: 'opacity 0.25s ease',
+  });
+  document.body.appendChild(el);
+  window.setTimeout(() => {
+    el.style.opacity = '0';
+    window.setTimeout(() => el.remove(), 260);
+  }, 1800);
+}
+
+let _initialized = false;
+
+/**
+ * Bootstraps native Android features:
+ * - Syncs Android StatusBar color dynamically with <meta name="theme-color">
+ * - Hides native splash screen smoothly after web app mounts
+ * - Handles Android hardware Back button with history back + double-tap to exit
+ */
+export function initNativeAndroid(): void {
+  if (_initialized || !isNativeApp()) return;
+  _initialized = true;
+
+  // 1. Sync status bar with current & future theme-color meta tag updates
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  const initialColor = themeMeta?.getAttribute('content') || '#030717';
+  void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+  void applyNativeStatusBarColor(initialColor);
+
+  if (themeMeta) {
+    const observer = new MutationObserver(() => {
+      const nextColor = themeMeta.getAttribute('content');
+      if (nextColor) {
+        void applyNativeStatusBarColor(nextColor);
+      }
+    });
+    observer.observe(themeMeta, { attributes: true, attributeFilter: ['content'] });
+  }
+
+  // 2. Smoothly hide Capacitor native splash screen once JS is mounted
+  window.setTimeout(() => {
+    void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+  }, 350);
+
+  // 3. Handle Android hardware Back button cleanly
+  let lastBackPressedAt = 0;
+  void CapApp.addListener('backButton', ({ canGoBack }) => {
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(escEvent);
+
+    if (canGoBack || window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastBackPressedAt < 2000) {
+      void CapApp.exitApp();
+    } else {
+      lastBackPressedAt = now;
+      showExitToast('Press back again to exit NSTA');
+    }
+  });
+}

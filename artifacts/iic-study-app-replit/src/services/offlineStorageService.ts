@@ -7,6 +7,7 @@
  */
 
 import { resolveTelegramUrl } from './telegramStorageService';
+import { getApiUrl } from '../utils/nativeAndroid';
 
 export type OfflineMediaKind = 'video' | 'audio' | 'pdf';
 
@@ -251,12 +252,12 @@ export async function downloadAndSaveOfflineMedia(
 
   // Candidate 2: If external absolute URL, route via internal /api/media-proxy
   if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
-    candidateUrls.push(`/api/media-proxy?url=${encodeURIComponent(targetUrl)}`);
+    candidateUrls.push(getApiUrl(`/api/media-proxy?url=${encodeURIComponent(targetUrl)}`));
   }
 
   // Candidate 3: Try rawUrl via internal proxy if different
   if (rawUrl !== targetUrl && (rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))) {
-    candidateUrls.push(`/api/media-proxy?url=${encodeURIComponent(rawUrl)}`);
+    candidateUrls.push(getApiUrl(`/api/media-proxy?url=${encodeURIComponent(rawUrl)}`));
   }
 
   // Candidate 4: If Google Drive link, add alternative direct endpoints
@@ -271,8 +272,8 @@ export async function downloadAndSaveOfflineMedia(
       const gId = driveMatch[1];
       const gDirect1 = `https://drive.usercontent.google.com/download?id=${gId}&export=download&confirm=t`;
       const gDirect2 = `https://drive.google.com/uc?id=${gId}&export=download`;
-      candidateUrls.push(`/api/media-proxy?url=${encodeURIComponent(gDirect1)}`);
-      candidateUrls.push(`/api/media-proxy?url=${encodeURIComponent(gDirect2)}`);
+      candidateUrls.push(getApiUrl(`/api/media-proxy?url=${encodeURIComponent(gDirect1)}`));
+      candidateUrls.push(getApiUrl(`/api/media-proxy?url=${encodeURIComponent(gDirect2)}`));
     }
   }
 
@@ -282,9 +283,9 @@ export async function downloadAndSaveOfflineMedia(
     const tgMatch = full.match(/\/file\/bot([^/]+)\/(.+)$/);
     if (tgMatch) {
       candidateUrls.push(
-        `/api/telegram/file?path=${encodeURIComponent(tgMatch[2])}&token=${encodeURIComponent(tgMatch[1])}`
+        getApiUrl(`/api/telegram/file?path=${encodeURIComponent(tgMatch[2])}&token=${encodeURIComponent(tgMatch[1])}`)
       );
-      candidateUrls.push(`/api/telegram/file?path=${encodeURIComponent(tgMatch[2])}`);
+      candidateUrls.push(getApiUrl(`/api/telegram/file?path=${encodeURIComponent(tgMatch[2])}`));
     }
   }
 

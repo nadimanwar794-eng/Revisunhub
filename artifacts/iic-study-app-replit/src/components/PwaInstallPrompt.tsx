@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Download, X } from 'lucide-react';
+import { isNativeApp } from '../utils/nativeAndroid';
 
 export const PwaInstallPrompt: React.FC = () => {
     const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
     const [isVisible, setIsVisible] = useState(false);
 
     useEffect(() => {
-        // Suppress if already running in standalone PWA mode
+        // Suppress if already running in native Android APK or standalone PWA mode
+        if (isNativeApp()) return;
         const isStandalone =
             window.matchMedia('(display-mode: standalone)').matches ||
             (window.navigator as any).standalone === true;

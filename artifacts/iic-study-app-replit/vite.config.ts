@@ -334,6 +334,7 @@ export default defineConfig({
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
     sourcemap: false,
+    reportCompressedSize: false,
     rollupOptions: {
       maxParallelFileOps: 1,
       cache: false,

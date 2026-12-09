@@ -1,6 +1,7 @@
 import { VAPID_KEY, getFirebaseMessaging, db, rtdb, auth } from '../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import { get, ref, set, onValue, remove, update } from 'firebase/database';
+import { getApiUrl } from '../utils/nativeAndroid';
 
 export const NOTIFICATION_CATEGORY_DEFINITIONS = [
   { key: 'DAILY_ROUTINE', label: 'Today’s routine', description: 'Subah ka daily study target' },
@@ -308,7 +309,7 @@ export const sendPushNotification = async (request: PushNotificationRequest) => 
   try {
     const idToken = await auth?.currentUser?.getIdToken().catch(() => null);
     if (idToken) {
-      void fetch('/api/notifications/push', {
+      void fetch(getApiUrl('/api/notifications/push'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
