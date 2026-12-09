@@ -10,8 +10,17 @@ const MAX_VERIFY_ATTEMPTS = 5;
 const IP_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_REQUESTS_PER_IP = 15;
 
-const OTP_SIGNING_SECRET =
-  process.env.OTP_SIGNING_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const FALLBACK_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getOtpSigningSecret(): string {
+  const explicit = process.env.OTP_SIGNING_SECRET?.trim();
+  if (explicit) return explicit;
+  const smtpPass = (process.env.GMAIL_SMTP_PASS || '').replace(/\s+/g, '').trim();
+  if (smtpPass) {
+    return crypto.createHash('sha256').update(`nsta-otp-v1:${smtpPass}`).digest('hex');
+  }
+  return FALLBACK_EPHEMERAL_SECRET;
+}
 
 interface StoredOtpRecord {
   email: string;
@@ -107,7 +116,7 @@ function escapeHtml(str: string): string {
 
 function computeOtpHmac(email: string, otp: string, expiresAt: number, nonce: string): string {
   return crypto
-    .createHmac('sha256', OTP_SIGNING_SECRET)
+    .createHmac('sha256', getOtpSigningSecret())
     .update(`${email}|${otp}|${expiresAt}|${nonce}`)
     .digest('hex');
 }
