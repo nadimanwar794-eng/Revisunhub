@@ -563,6 +563,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
   useEffect(() => {
       const loadKeys = async () => {
           if (currentUser?.role === 'ADMIN') {
+              if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
               // 1. Try Global Secure Keys from RTDB (Primary & Persistent)
               try {
                   const snap = await get(ref(rtdb, 'secure_keys/list'));
@@ -573,12 +574,17 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           return;
                       }
                   }
-              } catch(e) { console.error("RTDB Key Load Error", e); }
+              } catch (e: any) {
+                  // Expected when RTDB rules restrict secure_keys or network is transient — fall back to Firestore cleanly
+                  console.warn('[AdminDashboard] RTDB secure_keys unavailable, using Firestore fallback:', e?.code || e?.message || e);
+              }
 
               // 2. Fallback to Firestore (Legacy)
-              getSecureKeys().then(keys => {
-                  if (keys && keys.length > 0) setLocalSettings(prev => ({...prev, groqApiKeys: keys}));
-              });
+              getSecureKeys()
+                .then(keys => {
+                    if (keys && keys.length > 0) setLocalSettings(prev => ({...prev, groqApiKeys: keys}));
+                })
+                .catch(() => {});
           }
       };
       loadKeys();

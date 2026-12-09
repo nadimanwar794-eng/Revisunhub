@@ -3,6 +3,7 @@ import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { Browser } from '@capacitor/browser';
+import { installNativeAndroidTtsPolyfill } from './nativeAndroidTts';
 
 const DEFAULT_NATIVE_API_BASE = 'https://nsta20-xi.vercel.app';
 
@@ -145,6 +146,10 @@ async function enforceNonOverlappingStatusBar(color: string): Promise<void> {
 export function initNativeAndroid(): void {
   if (_initialized || !isNativeApp()) return;
   _initialized = true;
+
+  // 0. Bridge window.speechSynthesis to Android's native TextToSpeech engine
+  //    so Notes, Audio Studio, MCQ, and Pedro voice reading work inside the APK.
+  installNativeAndroidTtsPolyfill();
 
   // 1. Sync status bar with current & future theme-color meta tag updates
   const themeMeta = document.querySelector('meta[name="theme-color"]');

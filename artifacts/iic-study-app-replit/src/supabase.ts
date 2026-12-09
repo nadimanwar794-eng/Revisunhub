@@ -37,17 +37,24 @@ function isTableTemporarilySkipped(table: string): boolean {
 
 function handleSupabaseError(table: string, error: any): void {
   if (!error) return;
-  const code = String(error?.code || '');
+  const code = String(error?.code || error?.status || '');
   const msg = String(error?.message || error || '');
+  const lower = msg.toLowerCase();
   if (
     code === '42P01' ||
     code === 'PGRST205' ||
-    msg.includes('does not exist') ||
-    msg.includes('Could not find the table') ||
-    msg.includes('schema cache')
+    code === 'PGRST301' ||
+    code === '401' ||
+    code === '403' ||
+    lower.includes('does not exist') ||
+    lower.includes('could not find the table') ||
+    lower.includes('schema cache') ||
+    lower.includes('unauthorized') ||
+    lower.includes('invalid api key') ||
+    lower.includes('jwt')
   ) {
     if (!_missingTableCooldown.has(table)) {
-      console.warn(`[NSTA Supabase] Table "${table}" not initialized yet — using Firebase fallback. Run supabase/schema.sql in Supabase SQL Editor.`);
+      console.warn(`[NSTA Supabase] Table "${table}" unavailable (${code || msg}) — using Firebase fallback.`);
     }
     _missingTableCooldown.set(table, Date.now() + MISSING_TABLE_TTL_MS);
   }

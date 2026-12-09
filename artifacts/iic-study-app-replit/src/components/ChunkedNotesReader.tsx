@@ -1242,9 +1242,17 @@ export const ChunkedNotesReader: React.FC<Props> = ({ content, className, langua
         try { if (navigator.vibrate) navigator.vibrate(50); } catch {}
         setIsReading(true);
         if (onReadingStart) onReadingStart();
-        speakText(htmlPlainText, language)
-          .then(() => { setIsReading(false); if (onComplete) onComplete(); })
-          .catch(() => setIsReading(false));
+        speakText(
+          htmlPlainText,
+          undefined,
+          VOICE_SPEEDS[speedIdxRef.current] ?? 1.0,
+          language,
+          undefined,
+          () => {
+            setIsReading(false);
+            if (onComplete) onComplete();
+          }
+        ).catch(() => setIsReading(false));
       }
     };
     const readAllBtn = (

@@ -1,4 +1,6 @@
 
+import { isNativeAndroid } from './nativeAndroid';
+
 export const getAvailableVoices = (): Promise<SpeechSynthesisVoice[]> => {
     if (!('speechSynthesis' in window)) {
         return Promise.resolve([]);
@@ -469,7 +471,8 @@ export const speakText = async (
     activeTtsSessionId += 1;
     const mySessionId = activeTtsSessionId;
 
-    const chunks = chunkTextForTts(cleanText);
+    const effectiveMaxChunk = isNativeAndroid() ? 1600 : MAX_CHUNK_LENGTH;
+    const chunks = chunkTextForTts(cleanText, effectiveMaxChunk);
     if (chunks.length === 0) {
         if (onEnd) onEnd();
         return null;

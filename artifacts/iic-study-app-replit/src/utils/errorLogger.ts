@@ -234,7 +234,11 @@ export async function logErrorToFirebase(
       lowerMsg.includes('client will operate in offline mode') ||
       lowerMsg.includes("backend didn't respond within") ||
       lowerMsg.includes('client is offline') ||
-      lowerMsg.includes('failed to get document because the client is offline')
+      lowerMsg.includes('failed to get document because the client is offline') ||
+      lowerMsg.includes('websocket closed without opened') ||
+      lowerMsg.includes('failed to connect to websocket') ||
+      lowerMsg.includes('[iic] errorboundary caught') ||
+      (lowerMsg.includes('[vite]') && (lowerMsg.includes('websocket') || lowerMsg.includes('hmr') || lowerMsg.includes('reload')))
     ) {
       return;
     }

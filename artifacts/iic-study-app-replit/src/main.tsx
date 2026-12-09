@@ -34,30 +34,10 @@ if (navigator.storage && navigator.storage.persist) {
   }).catch(() => {});
 }
 
-// Intercept benign Firestore offline transition and network warnings so they don't get logged as fatal uncaught console errors
-const _origConsoleError = console.error;
-console.error = (...args: any[]) => {
-  const text = args.map(a => (a?.stack || a?.message || String(a || ''))).join(' ').toLowerCase();
-  if (
-    text.includes('could not reach cloud firestore backend') ||
-    text.includes('client will operate in offline mode') ||
-    text.includes("backend didn't respond within") ||
-    text.includes('pending promise was never set') ||
-    (text.includes('@firebase/auth') && text.includes('internal assertion failed')) ||
-    (text.includes('@firebase/firestore') && (text.includes('offline') || text.includes('10 seconds'))) ||
-    text.includes('failed to reload') ||
-    (text.includes('[vite]') && (text.includes('reload') || text.includes('hmr') || text.includes('connecting')))
-  ) {
-    console.warn('[IIC Notice]', ...args);
-    return;
-  }
-  _origConsoleError.apply(console, args);
-};
-
 const isBenignError = (reason: any): boolean => {
   if (!reason) return true;
-  const code = reason.code || reason.name || '';
-  const msg = (reason.message || String(reason)).toLowerCase();
+  const code = String(reason.code || reason.name || '');
+  const msg = String(reason.message || reason.stack || reason || '').toLowerCase();
   return (
     code === 'unavailable' ||
     code === 'failed-precondition' ||
@@ -81,29 +61,59 @@ const isBenignError = (reason: any): boolean => {
     msg.includes('pending promise was never set') ||
     msg.includes('internal assertion failed') ||
     msg.includes('quota') ||
-    msg.includes('exceeded the quota')
+    msg.includes('exceeded the quota') ||
+    msg.includes('websocket closed without opened') ||
+    msg.includes('failed to connect to websocket') ||
+    (msg.includes('[vite]') && (msg.includes('websocket') || msg.includes('reload') || msg.includes('hmr') || msg.includes('connecting') || msg.includes('failed to connect')))
   );
 };
 
-// Auto-capture console.error calls containing Error objects or error strings
-const _originalConsoleError = console.error;
+// Single unified console.error interceptor:
+// 1. Downgrades benign Firestore offline & Vite HMR/WebSocket warnings to console.warn without logging to Firebase
+// 2. Skips duplicate ErrorBoundary console logs (ErrorBoundary already logs the real React error with componentStack)
+// 3. Auto-captures real unexpected console.error calls to Firebase
+const _origConsoleError = console.error;
 let _isLoggingConsoleError = false;
 console.error = function (...args: any[]) {
+  const text = args.map(a => (a?.stack || a?.message || String(a || ''))).join(' ').toLowerCase();
+  const isSuppressedDevOrOffline =
+    text.includes('could not reach cloud firestore backend') ||
+    text.includes('client will operate in offline mode') ||
+    text.includes("backend didn't respond within") ||
+    text.includes('pending promise was never set') ||
+    (text.includes('@firebase/auth') && text.includes('internal assertion failed')) ||
+    (text.includes('@firebase/firestore') && (text.includes('offline') || text.includes('10 seconds'))) ||
+    text.includes('failed to reload') ||
+    text.includes('websocket closed without opened') ||
+    text.includes('failed to connect to websocket') ||
+    (text.includes('[vite]') && (text.includes('websocket') || text.includes('reload') || text.includes('hmr') || text.includes('connecting') || text.includes('failed to connect')));
+
+  if (isSuppressedDevOrOffline) {
+    console.warn('[IIC Notice]', ...args);
+    return;
+  }
+
   try {
-    _originalConsoleError.apply(console, args);
+    _origConsoleError.apply(console, args);
   } catch {}
+
+  // ErrorBoundary.componentDidCatch already reports the real error + componentStack directly
+  if (text.includes('[iic] errorboundary caught')) return;
+
   if (_isLoggingConsoleError) return;
   try {
     _isLoggingConsoleError = true;
     for (const arg of args) {
       if (arg instanceof Error) {
-        logErrorToFirebase(arg, { type: 'runtime' }).catch(() => {});
+        if (!isBenignError(arg)) {
+          logErrorToFirebase(arg, { type: 'runtime' }).catch(() => {});
+        }
         break;
       } else if (typeof arg === 'string' && (arg.toLowerCase().includes('error') || arg.toLowerCase().includes('failed') || arg.toLowerCase().includes('uncaught'))) {
         if (!isBenignError(arg)) {
           logErrorToFirebase(new Error(arg), { type: 'runtime' }).catch(() => {});
-          break;
         }
+        break;
       }
     }
   } catch {} finally {
