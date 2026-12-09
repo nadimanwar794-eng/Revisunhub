@@ -4,7 +4,7 @@ import type { User, SystemSettings } from '../types';
 import { ADMIN_EMAIL } from '../constants';
 import { saveUserToLive, auth, getUserByEmail, getUserByMobileOrId, getUserData, getFreshUserData } from '../firebase';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, setPersistence, browserLocalPersistence, signInAnonymously } from 'firebase/auth';
-import { Lock, User as UserIcon, Phone, Mail, ShieldCheck, KeyRound, Copy, Check, XCircle, HelpCircle, Eye, EyeOff, ShieldQuestion, Loader2, ArrowRight, CheckCircle2, Sparkles, RefreshCw } from 'lucide-react';
+import { Lock, User as UserIcon, Phone, Mail, ShieldCheck, KeyRound, Copy, Check, XCircle, Eye, EyeOff, Loader2, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
 import { getApiUrl } from '../utils/nativeAndroid';
 import { LoginGuide } from './LoginGuide';
 import { CustomAlert } from './CustomDialogs';
@@ -93,6 +93,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
   const [pendingLoginUser, setPendingLoginUser] = useState<User | null>(null);
   
   const [showPassword, setShowPassword] = useState(false);
+  const [showSignUpPassword, setShowSignUpPassword] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -669,741 +671,963 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  if (view === 'SUCCESS_ID') {
-    return (
-      <div className="h-full max-h-[100dvh] w-full flex flex-col items-center justify-between bg-gradient-to-b from-slate-50 via-white to-blue-50/20 px-3 sm:px-4 pt-2 pb-0 select-none relative overflow-hidden overscroll-none">
-        <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-blue-500/10 blur-[80px] pointer-events-none" />
-        <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-indigo-500/10 blur-[80px] pointer-events-none" />
+  const brandName = appSettings?.appName || settings?.appName || 'NSTA';
+  const brandShortName = appSettings?.appShortName || settings?.appShortName || 'NSTA';
+  const brandLogo = appSettings?.appLogo || settings?.appLogo || '/branding/nsta-logo.png';
+  const signupBonusAmount = (settings && typeof settings.signupBonus === 'number')
+    ? settings.signupBonus
+    : (appSettings?.signupBonus || 50);
 
-        <header className="w-full max-w-md mx-auto flex items-center justify-between px-2 pt-2 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center shadow-lg shadow-indigo-950/20 p-1 border border-indigo-500/30 ring-2 ring-indigo-500/10">
-              {settings?.appLogo ? (
-                <img src={settings.appLogo} alt="Logo" className="w-full h-full object-contain rounded-xl" />
-              ) : (
-                <span className="text-xs font-black text-amber-400">{settings?.appShortName || 'NSTA'}</span>
-              )}
-            </div>
-            <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900 leading-tight">{settings?.appName || 'NSTA'}</h1>
-          </div>
-        </header>
-
-        <div className="w-full max-w-md p-6 sm:p-7 rounded-3xl bg-white/95 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12),0_1px_3px_rgba(0,0,0,0.05)] border border-slate-200/90 text-center my-auto">
-          <div className="w-14 h-14 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-md border border-emerald-100">
-            <ShieldCheck size={30} />
-          </div>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 mb-1">Account Created!</h2>
-          <p className="text-xs text-slate-500 mb-4">Aapka unique student login ID:</p>
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xl sm:text-2xl font-mono font-black text-emerald-600 mb-5 flex items-center justify-center gap-3 shadow-inner">
-            <span>{generatedId}</span>
-            <button type="button" onClick={handleCopyId} className="text-slate-400 hover:text-slate-700 p-1.5 transition-colors cursor-pointer" title="Copy ID">
-              {copied ? <Check size={18} className="text-emerald-600" /> : <Copy size={18} />}
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (pendingLoginUser) triggerLoginSuccess(pendingLoginUser);
-              else setView('LOGIN');
-            }}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-blue-500/25 active:scale-[0.98] transition-all cursor-pointer"
-          >
-            Start Learning
-          </button>
-        </div>
-        <div className="h-1 shrink-0" />
-      </div>
-    );
-  }
-
-  const isFlipped = view === 'SIGNUP';
+  const inputBaseClass =
+    'w-full h-12 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-950 focus:ring-4 focus:ring-slate-900/5 rounded-xl text-sm text-slate-950 placeholder:text-slate-400 font-medium outline-none transition-all';
 
   return (
-    <div className="h-full max-h-[100dvh] w-full flex flex-col justify-between items-center bg-gradient-to-b from-slate-100/90 via-slate-50 to-slate-100/80 text-slate-800 px-3 sm:px-4 pt-1 sm:pt-2 pb-0 select-none font-sans overflow-hidden relative overscroll-none">
-      {/* Premium Ambient Luminous Orbs */}
-      <div className="absolute -top-32 -left-32 w-80 h-80 rounded-full bg-slate-400/10 blur-[90px] pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-80 h-80 rounded-full bg-indigo-500/8 blur-[90px] pointer-events-none" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full bg-slate-300/10 blur-[100px] pointer-events-none" />
-      <div className="absolute inset-0 bg-[radial-gradient(#64748b_1px,transparent_1px)] [background-size:24px_24px] opacity-[0.035] pointer-events-none" />
-
-      <CustomAlert 
-        isOpen={alertConfig.isOpen} 
-        message={alertConfig.message} 
+    <div className="min-h-[100dvh] w-full bg-white text-slate-900 grid lg:grid-cols-12 select-none font-sans">
+      <CustomAlert
+        isOpen={alertConfig.isOpen}
+        message={alertConfig.message}
         onClose={() => {
           setAlertConfig({ ...alertConfig, isOpen: false });
           if (pendingLoginUser) onLogin(pendingLoginUser);
-        }} 
+        }}
       />
 
       {showGuide && <LoginGuide onClose={() => setShowGuide(false)} />}
 
-      {/* TOP HEADER */}
-      <header className="w-full max-w-md mx-auto flex items-center justify-between px-2 pt-0.5 pb-1 z-20 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 flex items-center justify-center shadow-lg shadow-indigo-950/20 p-1 border border-indigo-500/30 ring-2 ring-indigo-500/10">
-            {settings?.appLogo ? (
-              <img src={settings.appLogo} alt="Logo" className="w-full h-full object-contain rounded-xl" />
+      {/* ── DESKTOP LEFT ARCHITECTURAL BRAND PANEL (Zero Card, Full-Bleed Split) ── */}
+      <aside className="hidden lg:flex lg:col-span-5 xl:col-span-6 flex-col justify-between bg-[#070f26] text-white p-12 xl:p-16 relative overflow-hidden">
+        <div
+          className="absolute inset-0 opacity-[0.06] pointer-events-none"
+          style={{
+            backgroundImage: 'radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)',
+            backgroundSize: '28px 28px',
+          }}
+        />
+        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-indigo-500/20 blur-[110px] pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-amber-400/12 blur-[100px] pointer-events-none" />
+
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center p-1.5 shrink-0">
+            {!logoFailed ? (
+              <img
+                src={brandLogo}
+                alt={brandName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain rounded-lg"
+                onError={() => setLogoFailed(true)}
+              />
             ) : (
-              <span className="text-xs font-black text-amber-400">{settings?.appShortName || 'NSTA'}</span>
+              <span className="text-xs font-extrabold text-amber-300">{brandShortName}</span>
             )}
           </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900 leading-tight">{settings?.appName || 'NSTA'}</h1>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-[10px] font-bold text-slate-500 tracking-wide uppercase">Student Portal</span>
+          <span className="font-['Plus_Jakarta_Sans',sans-serif] text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
+            {brandName}
+          </span>
+        </div>
+
+        <div className="relative z-10 max-w-lg my-auto py-10">
+          <p className="text-xs font-semibold text-amber-300/90 tracking-wide mb-3">
+            National Study &amp; Tracking App
+          </p>
+          <h2 className="font-['Plus_Jakarta_Sans',sans-serif] text-4xl xl:text-[44px] font-extrabold tracking-tight leading-[1.12] text-white [text-wrap:balance] mb-4">
+            Focused preparation, built for daily progress.
+          </h2>
+          <p className="text-[15px] leading-relaxed text-slate-300 max-w-md mb-10">
+            Structured chapter notes, timed daily MCQs, audio revision studio, and live study rooms inside one clean student workspace.
+          </p>
+
+          <div className="divide-y divide-white/10 border-t border-white/10 max-w-md">
+            <div className="py-4">
+              <p className="text-sm font-semibold text-white">01. Complete Syllabus &amp; Audio Notes</p>
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Organized board chapters, concise revision sheets, and quick audio lessons.
+              </p>
+            </div>
+            <div className="py-4">
+              <p className="text-sm font-semibold text-white">02. Daily 100 MCQ &amp; Mistake Notebook</p>
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Timed practice sets that automatically track and drill your weak topics.
+              </p>
+            </div>
+            <div className="py-4">
+              <p className="text-sm font-semibold text-white">03. Streaks, Levels &amp; Live Study Rooms</p>
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Build daily momentum with streaks, milestones, and peer study timers.
+              </p>
             </div>
           </div>
         </div>
 
-        {/* ── PEDRO IN TOP RIGHT (Replaced the ? Button completely) ── */}
-        <div className="flex items-center">
-          <PedroAuthGuide
-            mode={view === 'SUCCESS_ID' ? 'LOGIN' : view}
-            recoveryStep={recoveryStep}
-            onSwitchMode={(newMode) => {
-              setView(newMode);
-              setError(null);
-            }}
-            highlightedField={highlightedField}
-            onSelectFieldHighlight={setHighlightedField}
-            isPasswordFocused={isPasswordFocused}
-            showPassword={showPassword}
-            trackingLength={formData.password.length}
-            onOpenHelpGuide={() => setShowGuide(true)}
-          />
+        <div className="relative z-10 flex items-center gap-2 text-xs text-slate-400">
+          <span>{brandShortName} Student Portal</span>
+          <span aria-hidden="true">·</span>
+          <span>Encrypted Sign-In</span>
+          <span aria-hidden="true">·</span>
+          <span>Gmail OTP Recovery</span>
         </div>
-      </header>
+      </aside>
 
-      {/* ── 3D FLIP CONTAINER WRAPPER ── */}
-      <div className="flex-1 w-full flex items-center justify-center px-1 sm:px-2 py-1 min-h-0 overflow-y-auto sm:overflow-hidden no-scrollbar overscroll-contain z-10">
-        <div className="w-full max-w-[405px] my-auto" style={{ perspective: '1000px' }}>
-        {view === 'RECOVERY' ? (
-          <div className="w-full rounded-3xl bg-white/95 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12),0_1px_3px_rgba(0,0,0,0.04)] border border-slate-200/90 p-5 sm:p-6 flex flex-col items-center relative overflow-hidden">
-            <div className="absolute top-0 left-8 right-8 h-[2.5px] bg-gradient-to-r from-transparent via-indigo-500 to-transparent opacity-85" />
-            <div className="w-11 h-11 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-1.5 shadow-sm border border-indigo-100">
-              <Mail size={22} />
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mb-0.5 text-center">
-              Forgot Password (OTP)
-            </h2>
-            <p className="text-[11px] sm:text-xs font-medium text-slate-500 mb-3.5 text-center">
-              {recoveryStep === 1
-                ? 'Registered Email, Mobile ya ID daalein — Gmail OTP milega'
-                : 'Gmail OTP verify karke naya password set karein'}
-            </p>
-
-            {error && (
-              <div className="w-full mb-3 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold flex items-start gap-2">
-                <XCircle size={15} className="shrink-0 text-rose-500 mt-0.5" />
-                <span className="leading-snug">{error}</span>
-              </div>
-            )}
-
-            {recoveryStep === 1 && (
-              <form onSubmit={handleFindRecoveryAccount} className="w-full space-y-3">
-                <div
-                  id="field-recovery_id"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'recovery_id' ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                  }`}
-                >
-                  {highlightedField === 'recovery_id' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 Registered Email, Mobile ya ID daalein</span>
-                    </div>
-                  )}
-                  <Mail size={16} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="id"
-                    type="text"
-                    required
-                    placeholder="Registered Email / Mobile / Student ID"
-                    value={formData.id}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'recovery_id') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
-                    autoCapitalize="none"
-                  />
-                </div>
-
-                <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-2 text-[11px] text-slate-600">
-                  <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
-                  <span>6-digit OTP <strong className="text-slate-800">{otpSender}</strong> se aapke registered Gmail par aayega.</span>
-                </div>
-
-                <div
-                  id="field-find_btn"
-                  className={`relative rounded-xl transition-all duration-300 ${
-                    highlightedField === 'find_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                  }`}
-                >
-                  {highlightedField === 'find_btn' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 Send Gmail OTP par click karein</span>
-                    </div>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-black tracking-wider text-white bg-slate-900 hover:bg-black shadow-md shadow-slate-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 uppercase cursor-pointer border border-slate-800"
-                  >
-                    {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>SEND GMAIL OTP</span>}
-                    <ArrowRight size={16} />
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {recoveryStep === 2 && (
-              <div className="w-full space-y-3">
-                <div className="p-3 rounded-2xl bg-emerald-50/90 border border-emerald-200/80 text-left space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider">GMAIL OTP SENT</span>
-                    <button
-                      type="button"
-                      onClick={handleResendOtp}
-                      disabled={otpCooldown > 0 || loading}
-                      className="text-[10px] font-black text-indigo-700 hover:underline disabled:text-slate-400 disabled:no-underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw size={11} />
-                      <span>{otpCooldown > 0 ? `Resend in ${otpCooldown}s` : 'Resend OTP'}</span>
-                    </button>
-                  </div>
-                  <p className="text-xs font-bold text-slate-800">
-                    {otpInfoMsg || `OTP ${maskEmail(otpTargetEmail)} par bhej diya gaya hai.`}
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    From: <span className="font-semibold text-slate-700">{otpSender}</span> · Valid 5 min
-                  </p>
-                </div>
-
-                <form onSubmit={handleVerifyOtpAndResetSubmit} className="space-y-2.5">
-                  <div
-                    id="field-recovery_answer"
-                    className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                      highlightedField === 'recovery_answer' ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                    }`}
-                  >
-                    {highlightedField === 'recovery_answer' && (
-                      <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                        <span>👉 6-Digit Gmail OTP yahan daalein</span>
-                      </div>
-                    )}
-                    <KeyRound size={16} className="absolute left-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      placeholder="Enter 6-Digit Gmail OTP"
-                      value={recoveryOtp}
-                      onChange={(e) => { setRecoveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
-                      onFocus={() => {
-                        if (highlightedField === 'recovery_answer') setHighlightedField(null);
-                      }}
-                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-mono font-black tracking-[0.25em]"
-                    />
-                  </div>
-
-                  <div
-                    id="field-recovery_new_password"
-                    className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                      highlightedField === 'recovery_new_password' ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                    }`}
-                  >
-                    {highlightedField === 'recovery_new_password' && (
-                      <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                        <span>👉 Naya Password yahan banayein</span>
-                      </div>
-                    )}
-                    <Lock size={15} className="absolute left-3.5 text-slate-400" />
-                    <input
-                      type={showRecoveryPassword ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      placeholder="Naya Password (Min 6 chars)"
-                      value={recoveryNewPassword}
-                      onChange={(e) => { setRecoveryNewPassword(e.target.value); setError(null); }}
-                      onFocus={() => {
-                        if (highlightedField === 'recovery_new_password') setHighlightedField(null);
-                      }}
-                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-10 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
-                    />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setShowRecoveryPassword((v) => !v)}
-                      className="absolute right-3 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
-                    >
-                      {showRecoveryPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                    </button>
-                  </div>
-
-                  <div className="relative flex items-center rounded-xl">
-                    <Lock size={15} className="absolute left-3.5 text-slate-400" />
-                    <input
-                      type={showRecoveryPassword ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      placeholder="Confirm Naya Password"
-                      value={recoveryConfirmPassword}
-                      onChange={(e) => { setRecoveryConfirmPassword(e.target.value); setError(null); }}
-                      className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 outline-none transition-all shadow-2xs font-medium"
-                    />
-                  </div>
-
-                  <div
-                    id="field-verify_btn"
-                    className={`relative rounded-xl transition-all duration-300 pt-0.5 ${
-                      highlightedField === 'verify_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                    }`}
-                  >
-                    {highlightedField === 'verify_btn' && (
-                      <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                        <span>👉 Verify OTP & Reset dabayein</span>
-                      </div>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-black tracking-wider text-white bg-slate-900 hover:bg-black shadow-md shadow-slate-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 uppercase cursor-pointer border border-slate-800"
-                    >
-                      {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>VERIFY OTP &amp; LOGIN</span>}
-                      <CheckCircle2 size={16} />
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => { setRecoveryStep(1); setError(null); setOtpInfoMsg(null); }}
-                    className="w-full py-1.5 text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
-                  >
-                    ← Doosra Email / Account try karein
-                  </button>
-                </form>
-              </div>
-            )}
-
-            <p className="text-xs text-slate-500 mt-4 text-center">
-              Wapas login screen par jaane ke liye:{' '}
-              <button
-                type="button"
-                onClick={() => { setView('LOGIN'); setRecoveryStep(1); setError(null); setOtpInfoMsg(null); }}
-                className="font-black text-slate-900 hover:underline cursor-pointer"
-              >
-                Login karein
-              </button>
-            </p>
-          </div>
-        ) : (
-          <div
-            className="w-full relative transition-transform duration-700"
-            style={{
-              transformStyle: 'preserve-3d',
-              transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)'
-            }}
-          >
-            {/* ── FRONT: LOGIN ── */}
-            <div
-              className="w-full rounded-3xl bg-white/95 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12),0_1px_3px_rgba(0,0,0,0.05)] border border-slate-200/90 p-5 sm:p-6 flex flex-col items-center relative overflow-hidden"
-              style={{
-                backfaceVisibility: 'hidden',
-                WebkitBackfaceVisibility: 'hidden'
-              }}
-            >
-              {/* Premium Top Shimmer Line */}
-              <div className="absolute top-0 left-8 right-8 h-[2px] bg-gradient-to-r from-transparent via-slate-800/40 to-transparent" />
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-black uppercase tracking-wider mb-2 shadow-xs border border-slate-800">
-                <Sparkles size={11} className="text-amber-400" />
-                <span>Student Login</span>
-              </div>
-
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-none mb-1 text-center">Login</h2>
-              <p className="text-[11px] sm:text-xs font-medium text-slate-500 mb-3.5 text-center">Sign in to access your classes &amp; notes</p>
-
-              {error && (
-                <div className="w-full mb-3 px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold flex items-center gap-2">
-                  <XCircle size={15} className="shrink-0 text-rose-500" />
-                  <span className="truncate">{error}</span>
-                </div>
+      {/* ── MAIN FULL-PAGE AUTH CANVAS (Zero Floating Card Box) ── */}
+      <div className="lg:col-span-7 xl:col-span-6 flex flex-col min-h-[100dvh] bg-white">
+        {/* Top Navigation Bar integrated flush into the page */}
+        <header className="w-full flex items-center justify-between gap-4 px-5 sm:px-8 lg:px-10 pt-[max(14px,env(safe-area-inset-top,0px))] pb-3.5 border-b border-slate-100 shrink-0 bg-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="lg:hidden w-9 h-9 rounded-xl bg-[#070f26] flex items-center justify-center p-1 shrink-0">
+              {!logoFailed ? (
+                <img
+                  src={brandLogo}
+                  alt={brandName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain rounded-lg"
+                  onError={() => setLogoFailed(true)}
+                />
+              ) : (
+                <span className="text-[10px] font-extrabold text-amber-300">{brandShortName}</span>
               )}
+            </div>
+            <h1 className="lg:hidden font-['Plus_Jakarta_Sans',sans-serif] text-base font-extrabold tracking-tight text-slate-950 whitespace-nowrap truncate">
+              {brandName}
+            </h1>
+            <span className="hidden lg:inline text-xs font-medium text-slate-500 whitespace-nowrap">
+              Student Portal
+            </span>
+          </div>
 
-              <form onSubmit={handleLoginSubmit} className="w-full space-y-2.5 sm:space-y-3">
-                <div 
-                  id="field-id"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'id' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'id' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 1. Mobile, Email ya ID yahan daalein</span>
-                    </div>
-                  )}
-                  <UserIcon size={16} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="id"
-                    type="text"
-                    required
-                    placeholder="Mobile, Email ya Student ID"
-                    value={formData.id}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'id') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                    autoCapitalize="none"
-                  />
+          <div className="flex items-center shrink-0">
+            {view !== 'SUCCESS_ID' && (
+              <PedroAuthGuide
+                mode={view}
+                recoveryStep={recoveryStep}
+                onSwitchMode={(newMode) => {
+                  setView(newMode);
+                  setError(null);
+                  setOtpInfoMsg(null);
+                }}
+                highlightedField={highlightedField}
+                onSelectFieldHighlight={setHighlightedField}
+                isPasswordFocused={isPasswordFocused}
+                showPassword={showPassword}
+                trackingLength={formData.password.length}
+                onOpenHelpGuide={() => setShowGuide(true)}
+              />
+            )}
+          </div>
+        </header>
+
+        {/* Built-In Main Page Form Surface */}
+        <main className="flex-1 w-full flex flex-col justify-start sm:justify-center px-6 sm:px-10 py-7 sm:py-10 overflow-y-auto">
+          <div className="w-full max-w-[420px] mx-auto">
+            {view === 'SUCCESS_ID' ? (
+              <div className="py-4">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-5 border border-emerald-100">
+                  <ShieldCheck size={26} />
                 </div>
+                <h2 className="font-['Plus_Jakarta_Sans',sans-serif] text-2xl sm:text-[28px] font-extrabold text-slate-950 tracking-tight mb-1.5">
+                  Account created
+                </h2>
+                <p className="text-sm text-slate-500 leading-relaxed mb-6">
+                  Aapka unique student login ID ready hai. Future sign-in ke liye ise copy ya save kar lein.
+                </p>
 
-                {/* Password input with Focus reaction */}
-                <div 
-                  id="field-password"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'password' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'password' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 2. Password yahan likhein</span>
-                    </div>
-                  )}
-                  <Lock size={16} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    required
-                    placeholder="Password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      setIsPasswordFocused(true);
-                      if (highlightedField === 'password') setHighlightedField(null);
-                    }}
-                    onBlur={() => setIsPasswordFocused(false)}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-10 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setShowPassword((prev) => !prev);
-                    }}
-                    className="absolute right-3 text-slate-400 hover:text-slate-600 p-1.5 focus:outline-none cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-slate-500 pt-0.5 px-0.5">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                <div className="mb-6">
+                  <span className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Student Login ID
+                  </span>
+                  <div className="px-4 py-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+                    <span className="text-xl sm:text-2xl font-mono tabular-nums font-bold text-slate-950 tracking-wide">
+                      {generatedId}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => setRememberMe(!rememberMe)}
-                      className={`w-8 h-4.5 sm:w-9 sm:h-5 rounded-full p-0.5 transition-colors flex items-center ${rememberMe ? 'bg-slate-900 justify-end shadow-xs' : 'bg-slate-200 justify-start'}`}
+                      onClick={handleCopyId}
+                      className="min-h-[44px] min-w-[44px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      title="Copy Student ID"
                     >
-                      <div className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-white shadow-sm" />
+                      {copied ? (
+                        <>
+                          <Check size={15} className="text-emerald-600" />
+                          <span className="text-emerald-700">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={15} />
+                          <span>Copy</span>
+                        </>
+                      )}
                     </button>
-                    <span className="text-slate-700 font-semibold text-[11px] sm:text-xs">Remember me</span>
-                  </label>
+                  </div>
+                </div>
 
-                  <div className="relative">
-                    {highlightedField === 'recovery' && (
-                      <div className="absolute -top-4 right-0 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] font-black uppercase tracking-wider shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
-                        <span>👉 Forgot Password (OTP) yahan hai</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingLoginUser) triggerLoginSuccess(pendingLoginUser);
+                    else setView('LOGIN');
+                  }}
+                  className="w-full h-12 rounded-xl bg-[#070f26] hover:bg-[#101e47] text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <span>Start Learning</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            ) : view === 'RECOVERY' ? (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('LOGIN');
+                    setRecoveryStep(1);
+                    setError(null);
+                    setOtpInfoMsg(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-950 mb-5 min-h-[36px] transition-colors cursor-pointer"
+                >
+                  <span aria-hidden="true">←</span>
+                  <span>Back to Sign In</span>
+                </button>
+
+                <div className="mb-6">
+                  <h2 className="font-['Plus_Jakarta_Sans',sans-serif] text-2xl sm:text-[28px] font-extrabold text-slate-950 tracking-tight leading-tight mb-1.5">
+                    Reset your password
+                  </h2>
+                  <p className="text-sm text-slate-500 leading-relaxed">
+                    {recoveryStep === 1
+                      ? 'Apna registered Email, Mobile ya Student ID enter karein — 6-digit Gmail OTP bheja jayega.'
+                      : 'Gmail inbox me aaya 6-digit OTP verify karke apna naya password set karein.'}
+                  </p>
+                </div>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="w-full mb-5 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2.5"
+                  >
+                    <XCircle size={16} className="shrink-0 text-rose-500 mt-0.5" />
+                    <span className="leading-snug">{error}</span>
+                  </div>
+                )}
+
+                {recoveryStep === 1 && (
+                  <form onSubmit={handleFindRecoveryAccount} className="space-y-4">
+                    <div>
+                      <label htmlFor="recovery-id-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Registered Email, Mobile or Student ID
+                      </label>
+                      <div
+                        id="field-recovery_id"
+                        className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                          highlightedField === 'recovery_id'
+                            ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                            : ''
+                        }`}
+                      >
+                        {highlightedField === 'recovery_id' && (
+                          <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                            <span>👉 Registered Email, Mobile ya ID daalein</span>
+                          </div>
+                        )}
+                        <Mail size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                        <input
+                          id="recovery-id-input"
+                          name="id"
+                          type="text"
+                          required
+                          placeholder="e.g. student@gmail.com or NSTA-123456"
+                          value={formData.id}
+                          onChange={handleChange}
+                          onFocus={() => {
+                            if (highlightedField === 'recovery_id') setHighlightedField(null);
+                          }}
+                          className={`${inputBaseClass} pl-10 pr-4`}
+                          autoCapitalize="none"
+                        />
                       </div>
-                    )}
-                    <button
-                      id="field-recovery"
-                      type="button"
-                      onClick={() => { setView('RECOVERY'); setRecoveryStep(1); setError(null); setOtpInfoMsg(null); }}
-                      className={`text-indigo-700 font-bold transition-all flex items-center gap-1.5 text-[11px] sm:text-xs px-2.5 py-1 rounded-full cursor-pointer border ${
-                        highlightedField === 'recovery' ? 'ring-4 ring-indigo-400 bg-indigo-100/90 border-indigo-300 shadow-md scale-105 font-black' : 'bg-indigo-50/80 border-indigo-200/70 hover:bg-indigo-100 hover:border-indigo-300 shadow-2xs'
+                    </div>
+
+                    <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start gap-2.5 text-xs text-slate-600">
+                      <ShieldCheck size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <span className="leading-relaxed">
+                        6-digit OTP <strong className="text-slate-800">{otpSender}</strong> se aapke registered Gmail par bheja jayega.
+                      </span>
+                    </div>
+
+                    <div
+                      id="field-find_btn"
+                      className={`relative rounded-xl transition-all duration-300 pt-1 ${
+                        highlightedField === 'find_btn'
+                          ? 'ring-4 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                          : ''
                       }`}
                     >
-                      <Mail size={12} className="text-indigo-600" />
-                      <span>Forgot Password (OTP)</span>
+                      {highlightedField === 'find_btn' && (
+                        <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                          <span>👉 Send Gmail OTP par click karein</span>
+                        </div>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full h-12 rounded-xl text-sm font-semibold text-white bg-[#070f26] hover:bg-[#101e47] active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                      >
+                        {loading ? <Loader2 size={17} className="animate-spin text-white" /> : <span>Send Gmail OTP</span>}
+                        <ArrowRight size={16} />
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {recoveryStep === 2 && (
+                  <div className="space-y-4">
+                    <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-emerald-800">Gmail OTP Sent</span>
+                        <button
+                          type="button"
+                          onClick={handleResendOtp}
+                          disabled={otpCooldown > 0 || loading}
+                          className="text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline disabled:text-slate-400 disabled:no-underline inline-flex items-center gap-1 cursor-pointer tabular-nums"
+                        >
+                          <RefreshCw size={12} />
+                          <span>{otpCooldown > 0 ? `Resend in ${otpCooldown}s` : 'Resend OTP'}</span>
+                        </button>
+                      </div>
+                      <p className="text-xs font-medium text-slate-800">
+                        {otpInfoMsg || `OTP ${maskEmail(otpTargetEmail)} par bhej diya gaya hai.`}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        From {otpSender} · Valid for 5 minutes
+                      </p>
+                    </div>
+
+                    <form onSubmit={handleVerifyOtpAndResetSubmit} className="space-y-3.5">
+                      <div>
+                        <label htmlFor="recovery-otp-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          6-Digit Gmail OTP
+                        </label>
+                        <div
+                          id="field-recovery_answer"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'recovery_answer'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'recovery_answer' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 6-Digit Gmail OTP yahan daalein</span>
+                            </div>
+                          )}
+                          <KeyRound size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="recovery-otp-input"
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            required
+                            placeholder="000000"
+                            value={recoveryOtp}
+                            onChange={(e) => {
+                              setRecoveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                              setError(null);
+                            }}
+                            onFocus={() => {
+                              if (highlightedField === 'recovery_answer') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} pl-10 pr-4 font-mono tabular-nums font-bold tracking-[0.28em]`}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="recovery-new-pass" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          New Password
+                        </label>
+                        <div
+                          id="field-recovery_new_password"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'recovery_new_password'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'recovery_new_password' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 Naya Password yahan banayein</span>
+                            </div>
+                          )}
+                          <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="recovery-new-pass"
+                            type={showRecoveryPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            placeholder="Minimum 6 characters"
+                            value={recoveryNewPassword}
+                            onChange={(e) => {
+                              setRecoveryNewPassword(e.target.value);
+                              setError(null);
+                            }}
+                            onFocus={() => {
+                              if (highlightedField === 'recovery_new_password') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} pl-10 pr-12`}
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label={showRecoveryPassword ? 'Hide password' : 'Show password'}
+                            onClick={() => setShowRecoveryPassword((v) => !v)}
+                            className="absolute right-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            {showRecoveryPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="recovery-confirm-pass" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Confirm New Password
+                        </label>
+                        <div className="relative flex items-center rounded-xl">
+                          <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="recovery-confirm-pass"
+                            type={showRecoveryPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            placeholder="Re-enter new password"
+                            value={recoveryConfirmPassword}
+                            onChange={(e) => {
+                              setRecoveryConfirmPassword(e.target.value);
+                              setError(null);
+                            }}
+                            className={`${inputBaseClass} pl-10 pr-4`}
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        id="field-verify_btn"
+                        className={`relative rounded-xl transition-all duration-300 pt-1 ${
+                          highlightedField === 'verify_btn'
+                            ? 'ring-4 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                            : ''
+                        }`}
+                      >
+                        {highlightedField === 'verify_btn' && (
+                          <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                            <span>👉 Verify OTP &amp; Login dabayein</span>
+                          </div>
+                        )}
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full h-12 rounded-xl text-sm font-semibold text-white bg-[#070f26] hover:bg-[#101e47] active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          {loading ? <Loader2 size={17} className="animate-spin text-white" /> : <span>Verify OTP &amp; Login</span>}
+                          <CheckCircle2 size={16} />
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecoveryStep(1);
+                          setError(null);
+                          setOtpInfoMsg(null);
+                        }}
+                        className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                      >
+                        ← Doosra Email / Account try karein
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                {/* Integrated Page Heading */}
+                <div className="mb-6">
+                  <h2 className="font-['Plus_Jakarta_Sans',sans-serif] text-2xl sm:text-[28px] font-extrabold text-slate-950 tracking-tight leading-tight mb-1.5">
+                    {view === 'LOGIN' ? 'Welcome back' : 'Create your account'}
+                  </h2>
+                  <p className="text-sm text-slate-500 leading-relaxed">
+                    {view === 'LOGIN'
+                      ? 'Sign in to access your classes, notes, and daily MCQs.'
+                      : `Join ${brandShortName} and start with ${signupBonusAmount} welcome credits.`}
+                  </p>
+                </div>
+
+                {/* Built-In Segmented Mode Switcher */}
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 mb-6" role="tablist" aria-label="Authentication mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={view === 'LOGIN'}
+                    onClick={() => {
+                      setView('LOGIN');
+                      setError(null);
+                    }}
+                    className={`h-10 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                      view === 'LOGIN'
+                        ? 'bg-white text-slate-950 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={view === 'SIGNUP'}
+                    onClick={() => {
+                      setView('SIGNUP');
+                      setError(null);
+                    }}
+                    className={`h-10 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                      view === 'SIGNUP'
+                        ? 'bg-white text-slate-950 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Create Account
+                  </button>
+                </div>
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="w-full mb-5 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2.5"
+                  >
+                    <XCircle size={16} className="shrink-0 text-rose-500 mt-0.5" />
+                    <span className="leading-snug">{error}</span>
+                  </div>
+                )}
+
+                {view === 'LOGIN' ? (
+                  <>
+                    <form onSubmit={handleLoginSubmit} className="space-y-4">
+                      <div>
+                        <label htmlFor="login-id-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Mobile, Email or Student ID
+                        </label>
+                        <div
+                          id="field-id"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'id'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'id' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 1. Mobile, Email ya ID yahan daalein</span>
+                            </div>
+                          )}
+                          <UserIcon size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="login-id-input"
+                            name="id"
+                            type="text"
+                            required
+                            placeholder="Enter mobile, email or NSTA ID"
+                            value={formData.id}
+                            onChange={handleChange}
+                            onFocus={() => {
+                              if (highlightedField === 'id') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} pl-10 pr-4`}
+                            autoCapitalize="none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="login-password-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Password
+                        </label>
+                        <div
+                          id="field-password"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'password'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'password' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 2. Password yahan likhein</span>
+                            </div>
+                          )}
+                          <Lock size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="login-password-input"
+                            name="password"
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            placeholder="Enter your password"
+                            value={formData.password}
+                            onChange={handleChange}
+                            onFocus={() => {
+                              setIsPasswordFocused(true);
+                              if (highlightedField === 'password') setHighlightedField(null);
+                            }}
+                            onBlur={() => setIsPasswordFocused(false)}
+                            className={`${inputBaseClass} pl-10 pr-12`}
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setShowPassword((prev) => !prev);
+                            }}
+                            className="absolute right-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 focus:outline-none cursor-pointer"
+                          >
+                            {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <label className="flex items-center gap-2 cursor-pointer select-none min-h-[36px]">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={rememberMe}
+                            onClick={() => setRememberMe(!rememberMe)}
+                            className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center cursor-pointer ${
+                              rememberMe ? 'bg-[#070f26] justify-end' : 'bg-slate-200 justify-start'
+                            }`}
+                          >
+                            <span className="w-4 h-4 rounded-full bg-white shadow-xs block" />
+                          </button>
+                          <span className="text-slate-600 font-medium text-xs">Remember me</span>
+                        </label>
+
+                        <div className="relative">
+                          {highlightedField === 'recovery' && (
+                            <div className="absolute -top-5 right-0 px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
+                              <span>👉 Forgot Password (OTP) yahan hai</span>
+                            </div>
+                          )}
+                          <button
+                            id="field-recovery"
+                            type="button"
+                            onClick={() => {
+                              setView('RECOVERY');
+                              setRecoveryStep(1);
+                              setError(null);
+                              setOtpInfoMsg(null);
+                            }}
+                            className={`text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline min-h-[36px] px-1.5 rounded-lg inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                              highlightedField === 'recovery'
+                                ? 'ring-4 ring-indigo-400 bg-indigo-50 px-2.5 font-bold scale-105'
+                                : ''
+                            }`}
+                          >
+                            <span>Forgot password (OTP)?</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        id="field-login_btn"
+                        className={`relative rounded-xl transition-all duration-300 pt-1 ${
+                          highlightedField === 'login_btn'
+                            ? 'ring-4 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                            : ''
+                        }`}
+                      >
+                        {highlightedField === 'login_btn' && (
+                          <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                            <span>👉 3. Sign In button yahan dabayein</span>
+                          </div>
+                        )}
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full h-12 rounded-xl text-sm font-semibold text-white bg-[#070f26] hover:bg-[#101e47] active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          {loading ? <Loader2 size={17} className="animate-spin text-white" /> : <span>Sign In</span>}
+                        </button>
+                      </div>
+                    </form>
+
+                    {/* New Student Link (Pedro Highlight Target) */}
+                    <div
+                      id="field-signup"
+                      className={`text-xs text-slate-500 mt-4 text-center rounded-xl transition-all duration-300 relative ${
+                        highlightedField === 'signup' ? 'ring-4 ring-blue-400 bg-blue-50/80 py-2 px-3 scale-[1.02]' : ''
+                      }`}
+                    >
+                      {highlightedField === 'signup' && (
+                        <div className="absolute -top-3.5 right-2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                          <span>👉 Naya account banane ke liye yahan dabayein</span>
+                        </div>
+                      )}
+                      Naye student hain?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setView('SIGNUP');
+                          setError(null);
+                        }}
+                        className="font-semibold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer px-1 py-1"
+                      >
+                        Create Account (खाता बनाएं)
+                      </button>
+                    </div>
+
+                    {/* Hairline Divider */}
+                    <div className="w-full flex items-center my-5">
+                      <div className="flex-1 border-t border-slate-200" />
+                      <span className="px-3 text-xs font-medium text-slate-400">or</span>
+                      <div className="flex-1 border-t border-slate-200" />
+                    </div>
+
+                    {/* Continue as Guest */}
+                    <div id="field-guest_btn" className="relative w-full">
+                      {highlightedField === 'guest_btn' && (
+                        <div className="absolute -top-3.5 right-2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                          <span>👉 Bina Account ke 1-Click Guest Try</span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleContinueAsGuest}
+                        disabled={loading}
+                        className={`w-full h-12 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 active:scale-[0.99] transition-all flex items-center justify-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer ${
+                          highlightedField === 'guest_btn'
+                            ? 'ring-4 ring-emerald-500 bg-emerald-50/70 shadow-[0_0_24px_rgba(16,185,129,0.45)] scale-[1.01] border-emerald-400'
+                            : ''
+                        }`}
+                      >
+                        <UserIcon size={17} className="text-slate-500 shrink-0" />
+                        <span>Continue as Guest</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <form onSubmit={handleSignUpSubmit} className="space-y-3.5">
+                      <div>
+                        <label htmlFor="signup-name-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Full Name
+                        </label>
+                        <div
+                          id="field-signup_name"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'signup_name'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'signup_name' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 1. Pura Naam yahan likhein</span>
+                            </div>
+                          )}
+                          <UserIcon size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="signup-name-input"
+                            name="name"
+                            type="text"
+                            required
+                            placeholder="Enter your full name"
+                            value={formData.name}
+                            onChange={handleChange}
+                            onFocus={() => {
+                              if (highlightedField === 'signup_name') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} h-11 pl-10 pr-4`}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="signup-mobile-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Mobile Number <span className="font-normal text-slate-400">· Optional</span>
+                        </label>
+                        <div
+                          id="field-signup_mobile"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'signup_mobile'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'signup_mobile' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 2. 10-Digit Mobile number yahan daalein</span>
+                            </div>
+                          )}
+                          <Phone size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="signup-mobile-input"
+                            name="mobile"
+                            type="tel"
+                            placeholder="10-digit mobile number"
+                            value={formData.mobile}
+                            onChange={handleChange}
+                            onFocus={() => {
+                              if (highlightedField === 'signup_mobile') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} h-11 pl-10 pr-4`}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label htmlFor="signup-email-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Active Gmail / Email
+                        </label>
+                        <div
+                          id="field-signup_email"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'signup_email'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'signup_email' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 3. Active Gmail daalein (OTP ke liye)</span>
+                            </div>
+                          )}
+                          <Mail size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="signup-email-input"
+                            name="email"
+                            type="email"
+                            required
+                            placeholder="you@gmail.com"
+                            value={formData.email}
+                            onChange={handleChange}
+                            onFocus={() => {
+                              if (highlightedField === 'signup_email') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} h-11 pl-10 pr-4`}
+                          />
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                          Password bhoolne par 6-digit OTP isi Gmail par aayega.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label htmlFor="signup-password-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Password
+                        </label>
+                        <div
+                          id="field-signup_password"
+                          className={`relative flex items-center rounded-xl transition-all duration-300 ${
+                            highlightedField === 'signup_password'
+                              ? 'ring-4 ring-amber-400 bg-amber-50/70 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                              : ''
+                          }`}
+                        >
+                          {highlightedField === 'signup_password' && (
+                            <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                              <span>👉 4. Secret Password yahan banayein</span>
+                            </div>
+                          )}
+                          <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
+                          <input
+                            id="signup-password-input"
+                            name="password"
+                            type={showSignUpPassword ? 'text' : 'password'}
+                            required
+                            minLength={6}
+                            placeholder="Minimum 6 characters"
+                            value={formData.password}
+                            onChange={handleChange}
+                            onFocus={() => {
+                              if (highlightedField === 'signup_password') setHighlightedField(null);
+                            }}
+                            className={`${inputBaseClass} h-11 pl-10 pr-12`}
+                          />
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label={showSignUpPassword ? 'Hide password' : 'Show password'}
+                            onClick={() => setShowSignUpPassword((prev) => !prev)}
+                            className="absolute right-1 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            {showSignUpPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        id="field-signup_btn"
+                        className={`relative rounded-xl transition-all duration-300 pt-1 ${
+                          highlightedField === 'signup_btn'
+                            ? 'ring-4 ring-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.45)] scale-[1.01]'
+                            : ''
+                        }`}
+                      >
+                        {highlightedField === 'signup_btn' && (
+                          <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
+                            <span>👉 5. Create Account dabayein &amp; {signupBonusAmount} credits paayein</span>
+                          </div>
+                        )}
+                        <button
+                          type="submit"
+                          disabled={loading}
+                          className="w-full h-12 rounded-xl text-sm font-semibold text-white bg-[#070f26] hover:bg-[#101e47] active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                          {loading ? <Loader2 size={17} className="animate-spin text-white" /> : <span>Create Account</span>}
+                        </button>
+                      </div>
+                    </form>
+
+                    <p className="text-xs text-slate-500 mt-4 text-center">
+                      Already have an account?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setView('LOGIN');
+                          setError(null);
+                        }}
+                        className="font-semibold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer px-1 py-1"
+                      >
+                        Sign In
+                      </button>
+                    </p>
+
+                    <div className="w-full flex items-center my-4">
+                      <div className="flex-1 border-t border-slate-200" />
+                      <span className="px-3 text-xs font-medium text-slate-400">or</span>
+                      <div className="flex-1 border-t border-slate-200" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleContinueAsGuest}
+                      disabled={loading}
+                      className="w-full h-12 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
+                    >
+                      <UserIcon size={17} className="text-slate-500 shrink-0" />
+                      <span>Continue as Guest</span>
                     </button>
-                  </div>
-                </div>
-
-                <div
-                  id="field-login_btn"
-                  className={`relative rounded-xl transition-all duration-300 mt-1 ${
-                    highlightedField === 'login_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                  }`}
-                >
-                  {highlightedField === 'login_btn' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 3. SIGN IN button yahan dabayein</span>
-                    </div>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-black tracking-wider text-white bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 hover:from-black hover:to-slate-900 shadow-md shadow-slate-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 uppercase cursor-pointer border border-slate-800"
-                  >
-                    {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>SIGN IN</span>}
-                  </button>
-                </div>
-              </form>
-
-              {/* 2. Naye user ke liye [ Create Account ] */}
-              <div 
-                id="field-signup"
-                className={`text-[11px] sm:text-xs text-slate-500 mt-2 sm:mt-2.5 text-center rounded-xl transition-all duration-300 relative w-full ${
-                  highlightedField === 'signup' ? 'ring-4 ring-blue-400 bg-blue-50/70 p-2 scale-105 shadow-md' : ''
-                }`}
-              >
-                {highlightedField === 'signup' && (
-                  <div className="absolute -top-3.5 right-1 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-[10px] font-black uppercase tracking-wider shadow-lg animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                    <span>👉 Naya account banane ke liye yahan dabayein</span>
-                  </div>
+                  </>
                 )}
-                Naye student hain?{' '}
-                <button
-                  type="button"
-                  onClick={() => { setView('SIGNUP'); setError(null); }}
-                  className="font-black text-indigo-600 hover:text-indigo-800 hover:underline ml-0.5 cursor-pointer px-1 py-0.5"
-                >
-                  Create Account (खाता बनाएं)
-                </button>
               </div>
-
-              {/* Separator before Guest */}
-              <div className="w-full flex items-center my-2.5">
-                <div className="flex-1 border-t border-slate-200" />
-                <span className="px-3 text-[11px] font-semibold text-slate-400">or</span>
-                <div className="flex-1 border-t border-slate-200" />
-              </div>
-
-              {/* 4. Professional & Clean "Continue as Guest" Button */}
-              <div id="field-guest_btn" className="relative w-full">
-                {highlightedField === 'guest_btn' && (
-                  <div className="absolute -top-3.5 right-2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-black uppercase tracking-wider shadow-lg animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                    <span>👉 Bina Account ke 1-Click Guest Try</span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={handleContinueAsGuest}
-                  disabled={loading}
-                  className={`w-full py-2.5 sm:py-3 rounded-xl bg-white border border-slate-200/90 hover:bg-slate-50/90 hover:border-slate-300 shadow-xs active:scale-[0.99] transition-all flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer ${
-                    highlightedField === 'guest_btn' ? 'ring-4 ring-emerald-500 bg-emerald-50/70 shadow-[0_0_25px_rgba(16,185,129,0.55)] scale-[1.02] border-emerald-400' : ''
-                  }`}
-                >
-                  <UserIcon size={16} className="text-slate-500 shrink-0" />
-                  <span>Continue as Guest</span>
-                </button>
-              </div>
-
-              {/* Trust Badge at bottom of card */}
-              <div className="mt-2.5 sm:mt-3 pt-2 border-t border-slate-100/90 w-full flex items-center justify-center gap-1.5 text-[10px] font-semibold text-slate-400">
-                <ShieldCheck size={12} className="text-emerald-500 shrink-0" />
-                <span>256-bit Encrypted • Official Student Portal</span>
-              </div>
-            </div>
-
-            {/* ── BACK: SIGN UP / CREATE ACCOUNT (180 DEGREE FLIPPED) ── */}
-            <div
-              className="w-full rounded-3xl bg-white/95 backdrop-blur-2xl shadow-[0_20px_50px_-12px_rgba(15,23,42,0.12),0_1px_3px_rgba(0,0,0,0.05)] border border-slate-200/90 p-5 sm:p-6 flex flex-col items-center absolute inset-0 overflow-y-auto no-scrollbar"
-              style={{
-                backfaceVisibility: 'hidden',
-                WebkitBackfaceVisibility: 'hidden',
-                transform: 'rotateY(180deg)'
-              }}
-            >
-              {/* Premium Top Shimmer Line */}
-              <div className="absolute top-0 left-8 right-8 h-[2px] bg-gradient-to-r from-transparent via-slate-800/40 to-transparent" />
-
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mb-0.5 text-center">Sign Up</h2>
-              <p className="text-[11px] sm:text-xs font-medium text-slate-500 mb-3 text-center">Create account &amp; get 50 bonus credits</p>
-
-              {error && (
-                <div className="w-full mb-2.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-bold flex items-center gap-2">
-                  <XCircle size={14} className="shrink-0 text-rose-500" />
-                  <span className="truncate">{error}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSignUpSubmit} className="w-full space-y-2">
-                <div 
-                  id="field-signup_name"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_name' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_name' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 1. Pura Naam yahan likhein</span>
-                    </div>
-                  )}
-                  <UserIcon size={15} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="name"
-                    type="text"
-                    required
-                    placeholder="Full name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'signup_name') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                  />
-                </div>
-
-                <div 
-                  id="field-signup_mobile"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_mobile' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_mobile' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 2. 10-Digit Mobile number yahan daalein</span>
-                    </div>
-                  )}
-                  <Phone size={15} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="mobile"
-                    type="tel"
-                    placeholder="Mobile Number"
-                    value={formData.mobile}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'signup_mobile') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                  />
-                </div>
-
-                <div 
-                  id="field-signup_email"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_email' 
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' 
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_email' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 3. Active Gmail daalein (OTP ke liye)</span>
-                    </div>
-                  )}
-                  <Mail size={15} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="email"
-                    type="email"
-                    required
-                    placeholder="Active Gmail / Email (OTP Recovery ke liye)"
-                    value={formData.email}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'signup_email') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                  />
-                </div>
-
-                <div
-                  id="field-signup_password"
-                  className={`relative flex items-center rounded-xl transition-all duration-300 ${
-                    highlightedField === 'signup_password'
-                      ? 'ring-4 ring-amber-400 bg-amber-50/70 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]'
-                      : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_password' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 4. Secret Password yahan banayein</span>
-                    </div>
-                  )}
-                  <Lock size={15} className="absolute left-3.5 text-slate-400" />
-                  <input
-                    name="password"
-                    type="password"
-                    required
-                    placeholder="Password (Min 6 chars)"
-                    value={formData.password}
-                    onChange={handleChange}
-                    onFocus={() => {
-                      if (highlightedField === 'signup_password') setHighlightedField(null);
-                    }}
-                    className="w-full bg-white hover:bg-slate-50/70 focus:bg-white border border-slate-200/90 focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 rounded-xl pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder-slate-400 font-medium outline-none transition-all shadow-2xs"
-                  />
-                </div>
-
-                <div className="px-3 py-1.5 rounded-xl bg-emerald-50/80 border border-emerald-200/70 flex items-center gap-2 text-[10.5px] text-emerald-800 font-medium">
-                  <ShieldCheck size={13} className="text-emerald-600 shrink-0" />
-                  <span>Password bhoolne par aapke registered Gmail par instant 6-digit OTP milega.</span>
-                </div>
-
-                <div
-                  id="field-signup_btn"
-                  className={`relative rounded-xl transition-all duration-300 mt-1 ${
-                    highlightedField === 'signup_btn' ? 'ring-4 ring-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.55)] scale-[1.02]' : ''
-                  }`}
-                >
-                  {highlightedField === 'signup_btn' && (
-                    <div className="absolute -top-3.5 right-3 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[10px] font-black uppercase tracking-wider shadow-lg shadow-amber-500/40 animate-bounce flex items-center gap-1 z-30 pointer-events-none">
-                      <span>👉 5. CREATE ACCOUNT dabayein &amp; 50 credits paayein</span>
-                    </div>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-2.5 sm:py-3 rounded-xl text-xs sm:text-sm font-black tracking-wider text-white bg-slate-900 hover:bg-black shadow-md shadow-slate-900/15 active:scale-[0.99] transition-all flex items-center justify-center gap-2 uppercase cursor-pointer border border-slate-800"
-                  >
-                    {loading ? <Loader2 size={16} className="animate-spin text-white" /> : <span>CREATE ACCOUNT</span>}
-                  </button>
-                </div>
-              </form>
-
-              <p className="text-xs text-slate-500 mt-2.5 pb-1 text-center">
-                Already have an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => { setView('LOGIN'); setError(null); }}
-                  className="font-black text-slate-900 hover:underline ml-0.5 cursor-pointer px-1 py-0.5"
-                >
-                  Login
-                </button>
-              </p>
-
-              {/* Guest option on Sign-up too */}
-              <div className="w-full mt-3 pt-2.5 border-t border-slate-100">
-                <button 
-                  type="button" 
-                  onClick={handleContinueAsGuest} 
-                  disabled={loading}
-                  className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs active:scale-[0.99]"
-                >
-                  <UserIcon size={15} className="text-slate-500 shrink-0" />
-                  <span>Continue as Guest</span>
-                </button>
-              </div>
-            </div>
+            )}
           </div>
-        )}
-        </div>
-      </div>
+        </main>
 
-      <div className="h-1 shrink-0" />
+        {/* Quiet Flush Page Footer */}
+        <footer className="w-full px-6 sm:px-10 pt-3 pb-[max(16px,env(safe-area-inset-bottom,0px))] text-center text-xs text-slate-400 shrink-0 flex items-center justify-center gap-2">
+          <ShieldCheck size={13} className="text-emerald-600 shrink-0" />
+          <span>Encrypted sign-in</span>
+          <span aria-hidden="true">·</span>
+          <span>Official {brandShortName} Student Portal</span>
+        </footer>
+      </div>
     </div>
   );
 };
