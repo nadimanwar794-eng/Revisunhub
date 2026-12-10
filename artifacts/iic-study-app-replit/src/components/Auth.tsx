@@ -481,11 +481,16 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
   };
 
   const requestGmailOtpForEmail = async (email: string, name?: string) => {
-    const resp = await fetch(getApiUrl('/api/auth/send-otp'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, name: name || 'Student' }),
-    });
+    let resp: Response;
+    try {
+      resp = await fetch(getApiUrl('/api/auth/send-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, name: name || 'Student' }),
+      });
+    } catch {
+      throw new Error('OTP server se connection nahi ban pa raha. Internet check karein ya thodi der baad try karein.');
+    }
     const data = await resp.json().catch(() => ({ ok: false, message: 'Server response error.' }));
     if (!resp.ok || !data?.ok) {
       if (typeof data?.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {

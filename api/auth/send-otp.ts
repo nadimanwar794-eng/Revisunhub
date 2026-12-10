@@ -1,16 +1,42 @@
 import { handleSendGmailOtp } from '../../server/gmailOtp';
 
-const ALLOWED_ORIGINS = new Set([
+const EXACT_ALLOWED_ORIGINS = new Set([
   'http://localhost:3000',
+  'http://127.0.0.1:3000',
   'https://localhost',
   'http://localhost',
   'capacitor://localhost',
   'https://nsta20-xi.vercel.app',
 ]);
 
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  if (EXACT_ALLOWED_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:') return false;
+    return parsed.hostname.endsWith('.vercel.app') || parsed.hostname.endsWith('.run.app');
+  } catch {
+    return false;
+  }
+}
+
+function parseJsonBody(rawBody: unknown): Record<string, unknown> {
+  if (!rawBody) return {};
+  if (typeof rawBody === 'string') {
+    try {
+      const parsed = JSON.parse(rawBody);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+}
+
 export default async function handler(req: any, res: any) {
   const origin = req.headers?.origin;
-  if (origin && (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.vercel.app') || origin.endsWith('.run.app'))) {
+  if (isAllowedOrigin(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
   }
@@ -26,9 +52,20 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const fwd = req.headers?.['x-forwarded-for'];
-  const ip = typeof fwd === 'string' && fwd.length > 0 ? fwd.split(',')[0].trim() : req.socket?.remoteAddress || 'unknown';
+  try {
+    const fwd = req.headers?.['x-forwarded-for'];
+    const ip =
+      typeof fwd === 'string' && fwd.length > 0
+        ? fwd.split(',')[0].trim()
+        : req.socket?.remoteAddress || 'unknown';
 
-  const result = await handleSendGmailOtp(req.body || {}, ip);
-  res.status(result.status).json(result.body);
+    const result = await handleSendGmailOtp(parseJsonBody(req.body), ip);
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    console.error('[api/auth/send-otp] Unexpected error:', err);
+    res.status(500).json({
+      ok: false,
+      message: 'OTP bhejne me server error aaya. Thodi der baad dubara try karein.',
+    });
+  }
 }

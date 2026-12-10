@@ -43,7 +43,22 @@ async function startServer() {
   // Scoped CORS for /api/auth/* (supports web app, Vercel backend, and Capacitor Android APK)
   app.use('/api/auth', (req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && (ALLOWED_ORIGINS.has(origin) || origin.endsWith('.run.app') || origin.endsWith('.vercel.app'))) {
+    let allowed = false;
+    if (origin) {
+      if (ALLOWED_ORIGINS.has(origin)) {
+        allowed = true;
+      } else {
+        try {
+          const parsed = new URL(origin);
+          allowed =
+            parsed.protocol === 'https:' &&
+            (parsed.hostname.endsWith('.run.app') || parsed.hostname.endsWith('.vercel.app'));
+        } catch {
+          allowed = false;
+        }
+      }
+    }
+    if (allowed && origin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
