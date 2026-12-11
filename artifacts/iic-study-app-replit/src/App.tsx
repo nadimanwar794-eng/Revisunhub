@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
+import { registerNativeBackHandler, isNativeApp } from "./utils/nativeAndroid";
 
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { 
@@ -3355,12 +3356,122 @@ const App: React.FC = () => {
   const _viewRef = React.useRef(state.view);
   _viewRef.current = state.view;
 
+  const handleAppOverlayBack = () => {
+    if (confirmConfig.isOpen) {
+      setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+      return true;
+    }
+    if (alertConfig.isOpen) {
+      setAlertConfig(prev => ({ ...prev, isOpen: false }));
+      return true;
+    }
+    if (creditModal) {
+      setCreditModal(null);
+      return true;
+    }
+    if (inAppBrowserUrl) {
+      setInAppBrowserUrl(null);
+      return true;
+    }
+    if (lastTestResult) {
+      setLastTestResult(null);
+      setLastTestQuestions(null);
+      return true;
+    }
+    if (appMcqCommunityDraft) {
+      setAppMcqCommunityDraft(null);
+      return true;
+    }
+    if (mcqLimitPopup) {
+      setMcqLimitPopup(null);
+      return true;
+    }
+    if (showPremiumModal) {
+      setShowPremiumModal(false);
+      return true;
+    }
+    if (showFullMaintenanceModal) {
+      setShowFullMaintenanceModal(false);
+      return true;
+    }
+    if (showDailyRankCard) {
+      setShowDailyRankCard(false);
+      return true;
+    }
+    if (showCloudRecoveryModal) {
+      setShowCloudRecoveryModal(false);
+      return true;
+    }
+    if (showUpdatePopup) {
+      setShowUpdatePopup(false);
+      return true;
+    }
+    if (showFreeSubjectPopup) {
+      setShowFreeSubjectPopup(false);
+      return true;
+    }
+    if (levelUpNotif) {
+      setLevelUpNotif(null);
+      return true;
+    }
+    if (streakLoginPopup) {
+      setStreakLoginPopup(null);
+      return true;
+    }
+    return false;
+  };
+
+  const _appOverlayBackRef = React.useRef(handleAppOverlayBack);
+  _appOverlayBackRef.current = handleAppOverlayBack;
+
+  const handleAppViewBack = () => {
+    if (!state.user) return 'AT_ROOT' as const;
+    if (activeWeeklyTest || state.view !== 'STUDENT_DASHBOARD') {
+      _goBackRef.current();
+      return true;
+    }
+    return 'AT_ROOT' as const;
+  };
+
+  const _appViewBackRef = React.useRef(handleAppViewBack);
+  _appViewBackRef.current = handleAppViewBack;
+
+  // Register Android APK hardware Back handlers:
+  // Priority 100 closes top-level App overlays first;
+  // Priority 50 (in StudentDashboard) steps back through dashboard screens;
+  // Priority 10 handles App-level views (LESSON -> CHAPTERS -> SUBJECTS -> DASHBOARD).
   useEffect(() => {
+    if (!isNativeApp()) return;
+    const unregOverlays = registerNativeBackHandler(() => _appOverlayBackRef.current(), 100);
+    const unregViews = registerNativeBackHandler(() => _appViewBackRef.current(), 10);
+    return () => {
+      unregOverlays();
+      unregViews();
+    };
+  }, []);
+
+  // Push user-activated browser history entry when entering App-level views on Web/PWA
+  const _prevAppViewTrapRef = React.useRef<string>(`${state.view}_${!!activeWeeklyTest}`);
+  useEffect(() => {
+    const sig = `${state.view}_${!!activeWeeklyTest}`;
+    const prevSig = _prevAppViewTrapRef.current;
+    _prevAppViewTrapRef.current = sig;
+    if (isNativeApp()) return;
+    if (sig !== prevSig && (activeWeeklyTest || state.view !== 'STUDENT_DASHBOARD')) {
+      try { window.history.pushState({ __appNavTrap: true, v: state.view }, ''); } catch {}
+    }
+  }, [state.view, activeWeeklyTest]);
+
+  useEffect(() => {
+    if (isNativeApp()) return;
     try { window.history.pushState({ __appNavTrap: true }, ''); } catch {}
 
     const onPopState = () => {
+      if (_appOverlayBackRef.current()) {
+        try { window.history.pushState({ __appNavTrap: true }, ''); } catch {}
+        return;
+      }
       if (_viewRef.current === 'STUDENT_DASHBOARD') return;
-      try { window.history.pushState({ __appNavTrap: true }, ''); } catch {}
       _goBackRef.current();
     };
 

@@ -8,6 +8,7 @@ import { ModernPdfViewer } from './ModernPdfViewer';
 import { OfflineDownloadsHub } from './OfflineDownloadsHub';
 import { AdminLucentMediaModal } from './AdminLucentMediaModal';
 import { createPortal } from "react-dom";
+import { registerNativeBackHandler, isNativeApp } from "../utils/nativeAndroid";
 import { FeatureHints, FeatureTipsList } from "./FeatureHints";
 import { TopBarEffectsLayer } from "../utils/topBarEffects";
 import { getLevelInfo, getNextLevelInfo, getLevelProgress, LEVEL_INFO, ACTIVITY_SCORES, getLevelTopBarEffects, clampLevelAnimationSpeed, getLevelLimitBonus, getLevelDailyLimits, getLevelDailyLimitsWithOverride, getEffectiveDailyLimit, UNLIMITED, getMaxReadingSeconds, getLevelCoinReward, getLevelSubTier, getSubTierRewardSummary, SUB_TIER_COIN_REWARD } from "../utils/levelSystem";
@@ -9276,40 +9277,77 @@ export const StudentDashboard: React.FC<Props> = ({
     activeSessionClass,
   });
 
-  navStateRef.current = {
+  const navStateRef = useRef({
     activeTab,
     contentViewStep,
-    showGroupStudyModal:  !!showGroupStudyModal,
-    showWhatsAppChatModal: !!showWhatsAppChatModal,
-    showCameraModal:      !!showCameraModal,
-    showLevelModal:       !!showLevelModal,
-    showAiModal:          !!showAiModal,
-    showDemandModal:      !!showDemandModal,
-    showRequestModal:     !!showRequestModal,
+    // overlays & modals — ordered from topmost to bottommost z-layer
+    showGroupStudyModal:       !!showGroupStudyModal,
+    activeGroupStudyRoom:      !!activeGroupStudyRoom,
+    showWhatsAppChatModal:     !!showWhatsAppChatModal,
+    showCameraModal:           !!showCameraModal,
+    showLevelModal:            !!showLevelModal,
+    showAiModal:               !!showAiModal,
+    showDemandModal:           !!showDemandModal,
+    showRequestModal:          !!showRequestModal,
     showAdminLucentMediaModal: !!showAdminLucentMediaModal,
-    showCommunityStarsPage: !!showCommunityStarsPage,
-    showContentCodeModal: !!showContentCodeModal,
-    showDownloadsHub:     !!showDownloadsHub,
-    showFeatureLimitsModal: !!showFeatureLimitsModal,
-    showNameChangeModal:  !!showNameChangeModal,
-    showNotesFixTrackerModal: !!showNotesFixTrackerModal,
-    showPedroVipExpiryModal: !!showPedroVipExpiryModal,
-    showRecoveryModal:    !!showRecoveryModal,
-    showStudyModeModal:   !!showStudyModeModal,
-    showSubDetailsModal:  !!showSubDetailsModal,
-    lucentNoteViewer:    !!lucentNoteViewer,
-    lucentPageListViewer: !!lucentPageListViewer,
+    showCommunityStarsPage:    !!showCommunityStarsPage,
+    showContentCodeModal:      !!showContentCodeModal,
+    showDownloadsHub:          !!showDownloadsHub,
+    showFeatureLimitsModal:    !!showFeatureLimitsModal,
+    showNameChangeModal:       !!showNameChangeModal,
+    showNotesFixTrackerModal:  !!showNotesFixTrackerModal,
+    showPedroVipExpiryModal:   !!showPedroVipExpiryModal,
+    showRecoveryModal:         !!showRecoveryModal,
+    showStudyModeModal:        !!showStudyModeModal,
+    showSubDetailsModal:       !!showSubDetailsModal,
+    premiumUpgradeModal:       !!premiumUpgradeModal,
+    guestRestrictionModal:     !!guestRestrictionModal,
+    levelUpCelebrationData:    !!levelUpCelebrationData,
+    showWMUnlockPrompt:        !!showWMUnlockPrompt,
+    showSchoolPicker:          !!showSchoolPicker,
+    showCoachingPicker:        !!showCoachingPicker,
+    showClassPickerDrawer:     !!showClassPickerDrawer,
+    showBoardPromptForClass:   !!showBoardPromptForClass,
+    showReferralPopup:         !!showReferralPopup,
+    showNstaQuickWheel:        !!showNstaQuickWheel,
+    showPedro3DViewer:         !!showPedro3DViewer,
+    showMcqCommunityPopup:     !!showMcqCommunityPopup,
+    showPracticeSetsModal:     !!showPracticeSetsModal,
+    showContentNewSheet:       !!showContentNewSheet,
+    showLoginHistory:          !!showLoginHistory,
+    selectedLevelDetail:       !!selectedLevelDetail,
+    showPhotoFullscreen:       !!showPhotoFullscreen,
+    showExpiryPopup:           !!showExpiryPopup,
+    showMonthlyReport:         !!showMonthlyReport,
+    showDotsMenu:              !!showDotsMenu,
+    showSysStatus:             !!showSysStatus,
+    showProfileSettings:       !!showProfileSettings,
+    showLevelChooser:          !!showLevelChooser,
+    showFeatureMatrix:         !!showFeatureMatrix,
+    showCreditsMini:           !!showCreditsMini,
+    lucentLessonCompare:       !!lucentLessonCompare,
+    viewingUserHistory:        !!viewingUserHistory,
+    activeExternalApp:         !!activeExternalApp,
+    mathViewerEntry:           !!mathViewerEntry,
+    lucentNoteViewer:          !!lucentNoteViewer,
+    lucentPageListViewer:      !!lucentPageListViewer,
     lucentPageIndex,
     hwActiveHwId,
     showHomeworkHistory,
     showChat,
     showNotifPage,
     showStarredPage,
+    showMyRoutine,
+    showProgressDashboard,
+    showScoreHistoryDirect,
+    showLevelLeaderboard,
+    showSuggestionsPanel,
+    showScorePanel,
     showCompMcqHub,
     showMistakePractice,
     showDailyEventPage,
     showRulesPage,
-    showAllNotesCatalog:  !!(showAllNotesCatalog),
+    showAllNotesCatalog:       !!(showAllNotesCatalog),
     showTopicDirectory,
     showCompareView,
     showMcqSearchView,
@@ -9322,16 +9360,504 @@ export const StudentDashboard: React.FC<Props> = ({
     showInbox,
     showRevisionHubScreen,
     showUpdatesPage,
-    flashcardMcqs:       !!flashcardMcqs,
-    compMcqSession:      !!compMcqSession,
+    flashcardMcqs:             !!flashcardMcqs,
+    compMcqSession:            !!compMcqSession,
+    // content-tree state
     initialParentSubject,
     homeworkSubjectView,
-    class612SubjectView: !!class612SubjectView,
+    class612SubjectView:       !!class612SubjectView,
     lucentCategoryView,
+    selectedLucentBook,
+    activeSessionClass,
+  });
+
+  navStateRef.current = {
+    activeTab,
+    contentViewStep,
+    showGroupStudyModal:       !!showGroupStudyModal,
+    activeGroupStudyRoom:      !!activeGroupStudyRoom,
+    showWhatsAppChatModal:     !!showWhatsAppChatModal,
+    showCameraModal:           !!showCameraModal,
+    showLevelModal:            !!showLevelModal,
+    showAiModal:               !!showAiModal,
+    showDemandModal:           !!showDemandModal,
+    showRequestModal:          !!showRequestModal,
+    showAdminLucentMediaModal: !!showAdminLucentMediaModal,
+    showCommunityStarsPage:    !!showCommunityStarsPage,
+    showContentCodeModal:      !!showContentCodeModal,
+    showDownloadsHub:          !!showDownloadsHub,
+    showFeatureLimitsModal:    !!showFeatureLimitsModal,
+    showNameChangeModal:       !!showNameChangeModal,
+    showNotesFixTrackerModal:  !!showNotesFixTrackerModal,
+    showPedroVipExpiryModal:   !!showPedroVipExpiryModal,
+    showRecoveryModal:         !!showRecoveryModal,
+    showStudyModeModal:        !!showStudyModeModal,
+    showSubDetailsModal:       !!showSubDetailsModal,
+    premiumUpgradeModal:       !!premiumUpgradeModal,
+    guestRestrictionModal:     !!guestRestrictionModal,
+    levelUpCelebrationData:    !!levelUpCelebrationData,
+    showWMUnlockPrompt:        !!showWMUnlockPrompt,
+    showSchoolPicker:          !!showSchoolPicker,
+    showCoachingPicker:        !!showCoachingPicker,
+    showClassPickerDrawer:     !!showClassPickerDrawer,
+    showBoardPromptForClass:   !!showBoardPromptForClass,
+    showReferralPopup:         !!showReferralPopup,
+    showNstaQuickWheel:        !!showNstaQuickWheel,
+    showPedro3DViewer:         !!showPedro3DViewer,
+    showMcqCommunityPopup:     !!showMcqCommunityPopup,
+    showPracticeSetsModal:     !!showPracticeSetsModal,
+    showContentNewSheet:       !!showContentNewSheet,
+    showLoginHistory:          !!showLoginHistory,
+    selectedLevelDetail:       !!selectedLevelDetail,
+    showPhotoFullscreen:       !!showPhotoFullscreen,
+    showExpiryPopup:           !!showExpiryPopup,
+    showMonthlyReport:         !!showMonthlyReport,
+    showDotsMenu:              !!showDotsMenu,
+    showSysStatus:             !!showSysStatus,
+    showProfileSettings:       !!showProfileSettings,
+    showLevelChooser:          !!showLevelChooser,
+    showFeatureMatrix:         !!showFeatureMatrix,
+    showCreditsMini:           !!showCreditsMini,
+    lucentLessonCompare:       !!lucentLessonCompare,
+    viewingUserHistory:        !!viewingUserHistory,
+    activeExternalApp:         !!activeExternalApp,
+    mathViewerEntry:           !!mathViewerEntry,
+    lucentNoteViewer:          !!lucentNoteViewer,
+    lucentPageListViewer:      !!lucentPageListViewer,
+    lucentPageIndex,
+    hwActiveHwId,
+    showHomeworkHistory,
+    showChat,
+    showNotifPage,
+    showStarredPage,
+    showMyRoutine,
+    showProgressDashboard,
+    showScoreHistoryDirect,
+    showLevelLeaderboard,
+    showSuggestionsPanel,
+    showScorePanel,
+    showCompMcqHub,
+    showMistakePractice,
+    showDailyEventPage,
+    showRulesPage,
+    showAllNotesCatalog:       !!(showAllNotesCatalog),
+    showTopicDirectory,
+    showCompareView,
+    showMcqSearchView,
+    showHomeSearch,
+    showUserGuide,
+    showPedro,
+    showSupportModal,
+    showLessonModal,
+    showSidebar,
+    showInbox,
+    showRevisionHubScreen,
+    showUpdatesPage,
+    flashcardMcqs:             !!flashcardMcqs,
+    compMcqSession:            !!compMcqSession,
+    initialParentSubject,
+    homeworkSubjectView,
+    class612SubjectView:       !!class612SubjectView,
+    lucentCategoryView,
+    selectedLucentBook,
     activeSessionClass,
   };
   // Keep lucentViewerRef in sync (navStateRef only holds the boolean, not the object).
   lucentViewerRef.current = lucentNoteViewer;
+
+  const isDashboardAtRoot = (s: typeof navStateRef.current): boolean => {
+    const inSubContentStep =
+      (s.activeTab === 'COURSES' ||
+        s.activeTab === 'PDF' ||
+        s.activeTab === 'VIDEO' ||
+        s.activeTab === 'AUDIO' ||
+        s.activeTab === 'MCQ') &&
+      (s.contentViewStep === 'PLAYER' || s.contentViewStep === 'CHAPTERS' || !!s.activeSessionClass);
+    return (
+      s.activeTab === 'HOME' &&
+      navTabHistory.current.length === 0 &&
+      !inSubContentStep &&
+      !s.showGroupStudyModal &&
+      !s.showWhatsAppChatModal &&
+      !s.showCameraModal &&
+      !s.showLevelModal &&
+      !s.showAiModal &&
+      !s.showDemandModal &&
+      !s.showRequestModal &&
+      !s.showAdminLucentMediaModal &&
+      !s.showCommunityStarsPage &&
+      !s.showContentCodeModal &&
+      !s.showDownloadsHub &&
+      !s.showFeatureLimitsModal &&
+      !s.showNameChangeModal &&
+      !s.showNotesFixTrackerModal &&
+      !s.showPedroVipExpiryModal &&
+      !s.showRecoveryModal &&
+      !s.showStudyModeModal &&
+      !s.showSubDetailsModal &&
+      !s.premiumUpgradeModal &&
+      !s.guestRestrictionModal &&
+      !s.levelUpCelebrationData &&
+      !s.showWMUnlockPrompt &&
+      !s.showSchoolPicker &&
+      !s.showCoachingPicker &&
+      !s.showClassPickerDrawer &&
+      !s.showBoardPromptForClass &&
+      !s.showReferralPopup &&
+      !s.showNstaQuickWheel &&
+      !s.showPedro3DViewer &&
+      !s.showMcqCommunityPopup &&
+      !s.showPracticeSetsModal &&
+      !s.showContentNewSheet &&
+      !s.showLoginHistory &&
+      !s.selectedLevelDetail &&
+      !s.showPhotoFullscreen &&
+      !s.showExpiryPopup &&
+      !s.showMonthlyReport &&
+      !s.showDotsMenu &&
+      !s.showSysStatus &&
+      !s.showProfileSettings &&
+      !s.showLevelChooser &&
+      !s.showFeatureMatrix &&
+      !s.showCreditsMini &&
+      !s.lucentLessonCompare &&
+      !s.viewingUserHistory &&
+      !s.activeExternalApp &&
+      !s.mathViewerEntry &&
+      !s.lucentNoteViewer &&
+      !s.lucentPageListViewer &&
+      !s.hwActiveHwId &&
+      !s.showHomeworkHistory &&
+      !s.showChat &&
+      !s.showNotifPage &&
+      !s.showStarredPage &&
+      !s.showMyRoutine &&
+      !s.showProgressDashboard &&
+      !s.showScoreHistoryDirect &&
+      !s.showLevelLeaderboard &&
+      !s.showSuggestionsPanel &&
+      !s.showScorePanel &&
+      !s.showCompMcqHub &&
+      !s.showMistakePractice &&
+      !s.showDailyEventPage &&
+      !s.showRulesPage &&
+      !s.showAllNotesCatalog &&
+      !s.showTopicDirectory &&
+      !s.showCompareView &&
+      !s.showMcqSearchView &&
+      !s.showHomeSearch &&
+      !s.showUserGuide &&
+      !s.showPedro &&
+      !s.showSupportModal &&
+      !s.showLessonModal &&
+      !s.showSidebar &&
+      !s.showInbox &&
+      !s.showRevisionHubScreen &&
+      !s.showUpdatesPage &&
+      !s.flashcardMcqs &&
+      !s.compMcqSession &&
+      !s.initialParentSubject &&
+      !s.homeworkSubjectView &&
+      !s.class612SubjectView &&
+      !s.lucentCategoryView &&
+      !s.selectedLucentBook &&
+      !s.activeSessionClass
+    );
+  };
+
+  /**
+   * Executes a single step back inside StudentDashboard (closing topmost modal/overlay/viewer
+   * or stepping back chapter -> subject -> class -> previous tab -> HOME).
+   * Returns true if a step was consumed, false if already at the true HOME root.
+   */
+  const handleDashboardBackStep = (): boolean => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return true;
+    }
+
+    const s = navStateRef.current;
+    if (isDashboardAtRoot(s)) {
+      return false;
+    }
+
+    // 0. Close Modals & Popups first (topmost priority)
+    if (s.levelUpCelebrationData)    { setLevelUpCelebrationData(null); return true; }
+    if (s.guestRestrictionModal)     { setGuestRestrictionModal(null); return true; }
+    if (s.premiumUpgradeModal)       { setPremiumUpgradeModal(null); return true; }
+    if (s.showWMUnlockPrompt)        { setShowWMUnlockPrompt(false); return true; }
+    if (s.showPedroVipExpiryModal)   { setShowPedroVipExpiryModal(false); return true; }
+    if (s.showPedro3DViewer)         { setShowPedro3DViewer(false); return true; }
+    if (s.showNstaQuickWheel)        { setShowNstaQuickWheel(false); return true; }
+    if (s.showSchoolPicker)          { setShowSchoolPicker(false); setSchoolCodeTargetId(null); setSchoolCodeInput(''); setSchoolCodeError(''); return true; }
+    if (s.showCoachingPicker)        { setShowCoachingPicker(false); return true; }
+    if (s.showClassPickerDrawer)     { setShowClassPickerDrawer(false); return true; }
+    if (s.showBoardPromptForClass)   { setShowBoardPromptForClass(null); return true; }
+    if (s.showReferralPopup)         { setShowReferralPopup(false); return true; }
+    if (s.showMcqCommunityPopup)     { setShowMcqCommunityPopup(false); return true; }
+    if (s.showPracticeSetsModal)     { setShowPracticeSetsModal(false); return true; }
+    if (s.showContentNewSheet)       { setShowContentNewSheet(false); return true; }
+    if (s.showLoginHistory)          { setShowLoginHistory(false); return true; }
+    if (s.selectedLevelDetail)       { setSelectedLevelDetail(null); return true; }
+    if (s.showPhotoFullscreen)       { setShowPhotoFullscreen(false); return true; }
+    if (s.showExpiryPopup)           { setShowExpiryPopup(false); return true; }
+    if (s.showMonthlyReport)         { setShowMonthlyReport(false); return true; }
+    if (s.showDotsMenu)              { setShowDotsMenu(false); setShowBoardDropdown(false); return true; }
+    if (s.showSysStatus)             { setShowSysStatus(false); return true; }
+    if (s.showFeatureMatrix)         { setShowFeatureMatrix(false); return true; }
+    if (s.showCreditsMini)           { setShowCreditsMini(false); return true; }
+    if (s.showGroupStudyModal)       { setShowGroupStudyModal(false); return true; }
+    if (s.showWhatsAppChatModal)     { setShowWhatsAppChatModal(false); return true; }
+    if (s.showCameraModal)           { setShowCameraModal(false); return true; }
+    if (s.showLevelModal)            { setShowLevelModal(false); return true; }
+    if (s.showAiModal)               { setShowAiModal(false); return true; }
+    if (s.showDemandModal)           { setShowDemandModal(false); return true; }
+    if (s.showRequestModal)          { setShowRequestModal(false); return true; }
+    if (s.showAdminLucentMediaModal) { setShowAdminLucentMediaModal(false); return true; }
+    if (s.showCommunityStarsPage)    { setShowCommunityStarsPage(false); return true; }
+    if (s.showContentCodeModal)      { setShowContentCodeModal(false); return true; }
+    if (s.showDownloadsHub)          { setShowDownloadsHub(false); return true; }
+    if (s.showFeatureLimitsModal)    { setShowFeatureLimitsModal(false); return true; }
+    if (s.showNameChangeModal)       { setShowNameChangeModal(false); return true; }
+    if (s.showNotesFixTrackerModal)  { setShowNotesFixTrackerModal(false); return true; }
+    if (s.showRecoveryModal)         { setShowRecoveryModal(false); return true; }
+    if (s.showStudyModeModal)        { setShowStudyModeModal(false); return true; }
+    if (s.showSubDetailsModal)       { setShowSubDetailsModal(false); return true; }
+    if (s.lucentLessonCompare)       { setLucentLessonCompare(null); return true; }
+    if (s.viewingUserHistory)        { setViewingUserHistory(null); return true; }
+
+    // 1. Close full-screen overlays & viewers one at a time (topmost first)
+    if (s.flashcardMcqs) { setFlashcardMcqs(null); return true; }
+
+    if (s.compMcqSession) {
+      if (compMcqAutoNextRef.current) clearTimeout(compMcqAutoNextRef.current);
+      setCompMcqSession(null);
+      return true;
+    }
+
+    if (s.activeExternalApp) {
+      setActiveExternalApp(null);
+      return true;
+    }
+
+    if (s.mathViewerEntry) {
+      setMathViewerEntry(null);
+      setMathImmersive(false);
+      setMathViewerMode('BOOK');
+      return true;
+    }
+
+    if (s.lucentNoteViewer) {
+      if (s.lucentPageIndex > 0) {
+        setLucentPageIndex(s.lucentPageIndex - 1);
+      } else {
+        setLucentNoteViewer(null);
+      }
+      return true;
+    }
+    if (s.lucentPageListViewer) { setLucentPageListViewer(null); return true; }
+    if (s.lucentCategoryView && s.activeTab !== 'COURSES') { setLucentCategoryView(false); return true; }
+    if (s.selectedLucentBook && s.activeTab !== 'COURSES') { setSelectedLucentBook(null); setSelectedSubject(null); return true; }
+
+    if (s.hwActiveHwId) {
+      const filtered = hwFilteredRef.current;
+      const idx = filtered.findIndex((h: any) => (h.id || '') === s.hwActiveHwId);
+      if (idx > 0 && hwGoToRef.current) {
+        hwGoToRef.current(filtered[idx - 1]);
+      } else {
+        setHwActiveHwId(null);
+      }
+      return true;
+    }
+    if (s.showHomeworkHistory)   { setShowHomeworkHistory(false);   return true; }
+    if (s.showChat)              { setShowChat(false);              return true; }
+    if (s.showNotifPage)         { setShowNotifPage(false);         return true; }
+    if (s.showStarredPage)       { setShowStarredPage(false);       return true; }
+    if (s.showMyRoutine)         { setShowMyRoutine(false);         return true; }
+    if (s.showProgressDashboard) { setShowProgressDashboard(false); return true; }
+    if (s.showScoreHistoryDirect){ setShowScoreHistoryDirect(false);return true; }
+    if (s.showLevelLeaderboard)  { setShowLevelLeaderboard(false);  return true; }
+    if (s.showSuggestionsPanel)  { setShowSuggestionsPanel(false);  return true; }
+    if (s.showScorePanel)        { setShowScorePanel(false); setViewedLevelIdx(0); return true; }
+    if (s.showProfileSettings)   { setShowProfileSettings(false);   return true; }
+    if (s.showLevelChooser)      { setShowLevelChooser(false);      return true; }
+    if (s.showDailyEventPage)    { setShowDailyEventPage(false);    return true; }
+    if (s.showRevisionHubScreen) { setShowRevisionHubScreen(false); return true; }
+    if (s.showUpdatesPage)       { setShowUpdatesPage(false);       return true; }
+    if (s.showCompMcqHub)        { setShowCompMcqHub(false);        return true; }
+    if (s.showMistakePractice)   { setShowMistakePractice(false);   return true; }
+    if (s.showRulesPage)         { setShowRulesPage(false);         return true; }
+    if (s.showAllNotesCatalog)   { setShowAllNotesCatalog(null as any); return true; }
+    if (s.showTopicDirectory)    { setShowTopicDirectory(false);    return true; }
+    if (s.showCompareView)       { setShowCompareView(false);       return true; }
+    if (s.showMcqSearchView)     { setShowMcqSearchView(false);     return true; }
+    if (s.showHomeSearch)        { setShowHomeSearch(false);        return true; }
+    if (s.showUserGuide)         { setShowUserGuide(false);         return true; }
+    if (s.showPedro)             { setShowPedro(false);             return true; }
+    if (s.showSupportModal)      { setShowSupportModal(false);      return true; }
+    if (s.showSidebar)           { setShowSidebar(false);           return true; }
+    if (s.showInbox)             { setShowInbox(false);             return true; }
+    if (s.showLessonModal)       { setShowLessonModal(false);       return true; }
+
+    // 2. PDF / VIDEO / AUDIO / MCQ tabs (content player tabs)
+    if (
+      s.activeTab === "PDF" ||
+      s.activeTab === "VIDEO" ||
+      s.activeTab === "AUDIO" ||
+      s.activeTab === "MCQ"
+    ) {
+      if (s.contentViewStep === "PLAYER") {
+        setContentViewStep("CHAPTERS");
+        setFullScreen(false);
+        onTabChange("COURSES");
+      } else {
+        onTabChange("COURSES");
+        setContentViewStep("SUBJECTS");
+        setDirectActionTarget(null);
+        setLucentCategoryView(false);
+        setHomeworkSubjectView(null);
+      }
+      return true;
+    }
+
+    // 3. COURSES tab — step-by-step back through the content tree
+    if (s.activeTab === "COURSES") {
+      if (s.contentViewStep === "PLAYER") {
+        setContentViewStep("CHAPTERS");
+        setFullScreen(false);
+      } else if (s.contentViewStep === "CHAPTERS") {
+        setContentViewStep("SUBJECTS");
+        setDirectActionTarget(null);
+        setLucentCategoryView(false);
+        setHomeworkSubjectView(null);
+      } else if (s.initialParentSubject) {
+        setInitialParentSubject(null);
+      } else if (s.class612SubjectView) {
+        setClass612SubjectView(null);
+      } else if (s.homeworkSubjectView) {
+        setHomeworkSubjectView(null);
+      } else if (s.selectedLucentBook) {
+        setSelectedLucentBook(null);
+        setSelectedSubject(null);
+      } else if (s.lucentCategoryView) {
+        setLucentCategoryView(false);
+      } else if (s.activeSessionClass) {
+        setActiveSessionClass(null);
+      } else {
+        while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === 'COURSES') {
+          navTabHistory.current.pop();
+        }
+        if (navTabHistory.current.length > 0) {
+          const _prev = navTabHistory.current.pop()!;
+          isPoppingNavRef.current = true;
+          onTabChange(_prev.tab as any);
+          if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
+          if (_prev.lucentCat) setLucentCategoryView(true);
+        } else {
+          setActiveSessionClass(null);
+          isPoppingNavRef.current = true;
+          onTabChange("HOME");
+        }
+      }
+      return true;
+    }
+
+    // 4. Any other non-home tab (HISTORY / PROFILE / STORE / etc.)
+    if (s.activeTab !== "HOME") {
+      while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === s.activeTab) {
+        navTabHistory.current.pop();
+      }
+      if (navTabHistory.current.length > 0) {
+        const _prev = navTabHistory.current.pop()!;
+        isPoppingNavRef.current = true;
+        onTabChange(_prev.tab as any);
+        if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
+        if (_prev.lucentCat) setLucentCategoryView(true);
+      } else {
+        isPoppingNavRef.current = true;
+        onTabChange("HOME");
+      }
+      return true;
+    }
+
+    // 5. Cleanup any leftover sub-state while activeTab === 'HOME'
+    if (s.initialParentSubject) { setInitialParentSubject(null); return true; }
+    if (s.class612SubjectView)  { setClass612SubjectView(null);  return true; }
+    if (s.homeworkSubjectView)  { setHomeworkSubjectView(null);  return true; }
+    if (s.lucentCategoryView)   { setLucentCategoryView(false);  return true; }
+    if (s.selectedLucentBook)   { setSelectedLucentBook(null); setSelectedSubject(null); return true; }
+    if (s.activeSessionClass)   { setActiveSessionClass(null);   return true; }
+
+    navTabHistory.current = [];
+    return false;
+  };
+
+  const handleDashboardBackStepRef = useRef(handleDashboardBackStep);
+  handleDashboardBackStepRef.current = handleDashboardBackStep;
+
+  // Compute logical navigation depth so Mobile Web / PWA can push genuine user-activated
+  // history entries whenever user steps deeper (1 -> 2 -> 3 -> ... -> 7), preventing Chrome's
+  // History Manipulation Intervention from skipping entries on consecutive Back presses.
+  const computeNavDepth = (s: typeof navStateRef.current): number => {
+    let depth = 0;
+    if (s.activeTab !== 'HOME') depth += 1;
+    depth += navTabHistory.current.length;
+    if (s.activeSessionClass && s.activeTab === 'COURSES') depth += 1;
+    if (s.contentViewStep === 'CHAPTERS') depth += 1;
+    else if (s.contentViewStep === 'PLAYER') depth += 2;
+    if (s.initialParentSubject) depth += 1;
+    if (s.homeworkSubjectView) depth += 1;
+    if (s.class612SubjectView) depth += 1;
+    if (s.lucentCategoryView) depth += 1;
+    if (s.selectedLucentBook) depth += 1;
+    if (s.lucentPageListViewer) depth += 1;
+    if (s.lucentNoteViewer) depth += 1 + Math.max(0, s.lucentPageIndex);
+    if (s.hwActiveHwId) depth += 1;
+    if (s.mathViewerEntry) depth += 1;
+    if (s.activeExternalApp) depth += 1;
+    if (s.flashcardMcqs) depth += 1;
+    if (s.compMcqSession) depth += 1;
+    const flags = [
+      s.showGroupStudyModal, s.showWhatsAppChatModal, s.showCameraModal, s.showLevelModal,
+      s.showAiModal, s.showDemandModal, s.showRequestModal, s.showAdminLucentMediaModal,
+      s.showCommunityStarsPage, s.showContentCodeModal, s.showDownloadsHub, s.showFeatureLimitsModal,
+      s.showNameChangeModal, s.showNotesFixTrackerModal, s.showPedroVipExpiryModal, s.showRecoveryModal,
+      s.showStudyModeModal, s.showSubDetailsModal, s.premiumUpgradeModal, s.guestRestrictionModal,
+      s.levelUpCelebrationData, s.showWMUnlockPrompt, s.showSchoolPicker, s.showCoachingPicker,
+      s.showClassPickerDrawer, s.showBoardPromptForClass, s.showReferralPopup, s.showNstaQuickWheel,
+      s.showPedro3DViewer, s.showMcqCommunityPopup, s.showPracticeSetsModal, s.showContentNewSheet,
+      s.showLoginHistory, s.selectedLevelDetail, s.showPhotoFullscreen, s.showExpiryPopup,
+      s.showMonthlyReport, s.showDotsMenu, s.showSysStatus, s.showProfileSettings, s.showLevelChooser,
+      s.showFeatureMatrix, s.showCreditsMini, s.lucentLessonCompare, s.viewingUserHistory,
+      s.showHomeworkHistory, s.showChat, s.showNotifPage, s.showStarredPage, s.showMyRoutine,
+      s.showProgressDashboard, s.showScoreHistoryDirect, s.showLevelLeaderboard, s.showSuggestionsPanel,
+      s.showScorePanel, s.showCompMcqHub, s.showMistakePractice, s.showDailyEventPage, s.showRulesPage,
+      s.showAllNotesCatalog, s.showTopicDirectory, s.showCompareView, s.showMcqSearchView,
+      s.showHomeSearch, s.showUserGuide, s.showPedro, s.showSupportModal, s.showLessonModal,
+      s.showSidebar, s.showInbox, s.showRevisionHubScreen, s.showUpdatesPage,
+    ];
+    for (const f of flags) {
+      if (f) depth += 1;
+    }
+    return depth;
+  };
+
+  const currentNavDepth = computeNavDepth(navStateRef.current);
+  const prevNavDepthRef = useRef(currentNavDepth);
+
+  useEffect(() => {
+    const prevDepth = prevNavDepthRef.current;
+    prevNavDepthRef.current = currentNavDepth;
+    if (isNativeApp()) return;
+    if (currentNavDepth > prevDepth) {
+      const diff = Math.min(3, currentNavDepth - prevDepth);
+      for (let i = 0; i < diff; i++) {
+        try {
+          window.history.pushState({ __nstTrap: true, d: currentNavDepth }, "");
+        } catch {}
+      }
+    }
+  }, [currentNavDepth]);
 
   // Track tab navigation across the dashboard automatically
   useEffect(() => {
@@ -9355,15 +9881,28 @@ export const StudentDashboard: React.FC<Props> = ({
         if (history.length > 30) {
           history.shift();
         }
-        try {
-          window.history.pushState({ __nstTrap: true }, "");
-        } catch {}
+        if (!isNativeApp()) {
+          try {
+            window.history.pushState({ __nstTrap: true }, "");
+          } catch {}
+        }
       }
     }
   }, [activeTab]);
 
+  // Android APK hardware Back button: direct synchronous handler (priority 50)
   useEffect(() => {
-    // Push an initial trap entry so the first back press is captured.
+    if (!isNativeApp()) return;
+    return registerNativeBackHandler(() => {
+      const handled = handleDashboardBackStepRef.current();
+      return handled ? true : 'AT_ROOT';
+    }, 50);
+  }, []);
+
+  // Mobile Browser / PWA back button fallback (via History API popstate)
+  useEffect(() => {
+    if (isNativeApp()) return;
+
     try {
       window.history.pushState({ __nstTrap: true }, "");
     } catch {}
@@ -9375,67 +9914,8 @@ export const StudentDashboard: React.FC<Props> = ({
     };
 
     const onPopState = () => {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(err => console.log(err));
-      }
       const s = navStateRef.current;
-
-      // ── CONDITIONAL RE-TRAP ────────────────────────────────────────────────
-      // Re-trap (push a dummy history entry) so Chrome Android never sees
-      // canGoBack() = false mid-handler — UNLESS we are already at the absolute
-      // root (HOME tab, no overlays, empty tab-history). At the root we want the
-      // hardware back press to exit the app, so we deliberately skip the re-trap
-      // and let the OS handle it naturally.
-      const isAtRoot =
-        s.activeTab === 'HOME' &&
-        navTabHistory.current.length === 0 &&
-        !s.showGroupStudyModal &&
-        !s.showWhatsAppChatModal &&
-        !s.showCameraModal &&
-        !s.showLevelModal &&
-        !s.showAiModal &&
-        !s.showDemandModal &&
-        !s.showRequestModal &&
-        !s.showAdminLucentMediaModal &&
-        !s.showCommunityStarsPage &&
-        !s.showContentCodeModal &&
-        !s.showDownloadsHub &&
-        !s.showFeatureLimitsModal &&
-        !s.showNameChangeModal &&
-        !s.showNotesFixTrackerModal &&
-        !s.showPedroVipExpiryModal &&
-        !s.showRecoveryModal &&
-        !s.showStudyModeModal &&
-        !s.showSubDetailsModal &&
-        !s.lucentNoteViewer &&
-        !s.lucentPageListViewer &&
-        !s.hwActiveHwId &&
-        !s.showHomeworkHistory &&
-        !s.showChat &&
-        !s.showNotifPage &&
-        !s.showStarredPage &&
-        !s.showCompMcqHub &&
-        !s.showMistakePractice &&
-        !s.showDailyEventPage &&
-        !s.showRulesPage &&
-        !s.showAllNotesCatalog &&
-        !s.showTopicDirectory &&
-        !s.showCompareView &&
-        !s.showMcqSearchView &&
-        !s.showHomeSearch &&
-        !s.showUserGuide &&
-        !s.showPedro &&
-        !s.showSupportModal &&
-        !s.showLessonModal &&
-        !s.showSidebar &&
-        !s.showInbox &&
-        !s.showRevisionHubScreen &&
-        !s.showUpdatesPage &&
-        !s.flashcardMcqs &&
-        !s.compMcqSession &&
-        !s.activeSessionClass;
-
-      if (isAtRoot) {
+      if (isDashboardAtRoot(s)) {
         const now = Date.now();
         if (now - lastExitPressRef.current < 2000) {
           return;
@@ -9447,175 +9927,7 @@ export const StudentDashboard: React.FC<Props> = ({
         return;
       }
 
-      reTrap();
-
-      // 0. Close Modals & Dialogs first
-      if (s.showGroupStudyModal)        { setShowGroupStudyModal(false); return; }
-      if (s.showWhatsAppChatModal)      { setShowWhatsAppChatModal(false); return; }
-      if (s.showCameraModal)            { setShowCameraModal(false); return; }
-      if (s.showLevelModal)             { setShowLevelModal(false); return; }
-      if (s.showAiModal)                { setShowAiModal(false); return; }
-      if (s.showDemandModal)            { setShowDemandModal(false); return; }
-      if (s.showRequestModal)           { setShowRequestModal(false); return; }
-      if (s.showAdminLucentMediaModal)  { setShowAdminLucentMediaModal(false); return; }
-      if (s.showCommunityStarsPage)     { setShowCommunityStarsPage(false); return; }
-      if (s.showContentCodeModal)       { setShowContentCodeModal(false); return; }
-      if (s.showDownloadsHub)           { setShowDownloadsHub(false); return; }
-      if (s.showFeatureLimitsModal)     { setShowFeatureLimitsModal(false); return; }
-      if (s.showNameChangeModal)        { setShowNameChangeModal(false); return; }
-      if (s.showNotesFixTrackerModal)   { setShowNotesFixTrackerModal(false); return; }
-      if (s.showPedroVipExpiryModal)    { setShowPedroVipExpiryModal(false); return; }
-      if (s.showRecoveryModal)          { setShowRecoveryModal(false); return; }
-      if (s.showStudyModeModal)         { setShowStudyModeModal(false); return; }
-      if (s.showSubDetailsModal)        { setShowSubDetailsModal(false); return; }
-      // ───────────────────────────────────────────────────────────────────────
-
-      // 1. Close full-screen overlays one at a time (topmost first).
-      //    Each back press closes exactly one overlay. The re-trap already
-      //    happened above, so no reTrap() calls needed inside the branches.
-
-      // FlashcardMcqView overlay (opened from lesson, competition, or projector)
-      if (s.flashcardMcqs) { setFlashcardMcqs(null); return; }
-
-      // Competition MCQ Practice Set interactive session
-      if (s.compMcqSession) {
-        if (compMcqAutoNextRef.current) clearTimeout(compMcqAutoNextRef.current);
-        setCompMcqSession(null);
-        return;
-      }
-
-      // Lucent viewer: step back page-by-page; only close when on first page
-      if (s.lucentNoteViewer) {
-        if (s.lucentPageIndex > 0) {
-          setLucentPageIndex(s.lucentPageIndex - 1);
-        } else {
-          setLucentNoteViewer(null);
-        }
-        return;
-      }
-      if (s.lucentPageListViewer){ setLucentPageListViewer(null);     return; }
-      // Competition/HOME context: close category view (book list) after page list closes.
-      // (COURSES tab handles lucentCategoryView in its own block below, so skip here.)
-      if (s.lucentCategoryView && s.activeTab !== 'COURSES') { setLucentCategoryView(false); return; }
-      // Homework/competition viewer: step back item-by-item; close when on first item
-      if (s.hwActiveHwId) {
-        const filtered = hwFilteredRef.current;
-        const idx = filtered.findIndex((h: any) => (h.id || '') === s.hwActiveHwId);
-        if (idx > 0 && hwGoToRef.current) {
-          hwGoToRef.current(filtered[idx - 1]);
-        } else {
-          setHwActiveHwId(null);
-        }
-        return;
-      }
-      if (s.showHomeworkHistory) { setShowHomeworkHistory(false);     return; }
-      if (s.showChat)            { setShowChat(false);                return; }
-      if (s.showNotifPage)       { setShowNotifPage(false);           return; }
-      if (s.showStarredPage)     { setShowStarredPage(false);         return; }
-      if (s.showDailyEventPage)    { setShowDailyEventPage(false);     return; }
-      if (s.showRevisionHubScreen) { setShowRevisionHubScreen(false); return; }
-      if (s.showUpdatesPage)       { setShowUpdatesPage(false);       return; }
-      if (s.showCompMcqHub)      { setShowCompMcqHub(false);         return; }
-      if (s.showMistakePractice) { setShowMistakePractice(false);    return; }
-      if (s.showRulesPage)       { setShowRulesPage(false);           return; }
-      if (s.showAllNotesCatalog) { setShowAllNotesCatalog(null as any); return; }
-      if (s.showTopicDirectory)  { setShowTopicDirectory(false);      return; }
-      if (s.showCompareView)     { setShowCompareView(false);         return; }
-      if (s.showMcqSearchView)   { setShowMcqSearchView(false);       return; }
-      if (s.showHomeSearch)      { setShowHomeSearch(false);          return; }
-      if (s.showUserGuide)       { setShowUserGuide(false);           return; }
-      if (s.showPedro)           { setShowPedro(false);               return; }
-      if (s.showSupportModal)    { setShowSupportModal(false);        return; }
-      if (s.showSidebar)         { setShowSidebar(false);             return; }
-      if (s.showInbox)           { setShowInbox(false);               return; }
-      if (s.showLessonModal)     { setShowLessonModal(false);         return; }
-
-      // 2. PDF / VIDEO / AUDIO / MCQ tabs (content player tabs)
-      if (
-        s.activeTab === "PDF" ||
-        s.activeTab === "VIDEO" ||
-        s.activeTab === "AUDIO" ||
-        s.activeTab === "MCQ"
-      ) {
-        if (s.contentViewStep === "PLAYER") {
-          // Player → Chapter list (switch back to COURSES tab so list renders)
-          setContentViewStep("CHAPTERS");
-          setFullScreen(false);
-          onTabChange("COURSES");
-        } else {
-          // Anything else → Subject list
-          onTabChange("COURSES");
-          setContentViewStep("SUBJECTS");
-          setDirectActionTarget(null);
-          setLucentCategoryView(false);
-          setHomeworkSubjectView(null);
-        }
-        return;
-      }
-
-      // 3. COURSES tab — step-by-step back through the content tree
-      if (s.activeTab === "COURSES") {
-        if (s.contentViewStep === "PLAYER") {
-          setContentViewStep("CHAPTERS");
-          setFullScreen(false);
-        } else if (s.contentViewStep === "CHAPTERS") {
-          setContentViewStep("SUBJECTS");
-          setDirectActionTarget(null);
-          setLucentCategoryView(false);
-          setHomeworkSubjectView(null);
-        } else if (s.initialParentSubject) {
-          setInitialParentSubject(null);
-        } else if (s.class612SubjectView) {
-          setClass612SubjectView(null);
-        } else if (s.homeworkSubjectView) {
-          setHomeworkSubjectView(null);
-        } else if (s.lucentCategoryView) {
-          setLucentCategoryView(false);
-        } else if (s.activeSessionClass) {
-          // Step back from class-specific subjects to class selection screen
-          setActiveSessionClass(null);
-        } else {
-          // SUBJECTS root → retrace tab history step-by-step, or fall back to HOME.
-          while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === 'COURSES') {
-            navTabHistory.current.pop();
-          }
-          if (navTabHistory.current.length > 0) {
-            const _prev = navTabHistory.current.pop()!;
-            isPoppingNavRef.current = true;
-            onTabChange(_prev.tab as any);
-            if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
-            if (_prev.lucentCat) setLucentCategoryView(true);
-          } else {
-            setActiveSessionClass(null);
-            isPoppingNavRef.current = true;
-            onTabChange("HOME");
-          }
-        }
-        return;
-      }
-
-      // 4. Any other non-home tab (HISTORY / PROFILE / UPDATES / etc.)
-      //    → retrace tab history step-by-step, or fall back to HOME.
-      if (s.activeTab !== "HOME") {
-        while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === s.activeTab) {
-          navTabHistory.current.pop();
-        }
-        if (navTabHistory.current.length > 0) {
-          const _prev = navTabHistory.current.pop()!;
-          isPoppingNavRef.current = true;
-          onTabChange(_prev.tab as any);
-          if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
-          if (_prev.lucentCat) setLucentCategoryView(true);
-        } else {
-          isPoppingNavRef.current = true;
-          onTabChange("HOME");
-        }
-        return;
-      }
-
-      // 5. Already at HOME root — drain any leftover stale history entries.
-      //    The reTrap() at the top already ensures the app does NOT exit on back.
-      navTabHistory.current = [];
+      handleDashboardBackStepRef.current();
     };
 
     window.addEventListener("popstate", onPopState);
@@ -18373,7 +18685,9 @@ export const StudentDashboard: React.FC<Props> = ({
                               lucentPageIdx: _ns.lucentPageIndex,
                               lucentCat: _ns.lucentCategoryView,
                             });
-                            window.history.pushState({ __nstTrap: true }, '');
+                            if (!isNativeApp()) {
+                              window.history.pushState({ __nstTrap: true }, '');
+                            }
                           }
                         } catch {}
                         try { closeReadersBeforeNavSwitch(tab.id); } catch {}
