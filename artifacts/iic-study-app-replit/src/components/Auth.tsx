@@ -136,9 +136,37 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     if (s) { try { setSettings(JSON.parse(s)); } catch {} }
   }, []);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement> | React.FormEvent<HTMLInputElement>) => {
+    const target = e.currentTarget;
+    const fieldName = target.name;
+    const fieldValue = target.value;
+    if (fieldName) {
+      setFormData((prev) => (prev[fieldName as keyof typeof prev] === fieldValue ? prev : { ...prev, [fieldName]: fieldValue }));
+    }
     setError(null);
+  };
+
+  const readFormField = (
+    form: HTMLFormElement | null,
+    fieldName: string,
+    fallback: string,
+    elementId?: string
+  ): string => {
+    if (form) {
+      const named = form.elements.namedItem(fieldName);
+      if (named && 'value' in named && typeof (named as HTMLInputElement).value === 'string') {
+        return (named as HTMLInputElement).value;
+      }
+      try {
+        const fdVal = new FormData(form).get(fieldName);
+        if (typeof fdVal === 'string') return fdVal;
+      } catch {}
+    }
+    if (elementId && typeof document !== 'undefined') {
+      const el = document.getElementById(elementId) as HTMLInputElement | null;
+      if (el && typeof el.value === 'string') return el.value;
+    }
+    return fallback;
   };
 
   const generateUserId = () => {
@@ -243,11 +271,16 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
-    const input = formData.id.trim();
-    const pass = formData.password.trim();
+    const rawId = readFormField(e.currentTarget, 'id', formData.id, 'login-id-input');
+    const rawPass = readFormField(e.currentTarget, 'password', formData.password, 'login-password-input');
+    if (rawId !== formData.id || rawPass !== formData.password) {
+      setFormData((prev) => ({ ...prev, id: rawId, password: rawPass }));
+    }
+    const input = rawId.trim();
+    const pass = rawPass.trim();
 
     if (!input || !pass) {
       setError("Email/Mobile aur Password dono bharein.");
@@ -449,14 +482,33 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleSignUpSubmit = async (e: React.FormEvent) => {
+  const handleSignUpSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
 
-    const cleanName = formData.name.trim();
-    const cleanEmail = formData.email.trim().toLowerCase();
-    const cleanMobile = formData.mobile.trim();
-    const cleanPassword = formData.password.trim();
+    const rawName = readFormField(e.currentTarget, 'name', formData.name, 'signup-name-input');
+    const rawEmail = readFormField(e.currentTarget, 'email', formData.email, 'signup-email-input');
+    const rawMobile = readFormField(e.currentTarget, 'mobile', formData.mobile, 'signup-mobile-input');
+    const rawPassword = readFormField(e.currentTarget, 'password', formData.password, 'signup-password-input');
+    if (
+      rawName !== formData.name ||
+      rawEmail !== formData.email ||
+      rawMobile !== formData.mobile ||
+      rawPassword !== formData.password
+    ) {
+      setFormData((prev) => ({
+        ...prev,
+        name: rawName,
+        email: rawEmail,
+        mobile: rawMobile,
+        password: rawPassword,
+      }));
+    }
+
+    const cleanName = rawName.trim();
+    const cleanEmail = rawEmail.trim().toLowerCase();
+    const cleanMobile = rawMobile.trim();
+    const cleanPassword = rawPassword.trim();
 
     if (!cleanName || !cleanEmail || !cleanPassword) {
       setError("Naam, Email aur Password bharna zaroori hai.");
@@ -593,14 +645,18 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleFindRecoveryAccount = async (e: React.FormEvent) => {
+  const handleFindRecoveryAccount = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setOtpInfoMsg(null);
     setFirebaseResetFallbackEmail(null);
     setFirebaseResetSentMsg(null);
 
-    const rawIdentifier = formData.id.trim();
+    const rawFromDom = readFormField(e.currentTarget, 'id', formData.id, 'recovery-id-input');
+    if (rawFromDom !== formData.id) {
+      setFormData((prev) => ({ ...prev, id: rawFromDom }));
+    }
+    const rawIdentifier = rawFromDom.trim();
     const lowerIdentifier = rawIdentifier.toLowerCase();
 
     if (!rawIdentifier) {
@@ -709,15 +765,22 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleVerifyOtpAndResetSubmit = async (e: React.FormEvent) => {
+  const handleVerifyOtpAndResetSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setFirebaseResetFallbackEmail(null);
     setFirebaseResetSentMsg(null);
 
-    const cleanOtp = recoveryOtp.replace(/\D/g, '').trim();
-    const nextPass = recoveryNewPassword.trim();
-    const confirmPass = recoveryConfirmPassword.trim();
+    const rawOtp = readFormField(e.currentTarget, 'otp', recoveryOtp, 'recovery-otp-input');
+    const rawNewPass = readFormField(e.currentTarget, 'newPassword', recoveryNewPassword, 'recovery-new-pass');
+    const rawConfirmPass = readFormField(e.currentTarget, 'confirmPassword', recoveryConfirmPassword, 'recovery-confirm-pass');
+    if (rawOtp !== recoveryOtp) setRecoveryOtp(rawOtp.replace(/\D/g, '').slice(0, 6));
+    if (rawNewPass !== recoveryNewPassword) setRecoveryNewPassword(rawNewPass);
+    if (rawConfirmPass !== recoveryConfirmPassword) setRecoveryConfirmPassword(rawConfirmPass);
+
+    const cleanOtp = rawOtp.replace(/\D/g, '').trim();
+    const nextPass = rawNewPass.trim();
+    const confirmPass = rawConfirmPass.trim();
 
     if (!/^\d{6}$/.test(cleanOtp)) {
       setError("Gmail par aaya 6-digit OTP enter karein.");
@@ -992,6 +1055,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                   setView(newMode);
                   setError(null);
                   setOtpInfoMsg(null);
+                  setFirebaseResetFallbackEmail(null);
+                  setFirebaseResetSentMsg(null);
                 }}
                 highlightedField={highlightedField}
                 onSelectFieldHighlight={setHighlightedField}
@@ -1069,6 +1134,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                     setRecoveryStep(1);
                     setError(null);
                     setOtpInfoMsg(null);
+                    setFirebaseResetFallbackEmail(null);
+                    setFirebaseResetSentMsg(null);
                   }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-950 mb-5 min-h-[36px] transition-colors cursor-pointer"
                 >
@@ -1143,10 +1210,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           id="recovery-id-input"
                           name="id"
                           type="text"
+                          inputMode="email"
+                          autoComplete="username email"
                           required
                           placeholder="e.g. student@gmail.com or NSTA-123456"
                           value={formData.id}
                           onChange={handleChange}
+                          onInput={handleChange}
                           onFocus={() => {
                             if (highlightedField === 'recovery_id') setHighlightedField(null);
                           }}
@@ -1232,14 +1302,20 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <KeyRound size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
                           <input
                             id="recovery-otp-input"
+                            name="otp"
                             type="text"
                             inputMode="numeric"
+                            autoComplete="one-time-code"
                             maxLength={6}
                             required
                             placeholder="000000"
                             value={recoveryOtp}
                             onChange={(e) => {
                               setRecoveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                              setError(null);
+                            }}
+                            onInput={(e) => {
+                              setRecoveryOtp(e.currentTarget.value.replace(/\D/g, '').slice(0, 6));
                               setError(null);
                             }}
                             onFocus={() => {
@@ -1270,13 +1346,19 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
                           <input
                             id="recovery-new-pass"
+                            name="newPassword"
                             type={showRecoveryPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             required
                             minLength={6}
                             placeholder="Minimum 6 characters"
                             value={recoveryNewPassword}
                             onChange={(e) => {
                               setRecoveryNewPassword(e.target.value);
+                              setError(null);
+                            }}
+                            onInput={(e) => {
+                              setRecoveryNewPassword(e.currentTarget.value);
                               setError(null);
                             }}
                             onFocus={() => {
@@ -1304,13 +1386,19 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
                           <input
                             id="recovery-confirm-pass"
+                            name="confirmPassword"
                             type={showRecoveryPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             required
                             minLength={6}
                             placeholder="Re-enter new password"
                             value={recoveryConfirmPassword}
                             onChange={(e) => {
                               setRecoveryConfirmPassword(e.target.value);
+                              setError(null);
+                            }}
+                            onInput={(e) => {
+                              setRecoveryConfirmPassword(e.currentTarget.value);
                               setError(null);
                             }}
                             className={`${inputBaseClass} pl-10 pr-4`}
@@ -1347,6 +1435,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           setRecoveryStep(1);
                           setError(null);
                           setOtpInfoMsg(null);
+                          setFirebaseResetFallbackEmail(null);
+                          setFirebaseResetSentMsg(null);
                         }}
                         className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
                       >
@@ -1441,10 +1531,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="login-id-input"
                             name="id"
                             type="text"
+                            autoComplete="username"
                             required
                             placeholder="Enter mobile, email or NSTA ID"
                             value={formData.id}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'id') setHighlightedField(null);
                             }}
@@ -1476,10 +1568,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="login-password-input"
                             name="password"
                             type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
                             required
                             placeholder="Enter your password"
                             value={formData.password}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               setIsPasswordFocused(true);
                               if (highlightedField === 'password') setHighlightedField(null);
@@ -1533,6 +1627,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                               setRecoveryStep(1);
                               setError(null);
                               setOtpInfoMsg(null);
+                              setFirebaseResetFallbackEmail(null);
+                              setFirebaseResetSentMsg(null);
                             }}
                             className={`text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline min-h-[36px] px-1.5 rounded-lg inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                               highlightedField === 'recovery'
@@ -1647,10 +1743,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-name-input"
                             name="name"
                             type="text"
+                            autoComplete="name"
                             required
                             placeholder="Enter your full name"
                             value={formData.name}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_name') setHighlightedField(null);
                             }}
@@ -1681,9 +1779,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-mobile-input"
                             name="mobile"
                             type="tel"
+                            autoComplete="tel"
                             placeholder="10-digit mobile number"
                             value={formData.mobile}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_mobile') setHighlightedField(null);
                             }}
@@ -1714,10 +1814,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-email-input"
                             name="email"
                             type="email"
+                            autoComplete="email"
                             required
                             placeholder="you@gmail.com"
                             value={formData.email}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_email') setHighlightedField(null);
                             }}
@@ -1751,11 +1853,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-password-input"
                             name="password"
                             type={showSignUpPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             required
                             minLength={6}
                             placeholder="Minimum 6 characters"
                             value={formData.password}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_password') setHighlightedField(null);
                             }}
