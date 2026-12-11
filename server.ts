@@ -3,7 +3,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   getOtpServiceStatus,
+  handleMobileOrIdLogin,
   handleSendGmailOtp,
+  handleVerifyAndResetPassword,
   handleVerifyGmailOtp,
 } from './server/gmailOtp.ts';
 
@@ -84,6 +86,16 @@ async function startServer() {
 
   app.post('/api/auth/verify-otp', (req, res) => {
     const result = handleVerifyGmailOtp(req.body || {});
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/reset-password', async (req, res) => {
+    const result = await handleVerifyAndResetPassword(req.body || {});
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/mobile-login', async (req, res) => {
+    const result = await handleMobileOrIdLogin(req.body || {}, getClientIp(req));
     res.status(result.status).json(result.body);
   });
 

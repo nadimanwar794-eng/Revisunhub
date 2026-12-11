@@ -1,5 +1,12 @@
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
+import {
+  createFirebaseCustomToken,
+  findUserServerSide,
+  isFirebaseAdminConfigured,
+  updateUserPasswordServerSide,
+  verifyPasswordWithFirebaseOrLegacy,
+} from './firebaseAdminRest';
 
 export const DEFAULT_GMAIL_SENDER = 'selfstudy.nsta@gmail.com';
 export const DAILY_GMAIL_FREE_LIMIT = 500;
@@ -9,6 +16,7 @@ const RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
 const MAX_VERIFY_ATTEMPTS = 5;
 const IP_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_REQUESTS_PER_IP = 15;
+const MAX_LOGIN_ATTEMPTS_PER_IP = 20;
 
 const FALLBACK_EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 
@@ -24,6 +32,7 @@ function getOtpSigningSecret(): string {
 
 interface StoredOtpRecord {
   email: string;
+  uid?: string;
   otpHash: string;
   nonce: string;
   expiresAt: number;
@@ -34,6 +43,7 @@ interface StoredOtpRecord {
 const otpStore = new Map<string, StoredOtpRecord>();
 const usedNonces = new Map<string, number>();
 const ipHits = new Map<string, number[]>();
+const loginIpHits = new Map<string, number[]>();
 
 let dailyCountDate = '';
 let dailySentCount = 0;
@@ -65,6 +75,11 @@ function cleanupExpiredRecords(): void {
     if (fresh.length === 0) ipHits.delete(ip);
     else ipHits.set(ip, fresh);
   }
+  for (const [ip, timestamps] of loginIpHits.entries()) {
+    const fresh = timestamps.filter((t) => now - t < IP_WINDOW_MS);
+    if (fresh.length === 0) loginIpHits.delete(ip);
+    else loginIpHits.set(ip, fresh);
+  }
 }
 
 export function getGmailSenderEmail(): string {
@@ -83,6 +98,7 @@ export function getOtpServiceStatus() {
   const configured = getGmailAppPassword().length >= 8;
   return {
     configured,
+    firebaseAdminConfigured: isFirebaseAdminConfigured(),
     sender,
     dailyLimit: DAILY_GMAIL_FREE_LIMIT,
     sentToday: dailySentCount,
@@ -97,6 +113,13 @@ function normalizeEmail(raw: unknown): string | null {
   if (/[\r\n\0]/.test(cleaned)) return null;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) return null;
   return cleaned;
+}
+
+function maskEmailAddress(email: string): string {
+  const [localPart, domainPart] = email.split('@');
+  if (!localPart || !domainPart) return email;
+  const visible = localPart.slice(0, Math.min(2, localPart.length));
+  return `${visible}***@${domainPart}`;
 }
 
 function sanitizeDisplayName(raw: unknown): string {
@@ -114,10 +137,10 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function computeOtpHmac(email: string, otp: string, expiresAt: number, nonce: string): string {
+function computeOtpHmac(email: string, otp: string, expiresAt: number, nonce: string, uid = ''): string {
   return crypto
     .createHmac('sha256', getOtpSigningSecret())
-    .update(`${email}|${otp}|${expiresAt}|${nonce}`)
+    .update(`${email}|${otp}|${expiresAt}|${nonce}|${uid}`)
     .digest('hex');
 }
 
@@ -130,14 +153,14 @@ function safeEqualHex(a: string, b: string): boolean {
   }
 }
 
-function createStatelessOtpToken(email: string, expiresAt: number, nonce: string, otpHash: string): string {
-  const payload = JSON.stringify({ e: email, x: expiresAt, n: nonce, h: otpHash });
+function createStatelessOtpToken(email: string, expiresAt: number, nonce: string, otpHash: string, uid = ''): string {
+  const payload = JSON.stringify({ e: email, x: expiresAt, n: nonce, h: otpHash, u: uid || undefined });
   return Buffer.from(payload, 'utf8').toString('base64url');
 }
 
 function parseStatelessOtpToken(
   token: unknown
-): { e: string; x: number; n: string; h: string } | null {
+): { e: string; x: number; n: string; h: string; u?: string } | null {
   if (typeof token !== 'string' || token.length > 1024) return null;
   try {
     const parsed = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
@@ -147,7 +170,8 @@ function parseStatelessOtpToken(
       typeof parsed.x === 'number' &&
       typeof parsed.n === 'string' &&
       typeof parsed.h === 'string' &&
-      /^[0-9a-f]{64}$/.test(parsed.h)
+      /^[0-9a-f]{64}$/.test(parsed.h) &&
+      (parsed.u === undefined || typeof parsed.u === 'string')
     ) {
       return parsed;
     }
@@ -170,12 +194,26 @@ function checkIpRateLimit(ip: string): boolean {
   return true;
 }
 
+function checkLoginIpRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const key = ip || 'unknown';
+  const hits = (loginIpHits.get(key) || []).filter((t) => now - t < IP_WINDOW_MS);
+  if (hits.length >= MAX_LOGIN_ATTEMPTS_PER_IP) {
+    loginIpHits.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  loginIpHits.set(key, hits);
+  return true;
+}
+
 export interface SendOtpResult {
   status: number;
   body: {
     ok: boolean;
     message: string;
     sender?: string;
+    maskedEmail?: string;
     expiresInSeconds?: number;
     cooldownSeconds?: number;
     remainingToday?: number;
@@ -185,19 +223,11 @@ export interface SendOtpResult {
 }
 
 export async function handleSendGmailOtp(
-  input: { email?: unknown; name?: unknown },
+  input: { email?: unknown; name?: unknown; identifier?: unknown },
   clientIp: string
 ): Promise<SendOtpResult> {
   cleanupExpiredRecords();
   syncDailyCounter();
-
-  const email = normalizeEmail(input?.email);
-  if (!email) {
-    return {
-      status: 400,
-      body: { ok: false, message: 'Sahi Gmail / Email address enter karein.' },
-    };
-  }
 
   if (!checkIpRateLimit(clientIp)) {
     return {
@@ -207,6 +237,71 @@ export async function handleSendGmailOtp(
         code: 'RATE_LIMITED',
         message: 'Bahut zyada OTP requests ho gayi hain. 15 minute baad dobara try karein.',
       },
+    };
+  }
+
+  let email = normalizeEmail(input?.email);
+  let resolvedName = sanitizeDisplayName(input?.name);
+  let resolvedUid = '';
+
+  const rawIdentifier = typeof input?.identifier === 'string' ? input.identifier.trim() : '';
+
+  if (rawIdentifier || (!email && typeof input?.email === 'string')) {
+    const lookupKey = rawIdentifier || String(input?.email || '').trim();
+    if (isFirebaseAdminConfigured()) {
+      const serverUser = await findUserServerSide(lookupKey);
+      if (!serverUser) {
+        return {
+          status: 404,
+          body: {
+            ok: false,
+            code: 'ACCOUNT_NOT_FOUND',
+            message: 'Is detail se koi account nahi mila.',
+          },
+        };
+      }
+      if (serverUser.isArchived) {
+        return {
+          status: 403,
+          body: {
+            ok: false,
+            code: 'ACCOUNT_ARCHIVED',
+            message: 'Yeh account deleted/blocked hai.',
+          },
+        };
+      }
+      if (!serverUser.email || !normalizeEmail(serverUser.email)) {
+        return {
+          status: 400,
+          body: {
+            ok: false,
+            code: 'NO_EMAIL_LINKED',
+            message: 'Is account ke saath koi Gmail/Email linked nahi hai. Admin se contact karein.',
+          },
+        };
+      }
+      email = normalizeEmail(serverUser.email);
+      resolvedUid = serverUser.uid;
+      if (serverUser.name) {
+        resolvedName = sanitizeDisplayName(serverUser.name);
+      }
+    } else if (!email) {
+      return {
+        status: 503,
+        body: {
+          ok: false,
+          code: 'FIREBASE_ADMIN_NOT_CONFIGURED',
+          message:
+            'Server par FIREBASE_SERVICE_ACCOUNT_JSON configured nahi hai aur Firebase Anonymous Auth band hai.',
+        },
+      };
+    }
+  }
+
+  if (!email) {
+    return {
+      status: 400,
+      body: { ok: false, message: 'Sahi Gmail / Email address enter karein.' },
     };
   }
 
@@ -253,8 +348,8 @@ export async function handleSendGmailOtp(
   const otp = String(crypto.randomInt(100000, 1000000));
   const expiresAt = now + OTP_TTL_MS;
   const nonce = crypto.randomBytes(12).toString('hex');
-  const otpHash = computeOtpHmac(email, otp, expiresAt, nonce);
-  const safeName = escapeHtml(sanitizeDisplayName(input?.name));
+  const otpHash = computeOtpHmac(email, otp, expiresAt, nonce, resolvedUid);
+  const safeName = escapeHtml(resolvedName);
 
   try {
     const transporter = nodemailer.createTransport({
@@ -271,7 +366,7 @@ export async function handleSendGmailOtp(
       from: `"NSTA Study App" <${senderEmail}>`,
       to: email,
       subject: `${otp} is your NSTA Password Reset OTP`,
-      text: `Namaste ${sanitizeDisplayName(input?.name)},\n\nAapka NSTA Password Reset OTP hai: ${otp}\n\nYeh OTP 5 minute tak valid hai. Agar aapne yeh request nahi ki hai to is email ko ignore karein.\n\n- NSTA Study App (${senderEmail})`,
+      text: `Namaste ${resolvedName},\n\nAapka NSTA Password Reset OTP hai: ${otp}\n\nYeh OTP 5 minute tak valid hai. Agar aapne yeh request nahi ki hai to is email ko ignore karein.\n\n- NSTA Study App (${senderEmail})`,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px;">
           <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 28px; text-align: center;">
@@ -290,6 +385,7 @@ export async function handleSendGmailOtp(
 
     otpStore.set(email, {
       email,
+      uid: resolvedUid || undefined,
       otpHash,
       nonce,
       expiresAt,
@@ -298,7 +394,7 @@ export async function handleSendGmailOtp(
     });
     dailySentCount += 1;
 
-    const otpToken = createStatelessOtpToken(email, expiresAt, nonce, otpHash);
+    const otpToken = createStatelessOtpToken(email, expiresAt, nonce, otpHash, resolvedUid);
 
     return {
       status: 200,
@@ -306,6 +402,7 @@ export async function handleSendGmailOtp(
         ok: true,
         message: `6-digit OTP aapke email par bhej diya gaya hai.`,
         sender: senderEmail,
+        maskedEmail: maskEmailAddress(email),
         expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
         cooldownSeconds: Math.floor(RESEND_COOLDOWN_MS / 1000),
         remainingToday: Math.max(0, SAFE_DAILY_SEND_CAP - dailySentCount),
@@ -341,6 +438,7 @@ export interface VerifyOtpResult {
     ok: boolean;
     verified: boolean;
     email?: string;
+    uid?: string;
     message: string;
     code?: string;
   };
@@ -353,7 +451,8 @@ export function handleVerifyGmailOtp(input: {
 }): VerifyOtpResult {
   cleanupExpiredRecords();
 
-  const email = normalizeEmail(input?.email);
+  const parsedToken = parseStatelessOtpToken(input?.otpToken);
+  const email = normalizeEmail(input?.email) || (parsedToken ? normalizeEmail(parsedToken.e) : null);
   const otp = typeof input?.otp === 'string' ? input.otp.replace(/\s+/g, '').trim() : '';
 
   if (!email) {
@@ -393,13 +492,19 @@ export function handleVerifyGmailOtp(input: {
       };
     }
 
-    const expectedHash = computeOtpHmac(email, otp, record.expiresAt, record.nonce);
+    const expectedHash = computeOtpHmac(email, otp, record.expiresAt, record.nonce, record.uid || '');
     if (safeEqualHex(record.otpHash, expectedHash)) {
       otpStore.delete(email);
       usedNonces.set(record.nonce, record.expiresAt);
       return {
         status: 200,
-        body: { ok: true, verified: true, email, message: 'OTP verified successfully.' },
+        body: {
+          ok: true,
+          verified: true,
+          email,
+          uid: record.uid,
+          message: 'OTP verified successfully.',
+        },
       };
     }
 
@@ -418,7 +523,6 @@ export function handleVerifyGmailOtp(input: {
   }
 
   // Stateless fallback for serverless environments (e.g. Vercel cold starts)
-  const parsedToken = parseStatelessOtpToken(input?.otpToken);
   if (parsedToken && parsedToken.e === email) {
     if (usedNonces.has(parsedToken.n)) {
       return {
@@ -432,12 +536,18 @@ export function handleVerifyGmailOtp(input: {
         body: { ok: false, verified: false, code: 'EXPIRED', message: 'OTP expire ho gaya hai. Naya OTP bhejein.' },
       };
     }
-    const expectedHash = computeOtpHmac(email, otp, parsedToken.x, parsedToken.n);
+    const expectedHash = computeOtpHmac(email, otp, parsedToken.x, parsedToken.n, parsedToken.u || '');
     if (safeEqualHex(parsedToken.h, expectedHash)) {
       usedNonces.set(parsedToken.n, parsedToken.x);
       return {
         status: 200,
-        body: { ok: true, verified: true, email, message: 'OTP verified successfully.' },
+        body: {
+          ok: true,
+          verified: true,
+          email,
+          uid: parsedToken.u,
+          message: 'OTP verified successfully.',
+        },
       };
     }
     return {
@@ -456,3 +566,188 @@ export function handleVerifyGmailOtp(input: {
     },
   };
 }
+
+export interface ResetPasswordResult {
+  status: number;
+  body: {
+    ok: boolean;
+    verified: boolean;
+    passwordUpdated?: boolean;
+    email?: string;
+    uid?: string;
+    customToken?: string;
+    message: string;
+    code?: string;
+  };
+}
+
+export async function handleVerifyAndResetPassword(input: {
+  email?: unknown;
+  otp?: unknown;
+  otpToken?: unknown;
+  newPassword?: unknown;
+}): Promise<ResetPasswordResult> {
+  const newPassword = typeof input?.newPassword === 'string' ? input.newPassword.trim() : '';
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    return {
+      status: 400,
+      body: {
+        ok: false,
+        verified: false,
+        message: 'Naya password 6 se 128 characters ke beech hona chahiye.',
+      },
+    };
+  }
+
+  const verifyRes = handleVerifyGmailOtp({
+    email: input?.email,
+    otp: input?.otp,
+    otpToken: input?.otpToken,
+  });
+  if (!verifyRes.body.verified || !verifyRes.body.email) {
+    return {
+      status: verifyRes.status,
+      body: { ...verifyRes.body, passwordUpdated: false },
+    };
+  }
+
+  const verifiedEmail = verifyRes.body.email;
+  const knownUid = verifyRes.body.uid;
+
+  if (!isFirebaseAdminConfigured()) {
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        verified: true,
+        passwordUpdated: false,
+        email: verifiedEmail,
+        uid: knownUid,
+        message: 'OTP verified.',
+      },
+    };
+  }
+
+  const updateRes = await updateUserPasswordServerSide(verifiedEmail, newPassword, knownUid);
+  if (!updateRes.ok || !updateRes.uid) {
+    return {
+      status: 500,
+      body: {
+        ok: false,
+        verified: true,
+        passwordUpdated: false,
+        email: verifiedEmail,
+        code: 'AUTH_UPDATE_FAILED',
+        message: 'OTP verify ho gaya par Firebase password update nahi ho saka. Dubara try karein.',
+      },
+    };
+  }
+
+  const customToken = createFirebaseCustomToken(updateRes.uid) || undefined;
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      verified: true,
+      passwordUpdated: true,
+      email: verifiedEmail,
+      uid: updateRes.uid,
+      customToken,
+      message: 'Password successfully reset ho gaya!',
+    },
+  };
+}
+
+export interface MobileLoginResult {
+  status: number;
+  body: {
+    ok: boolean;
+    uid?: string;
+    customToken?: string;
+    message: string;
+    code?: string;
+  };
+}
+
+export async function handleMobileOrIdLogin(
+  input: { identifier?: unknown; password?: unknown },
+  clientIp: string
+): Promise<MobileLoginResult> {
+  cleanupExpiredRecords();
+
+  if (!checkLoginIpRateLimit(clientIp)) {
+    return {
+      status: 429,
+      body: {
+        ok: false,
+        code: 'RATE_LIMITED',
+        message: 'Bahut galat login attempts ho gaye hain. 15 minute baad try karein.',
+      },
+    };
+  }
+
+  if (!isFirebaseAdminConfigured()) {
+    return {
+      status: 503,
+      body: {
+        ok: false,
+        code: 'FIREBASE_ADMIN_NOT_CONFIGURED',
+        message: 'Server-side ID/Mobile login configured nahi hai. Email se sign in karein.',
+      },
+    };
+  }
+
+  const identifier = typeof input?.identifier === 'string' ? input.identifier.trim() : '';
+  const password = typeof input?.password === 'string' ? input.password.trim() : '';
+  if (!identifier || !password || identifier.length > 160 || password.length > 128) {
+    return {
+      status: 400,
+      body: { ok: false, message: 'ID/Mobile aur Password sahi se enter karein.' },
+    };
+  }
+
+  const user = await findUserServerSide(identifier);
+  if (!user) {
+    return {
+      status: 401,
+      body: { ok: false, code: 'INVALID_CREDENTIALS', message: 'Account ya Password galat hai.' },
+    };
+  }
+  if (user.isArchived) {
+    return {
+      status: 403,
+      body: { ok: false, code: 'ACCOUNT_ARCHIVED', message: 'Yeh account deleted/blocked hai.' },
+    };
+  }
+
+  const valid = await verifyPasswordWithFirebaseOrLegacy(user, password);
+  if (!valid) {
+    return {
+      status: 401,
+      body: { ok: false, code: 'INVALID_CREDENTIALS', message: 'Account ya Password galat hai.' },
+    };
+  }
+
+  if (user.email) {
+    await updateUserPasswordServerSide(user.email, password, user.uid).catch(() => {});
+  }
+
+  const customToken = createFirebaseCustomToken(user.uid);
+  if (!customToken) {
+    return {
+      status: 500,
+      body: { ok: false, message: 'Login session create karne me samasya aayi.' },
+    };
+  }
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      uid: user.uid,
+      customToken,
+      message: 'Login successful.',
+    },
+  };
+}
+
