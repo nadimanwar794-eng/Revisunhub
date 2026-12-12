@@ -76,15 +76,23 @@ const TeacherStore: React.FC<TeacherStoreProps> = ({ user, settings, onRedeemSuc
                     <div className="flex gap-2">
                         <input
                             type="text"
+                            name="teacher_unlock_code"
+                            autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            data-no-longpress="true"
                             value={teacherUnlockCode}
                             onChange={(e) => setTeacherUnlockCode(e.target.value)}
                             placeholder="e.g. TCH1234"
                             className="flex-1 px-4 py-3 bg-white border border-indigo-200 rounded-xl text-slate-800 outline-none focus:border-indigo-500 font-mono"
                         />
                         <button
+                            type="button"
                             onClick={() => {
+                                const trimmedCode = teacherUnlockCode.trim();
                                 const codes = settings?.teacherCodes || [];
-                                const validCode = codes.find(c => c.code === teacherUnlockCode && c.isActive);
+                                const validCode = codes.find(c => c.code === trimmedCode && c.isActive);
                                 if (validCode) {
                                     const durationDays = validCode.durationDays || 365;
                                     const baseDate = isActive && user.teacherExpiryDate ? new Date(user.teacherExpiryDate) : new Date();

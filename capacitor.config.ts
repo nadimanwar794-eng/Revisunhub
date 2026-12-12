@@ -24,7 +24,7 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: true,
-    captureInput: true,
+    captureInput: false,
     webContentsDebuggingEnabled: false,
     backgroundColor: '#030717',
     appendUserAgent: 'NSTA-Android-App',

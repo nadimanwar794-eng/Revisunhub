@@ -318,6 +318,8 @@ import { LiveResultsFeed } from "./LiveResultsFeed";
 import { UniversalInfoPage } from "./UniversalInfoPage";
 import { UniversalChat } from "./UniversalChat";
 import { WhatsAppChatModal } from "./WhatsAppChatModal";
+import { NstaCallOverlay } from "./NstaCallOverlay";
+import { useNstaCallManager } from "../hooks/useNstaCallManager";
 import { NstaQuickWheelModal } from "./NstaQuickWheelModal";
 import { NotesFixTrackerModal } from "./NotesFixTrackerModal";
 import { ExpiryPopup } from "./ExpiryPopup";
@@ -1744,6 +1746,7 @@ export const StudentDashboard: React.FC<Props> = ({
   const [showGroupStudyModal, setShowGroupStudyModal] = useState<boolean>(false);
   const [groupStudyPrefilledContext, setGroupStudyPrefilledContext] = useState<GroupStudyPrefilledContext | null>(null);
   const [showWhatsAppChatModal, setShowWhatsAppChatModal] = useState<boolean>(false);
+  const nstaCallManager = useNstaCallManager(user);
   const [activeGroupStudyRoom, setActiveGroupStudyRoom] = useState<GroupStudyRoom | null>(null);
   const [liveGroupRoomsCount, setLiveGroupRoomsCount] = useState<number>(0);
   const [isLiveSessionMinimized, setIsLiveSessionMinimized] = useState<boolean>(false);
@@ -18076,16 +18079,24 @@ export const StudentDashboard: React.FC<Props> = ({
           <div className="flex gap-2">
             <input
               type="text"
+              name="teacher_unlock_code"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-no-longpress="true"
               value={teacherUnlockCode}
               onChange={(e) => setTeacherUnlockCode(e.target.value)}
               placeholder="e.g. TCH1234"
               className="flex-1 px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white outline-none focus:border-purple-500 font-mono"
             />
             <button
+              type="button"
               onClick={() => {
+                const trimmedCode = teacherUnlockCode.trim();
                 const codes = settings?.teacherCodes || [];
                 const validCode = codes.find(
-                  (c) => c.code === teacherUnlockCode && c.isActive,
+                  (c) => c.code === trimmedCode && c.isActive,
                 );
                 if (validCode) {
                   const durationDays = validCode.durationDays || 365;
@@ -34617,9 +34628,25 @@ Explanation: Yahan explanation...`}</p>
             isTopBarHidden={isTopBarHidden}
             onToggleTopBar={toggleImmersiveStudyMode}
             isBottomNavHidden={!forceShowBottomNav || isTopBarHidden || isLandscapeUiHidden}
+            callManager={nstaCallManager}
           />
         </ErrorBoundary>
       )}
+
+      {/* Global NSTA Messenger Audio & Video Call Screen (rings anywhere in the app) */}
+      <NstaCallOverlay
+        user={user}
+        phase={nstaCallManager.phase}
+        call={nstaCallManager.activeCall}
+        liveKitSession={nstaCallManager.liveKitSession}
+        transportMode={nstaCallManager.transportMode}
+        callError={nstaCallManager.callError}
+        isMinimized={nstaCallManager.isMinimized}
+        onToggleMinimize={nstaCallManager.toggleMinimize}
+        onAcceptIncoming={nstaCallManager.acceptIncomingCall}
+        onRejectIncoming={nstaCallManager.rejectIncomingCall}
+        onEndCall={nstaCallManager.endCurrentCall}
+      />
 
       {/* NSTA Quick Wheel Modal (10 Tools Interactive Circular Hub) */}
       <NstaQuickWheelModal

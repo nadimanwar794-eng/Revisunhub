@@ -975,6 +975,8 @@ const App: React.FC = () => {
   } | null>(null);
 
   const [dailyStudySeconds, setDailyStudySeconds] = useState(0);
+  const dailyStudySecondsRef = useRef(0);
+  dailyStudySecondsRef.current = dailyStudySeconds;
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isLessonImmersive, setIsLessonImmersive] = useState(false);
   const [popupQueue, setPopupQueue] = useState<('TRACKER' | 'CHALLENGE' | 'WELCOME')[]>([]);
@@ -1468,7 +1470,12 @@ const App: React.FC = () => {
                           }
                       }
 
-                      if (JSON.stringify(prev.user) !== JSON.stringify(mergedUser)) {
+                      const stripTelemetry = (u: any) => {
+                          if (!u) return u;
+                          const { lastActiveTime: _lat, dailyStudySeconds: _dss, ...rest } = u;
+                          return rest;
+                      };
+                      if (JSON.stringify(stripTelemetry(prev.user)) !== JSON.stringify(stripTelemetry(mergedUser))) {
                           localStorage.setItem('nst_current_user', JSON.stringify(mergedUser));
                           return { ...prev, user: mergedUser };
                       }
@@ -1958,14 +1965,14 @@ const App: React.FC = () => {
     if (!state.user?.id) return;
     const uid = state.user.id;
     const act = state.view === 'ADMIN' ? 'Admin Panel' : 'App Open';
-    updateUserStatus(uid, dailyStudySeconds, act);
+    updateUserStatus(uid, dailyStudySecondsRef.current, act);
 
     const hbInterval = setInterval(() => {
-        updateUserStatus(uid, dailyStudySeconds, act);
+        updateUserStatus(uid, dailyStudySecondsRef.current, act);
     }, 20000); // Heartbeat every 20s while app is open
 
     const onFocus = () => {
-        updateUserStatus(uid, dailyStudySeconds, act);
+        updateUserStatus(uid, dailyStudySecondsRef.current, act);
     };
     window.addEventListener('focus', onFocus);
 
@@ -1973,7 +1980,7 @@ const App: React.FC = () => {
         clearInterval(hbInterval);
         window.removeEventListener('focus', onFocus);
     };
-  }, [state.user?.id, state.view, dailyStudySeconds]); 
+  }, [state.user?.id, state.view]); 
 
     useEffect(() => {
         if (!activeReward || !state.user) return;
@@ -2119,7 +2126,10 @@ const App: React.FC = () => {
       const r = parseInt(hex.substring(0, 2), 16) || 59;
       const g = parseInt(hex.substring(2, 4), 16) || 130;
       const b = parseInt(hex.substring(4, 6), 16) || 246;
-      styleTag.innerHTML = `:root { --primary: ${activeThemeColor}; --nst-color-brand: ${activeThemeColor}; --nst-color-brand-5: rgba(${r},${g},${b},0.05); --nst-color-brand-10: rgba(${r},${g},${b},0.10); } .text-primary { color: var(--primary); } .bg-primary { background-color: var(--primary); } .border-primary { border-color: var(--primary); } ${state.settings.customCSS || ''}`;
+      const nextCss = `:root { --primary: ${activeThemeColor}; --nst-color-brand: ${activeThemeColor}; --nst-color-brand-5: rgba(${r},${g},${b},0.05); --nst-color-brand-10: rgba(${r},${g},${b},0.10); } .text-primary { color: var(--primary); } .bg-primary { background-color: var(--primary); } .border-primary { border-color: var(--primary); } ${state.settings.customCSS || ''}`;
+      if (styleTag.innerHTML !== nextCss) {
+          styleTag.innerHTML = nextCss;
+      }
    }, [state.settings, state.user, darkMode, darkThemeRevision]);
 
   const logActivity = (action: string, details: string, overrideUser?: User) => {

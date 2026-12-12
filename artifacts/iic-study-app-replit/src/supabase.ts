@@ -437,3 +437,122 @@ export async function sbGetAllAiInteractions(limitCount = 50): Promise<any[] | n
     return null;
   }
 }
+
+// ── 11. Messenger Audio / Video Call Sessions & Logs ────────────────────────
+export interface SbCallRecord {
+  id: string;
+  room_name: string;
+  caller_id: string;
+  caller_name?: string | null;
+  caller_photo?: string | null;
+  callee_id?: string | null;
+  callee_name?: string | null;
+  group_id?: string | null;
+  group_name?: string | null;
+  call_type: 'audio' | 'video';
+  status: string;
+  duration_sec?: number;
+  created_at?: string;
+  ended_at?: string | null;
+}
+
+export async function sbSaveCallSession(session: SbCallRecord): Promise<boolean> {
+  if (!supabase || !session?.id || isTableTemporarilySkipped('nsta_call_sessions')) return false;
+  try {
+    const { error } = await supabase.from('nsta_call_sessions').upsert(
+      {
+        id: session.id,
+        room_name: session.room_name,
+        caller_id: session.caller_id,
+        caller_name: session.caller_name || null,
+        caller_photo: session.caller_photo || null,
+        callee_id: session.callee_id || null,
+        callee_name: session.callee_name || null,
+        group_id: session.group_id || null,
+        group_name: session.group_name || null,
+        call_type: session.call_type === 'video' ? 'video' : 'audio',
+        status: session.status || 'ringing',
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      handleSupabaseError('nsta_call_sessions', error);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sbSaveCallLog(entry: SbCallRecord): Promise<boolean> {
+  if (!supabase || !entry?.id || isTableTemporarilySkipped('nsta_call_logs')) return false;
+  try {
+    const { error } = await supabase.from('nsta_call_logs').upsert(
+      {
+        id: entry.id,
+        room_name: entry.room_name,
+        caller_id: entry.caller_id,
+        caller_name: entry.caller_name || null,
+        callee_id: entry.callee_id || null,
+        callee_name: entry.callee_name || null,
+        group_id: entry.group_id || null,
+        group_name: entry.group_name || null,
+        call_type: entry.call_type === 'video' ? 'video' : 'audio',
+        status: entry.status || 'ended',
+        duration_sec: Math.max(0, Math.floor(Number(entry.duration_sec || 0))),
+        created_at: entry.created_at || new Date().toISOString(),
+        ended_at: entry.ended_at || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      handleSupabaseError('nsta_call_logs', error);
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function sbGetCallLogsForUser(userIds: string[], limitCount = 40): Promise<SbCallRecord[] | null> {
+  if (!supabase || !userIds.length || isTableTemporarilySkipped('nsta_call_logs')) return null;
+  const cleanIds = Array.from(new Set(userIds.map((id) => String(id || '').trim()).filter(Boolean))).slice(0, 6);
+  if (cleanIds.length === 0) return null;
+  try {
+    const [asCallerRes, asCalleeRes] = await Promise.all([
+      supabase
+        .from('nsta_call_logs')
+        .select('*')
+        .in('caller_id', cleanIds)
+        .order('created_at', { ascending: false })
+        .limit(limitCount),
+      supabase
+        .from('nsta_call_logs')
+        .select('*')
+        .in('callee_id', cleanIds)
+        .order('created_at', { ascending: false })
+        .limit(limitCount),
+    ]);
+    if (asCallerRes.error) {
+      handleSupabaseError('nsta_call_logs', asCallerRes.error);
+      return null;
+    }
+    if (asCalleeRes.error) {
+      handleSupabaseError('nsta_call_logs', asCalleeRes.error);
+      return null;
+    }
+    const merged = new Map<string, SbCallRecord>();
+    for (const row of [...(asCallerRes.data || []), ...(asCalleeRes.data || [])]) {
+      if (row && row.id) merged.set(String(row.id), row as SbCallRecord);
+    }
+    return Array.from(merged.values())
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
+      .slice(0, limitCount);
+  } catch {
+    return null;
+  }
+}
+

@@ -5,7 +5,7 @@ import { ADMIN_EMAIL } from '../constants';
 import { saveUserToLive, auth, getUserByEmail, getUserByMobileOrId, getUserData, getFreshUserData, lookupUserForAuth } from '../firebase';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, setPersistence, browserLocalPersistence, signInAnonymously, signInWithCustomToken, sendPasswordResetEmail } from 'firebase/auth';
 import { Lock, User as UserIcon, Phone, Mail, ShieldCheck, KeyRound, Copy, Check, XCircle, Eye, EyeOff, Loader2, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
-import { getApiUrl } from '../utils/nativeAndroid';
+import { getApiUrl, isNativeApp } from '../utils/nativeAndroid';
 import { LoginGuide } from './LoginGuide';
 import { CustomAlert } from './CustomDialogs';
 import { PedroAuthGuide } from './PedroAuthGuide';
@@ -72,6 +72,7 @@ const authPersistenceReady = setPersistence(auth, browserLocalPersistence).catch
 });
 
 export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => {
+  const canUseForgotPassword = isNativeApp();
   const [view, setView] = useState<AuthView>('LOGIN');
   const [generatedId, setGeneratedId] = useState<string>('');
   
@@ -460,12 +461,20 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         }
 
         if ((targetUser.provider === 'google' || targetUser.provider === 'gmail') && !targetUser.password) {
-          setError("Is account ka password set nahi hai. 'Forgot Password (OTP)' par click karke Gmail OTP se naya password set karein.");
+          setError(
+            canUseForgotPassword
+              ? "Is account ka password set nahi hai. 'Forgot Password (OTP)' par click karke Gmail OTP se naya password set karein."
+              : "Is account ka password set nahi hai. NSTA Android App ke 'Forgot Password (OTP)' se naya password set karein."
+          );
           setLoading(false);
           return;
         }
 
-        setError("Galat Password! Sahi password enter karein ya 'Forgot Password (OTP)' use karein.");
+        setError(
+          canUseForgotPassword
+            ? "Galat Password! Sahi password enter karein ya 'Forgot Password (OTP)' use karein."
+            : "Galat Password! Sahi password enter karein."
+        );
         setLoading(false);
         return;
       }
@@ -1015,8 +1024,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           <span>{brandShortName} Student Portal</span>
           <span aria-hidden="true">·</span>
           <span>Encrypted Sign-In</span>
-          <span aria-hidden="true">·</span>
-          <span>Gmail OTP Recovery</span>
+          {canUseForgotPassword && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Gmail OTP Recovery</span>
+            </>
+          )}
         </div>
       </aside>
 
@@ -1052,7 +1065,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 mode={view}
                 recoveryStep={recoveryStep}
                 onSwitchMode={(newMode) => {
-                  setView(newMode);
+                  setView(newMode === 'RECOVERY' && !canUseForgotPassword ? 'LOGIN' : newMode);
                   setError(null);
                   setOtpInfoMsg(null);
                   setFirebaseResetFallbackEmail(null);
@@ -1125,7 +1138,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                   <ArrowRight size={16} />
                 </button>
               </div>
-            ) : view === 'RECOVERY' ? (
+            ) : view === 'RECOVERY' && canUseForgotPassword ? (
               <div>
                 <button
                   type="button"
@@ -1613,32 +1626,34 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <span className="text-slate-600 font-medium text-xs">Remember me</span>
                         </label>
 
-                        <div className="relative">
-                          {highlightedField === 'recovery' && (
-                            <div className="absolute -top-5 right-0 px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
-                              <span>👉 Forgot Password (OTP) yahan hai</span>
-                            </div>
-                          )}
-                          <button
-                            id="field-recovery"
-                            type="button"
-                            onClick={() => {
-                              setView('RECOVERY');
-                              setRecoveryStep(1);
-                              setError(null);
-                              setOtpInfoMsg(null);
-                              setFirebaseResetFallbackEmail(null);
-                              setFirebaseResetSentMsg(null);
-                            }}
-                            className={`text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline min-h-[36px] px-1.5 rounded-lg inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
-                              highlightedField === 'recovery'
-                                ? 'ring-4 ring-indigo-400 bg-indigo-50 px-2.5 font-bold scale-105'
-                                : ''
-                            }`}
-                          >
-                            <span>Forgot password (OTP)?</span>
-                          </button>
-                        </div>
+                        {canUseForgotPassword && (
+                          <div className="relative">
+                            {highlightedField === 'recovery' && (
+                              <div className="absolute -top-5 right-0 px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
+                                <span>👉 Forgot Password (OTP) yahan hai</span>
+                              </div>
+                            )}
+                            <button
+                              id="field-recovery"
+                              type="button"
+                              onClick={() => {
+                                setView('RECOVERY');
+                                setRecoveryStep(1);
+                                setError(null);
+                                setOtpInfoMsg(null);
+                                setFirebaseResetFallbackEmail(null);
+                                setFirebaseResetSentMsg(null);
+                              }}
+                              className={`text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline min-h-[36px] px-1.5 rounded-lg inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                                highlightedField === 'recovery'
+                                  ? 'ring-4 ring-indigo-400 bg-indigo-50 px-2.5 font-bold scale-105'
+                                  : ''
+                              }`}
+                            >
+                              <span>Forgot password (OTP)?</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div

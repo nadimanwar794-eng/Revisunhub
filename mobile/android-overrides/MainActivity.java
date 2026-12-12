@@ -1,6 +1,8 @@
 package com.nsta.studyapp;
 
+import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -29,6 +31,7 @@ public class MainActivity extends BridgeActivity {
         // Register native TextToSpeech Capacitor plugin BEFORE super.onCreate so it is
         // guaranteed to be available to the WebView on the very first page load.
         registerPlugin(NstaTtsPlugin.class);
+        registerPlugin(NstaCallAudioPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
@@ -539,6 +542,32 @@ public class MainActivity extends BridgeActivity {
                 }
             }
             super.handleOnDestroy();
+        }
+    }
+
+    /**
+     * Routes Android WebView audio properly during NSTA Messenger Audio/Video Calls
+     * (toggles communication mode and speakerphone / earpiece).
+     */
+    @CapacitorPlugin(name = "NstaCallAudio")
+    public static class NstaCallAudioPlugin extends Plugin {
+        @PluginMethod
+        public void setAudioMode(PluginCall call) {
+            boolean inCall = Boolean.TRUE.equals(call.getBoolean("inCall", false));
+            boolean speakerOn = Boolean.TRUE.equals(call.getBoolean("speakerOn", true));
+            try {
+                AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) {
+                    if (inCall) {
+                        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                        am.setSpeakerphoneOn(speakerOn);
+                    } else {
+                        am.setSpeakerphoneOn(false);
+                        am.setMode(AudioManager.MODE_NORMAL);
+                    }
+                }
+            } catch (Exception ignored) {}
+            call.resolve();
         }
     }
 }
