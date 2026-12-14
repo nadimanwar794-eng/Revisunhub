@@ -1522,9 +1522,25 @@ const App: React.FC = () => {
                   }
               }
 
-              const currentVersion = localStorage.getItem('nst_app_version') || APP_VERSION;
+              const currentVersion = APP_VERSION;
+              const isNewerVersion = (latest: string, current: string) => {
+                  const parse = (v: string) =>
+                      String(v || '')
+                          .replace(/^v/i, '')
+                          .split(/[^0-9]+/)
+                          .filter(Boolean)
+                          .map(Number);
+                  const a = parse(latest);
+                  const b = parse(current);
+                  const len = Math.max(a.length, b.length);
+                  for (let i = 0; i < len; i++) {
+                      const diff = (a[i] || 0) - (b[i] || 0);
+                      if (diff !== 0) return diff > 0;
+                  }
+                  return false;
+              };
               if (newSettings.latestVersion && newSettings.latestVersion !== currentVersion) {
-                  if (newSettings.latestVersion > currentVersion) {
+                  if (isNewerVersion(newSettings.latestVersion, currentVersion)) {
                       const now = Date.now();
                       let isUpdateAvailable = true;
 

@@ -5,8 +5,10 @@ import { FULL_SYLLABUS } from './utils/full_syllabus_data';
 // @ts-ignore
 // import { COMPETITION_DATA } from './competition_syllabus';
 
-export const APP_VERSION = "1.0.1";
-export const BUILD_NUMBER = "20260716.01";
+const envAppVersion = typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_APP_VERSION;
+const envBuildNumber = typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_BUILD_NUMBER;
+export const APP_VERSION = (envAppVersion ? String(envAppVersion).trim() : '') || "1.0.2";
+export const BUILD_NUMBER = (envBuildNumber ? String(envBuildNumber).trim() : '') || "20261214.01";
 export const SUPPORT_PHONE = "8227070298"; // Admin support number — update here instead of in code
 export const ADMIN_EMAIL = "nadiman0636indo@gmail.com";
 export const SUPPORT_EMAIL = "nadiman0636indo@gmail.com";

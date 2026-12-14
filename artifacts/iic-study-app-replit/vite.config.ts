@@ -335,17 +335,16 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     reportCompressedSize: false,
+    chunkSizeWarningLimit: 3000,
     rollupOptions: {
-      maxParallelFileOps: 1,
-      cache: false,
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('lucide-react')) return 'vendor-icons';
-            if (id.includes('firebase')) return 'vendor-firebase';
-            if (id.includes('katex')) return 'vendor-katex';
-            if (id.includes('@radix-ui')) return 'vendor-radix';
-            return 'vendor-libs';
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
+            if (id.includes('/three/')) return 'vendor-three';
+            if (id.includes('/pdfjs-dist/')) return 'vendor-pdfjs';
+            if (id.includes('/recharts/') || id.includes('/d3-')) return 'vendor-charts';
+            if (id.includes('/jspdf/')) return 'vendor-jspdf';
           }
         },
       },

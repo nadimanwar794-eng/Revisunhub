@@ -1,8 +1,8 @@
 
 import React, { useState } from 'react';
 import { Feature, FeatureGroup, ALL_FEATURES } from '../../utils/featureRegistry';
+import { getFeatureIcon } from '../../utils/featureIconMap';
 import { SystemSettings } from '../../types';
-import * as LucideIcons from 'lucide-react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 interface Props {
@@ -14,7 +14,7 @@ interface Props {
     settings?: SystemSettings; // NEW: To check defaultAdminPermissions
 }
 
-const GROUPS: { key: FeatureGroup; label: string; icon: keyof typeof LucideIcons; color: string }[] = [
+const GROUPS: { key: FeatureGroup; label: string; icon: string; color: string }[] = [
     { key: 'CORE', label: 'Core Management', icon: 'Box', color: 'blue' },
     { key: 'REQUESTS', label: 'User Requests', icon: 'Inbox', color: 'indigo' },
     { key: 'REVISION', label: 'Revision Hub', icon: 'BrainCircuit', color: 'pink' },
@@ -43,8 +43,8 @@ export const FeatureGroupList: React.FC<Props> = ({ onNavigate, activeTab, count
     };
 
     const renderIcon = (name: string, size: number = 20, className?: string) => {
-        const Icon = (LucideIcons as any)[name];
-        return Icon ? <Icon size={size} className={className} /> : <LucideIcons.HelpCircle size={size} className={className} />;
+        const Icon = getFeatureIcon(name);
+        return <Icon size={size} className={className} />;
     };
 
     return (
@@ -75,7 +75,7 @@ export const FeatureGroupList: React.FC<Props> = ({ onNavigate, activeTab, count
 
                 if (groupFeatures.length === 0) return null;
 
-                const GroupIcon = (LucideIcons as any)[group.icon];
+                const GroupIcon = getFeatureIcon(group.icon);
 
                 return (
                     <div key={group.key} className={`rounded-2xl border-2 transition-all duration-300 overflow-hidden ${isExpanded ? `bg-white border-${group.color}-100 shadow-sm` : 'bg-white border-slate-100 hover:border-slate-200'}`}>

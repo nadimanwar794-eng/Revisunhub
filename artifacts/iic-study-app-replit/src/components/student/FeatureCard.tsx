@@ -1,7 +1,8 @@
 
 import React from 'react';
-import * as LucideIcons from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { Feature } from '../../utils/featureRegistry';
+import { getFeatureIcon } from '../../utils/featureIconMap';
 
 interface Props {
     feature: Feature;
@@ -12,7 +13,7 @@ interface Props {
 }
 
 export const FeatureCard: React.FC<Props> = ({ feature, onClick, isActive, disabled, badge }) => {
-    const Icon = (LucideIcons as any)[feature.icon || 'Circle'];
+    const Icon = getFeatureIcon(feature.icon || 'Circle');
 
     // Styles based on Surface Level (Grid vs List item)
     if (feature.surfaceLevel === 1) {
@@ -84,7 +85,7 @@ export const FeatureCard: React.FC<Props> = ({ feature, onClick, isActive, disab
                 </span>
             )}
 
-            <LucideIcons.ChevronRight size={16} className="text-slate-300" />
+            <ChevronRight size={16} className="text-slate-300" />
         </button>
     );
 };
