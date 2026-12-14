@@ -7117,7 +7117,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
               </div>
             </div>
 
-            {/* ── BOTTOM NAVIGATION ACTIVE BUTTON ANIMATION (3 MODES + SWITCH LIGHTING) ── */}
+            {/* ── BOTTOM NAVIGATION ACTIVE BUTTON ANIMATION (10 MODES + SWITCH LIGHTING) ── */}
             <BottomNavAnimationControl
               activeStyle={localSettings.bottomNavAnimStyle || 'PILL_GLOW'}
               lightColor={localSettings.bottomNavLightColor || ''}

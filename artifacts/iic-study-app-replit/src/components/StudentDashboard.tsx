@@ -313,6 +313,7 @@ import { fetchChapters, generateCustomNotes } from "../services/groq"; // Needed
 import { LoadingOverlay } from "./LoadingOverlay";
 import { CreditConfirmationModal } from "./CreditConfirmationModal";
 import { UserGuide } from "./UserGuide";
+import { BottomNavEffectLayer, getNavIconAnimClass } from "./BottomNavEffectLayer";
 import { CustomAlert } from "./CustomDialogs";
 import { LiveResultsFeed } from "./LiveResultsFeed";
 import { UniversalInfoPage } from "./UniversalInfoPage";
@@ -18684,94 +18685,13 @@ export const StudentDashboard: React.FC<Props> = ({
 
             return (
               <>
-                {activeIndex >= 0 && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 z-0 flex items-center justify-center"
-                    style={{
-                      left: `${(activeIndex / totalVisible) * 100}%`,
-                      width: `${100 / totalVisible}%`,
-                      transition: 'left 360ms cubic-bezier(0.22, 1, 0.36, 1)',
-                    }}
-                  >
-                    {navAnimStyle === 'PILL_GLOW' && (
-                      <div
-                        className="relative mx-1 w-[calc(100%-8px)] h-[52px] rounded-2xl overflow-hidden"
-                        style={{
-                          background: `linear-gradient(135deg, ${activeSwitchColor}38, ${activeSwitchColor}16)`,
-                          border: `1.5px solid ${activeSwitchColor}90`,
-                          boxShadow: `0 0 18px ${activeSwitchColor}50, inset 0 1px 0 rgba(255,255,255,0.28)`,
-                        }}
-                      >
-                        {navSwitchSeq > 0 && (
-                          <div
-                            key={`nav-pill-sweep-${navSwitchSeq}`}
-                            className="nav-switch-light-sweep absolute inset-y-0 w-1/2 pointer-events-none"
-                            style={{
-                              background: `linear-gradient(90deg, transparent, rgba(255,255,255,0.72), ${activeSwitchColor}aa, transparent)`,
-                            }}
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    {navAnimStyle === 'TOP_SPOTLIGHT' && (
-                      <div className="relative w-full h-full flex flex-col items-center">
-                        <div
-                          key={`nav-laser-${navSwitchSeq}`}
-                          className={`${navSwitchSeq > 0 ? 'nav-laser-flash' : ''} w-[64%] h-[3.5px] rounded-b-full`}
-                          style={{
-                            background: activeSwitchColor,
-                            boxShadow: `0 2px 14px 3px ${activeSwitchColor}, 0 0 22px ${activeSwitchColor}`,
-                          }}
-                        />
-                        <div
-                          className="w-[84%] flex-1 rounded-b-xl pointer-events-none"
-                          style={{
-                            background: `linear-gradient(180deg, ${activeSwitchColor}48 0%, ${activeSwitchColor}14 58%, transparent 100%)`,
-                          }}
-                        />
-                        {navSwitchSeq > 0 && (
-                          <div
-                            key={`nav-spot-burst-${navSwitchSeq}`}
-                            className="nav-switch-burst absolute top-2 w-11 h-11 rounded-full pointer-events-none"
-                            style={{
-                              background: `radial-gradient(circle, ${activeSwitchColor}90 0%, transparent 72%)`,
-                            }}
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    {navAnimStyle === 'FLOATING_POP' && (
-                      <div className="relative w-full h-full flex items-center justify-center">
-                        <div
-                          className="w-12 h-12 rounded-full blur-[7px] opacity-65 -translate-y-1.5"
-                          style={{
-                            background: `radial-gradient(circle, ${activeSwitchColor} 0%, transparent 72%)`,
-                          }}
-                        />
-                        {navSwitchSeq > 0 && (
-                          <div
-                            key={`nav-float-burst-${navSwitchSeq}`}
-                            className="nav-switch-burst absolute -translate-y-1.5 w-11 h-11 rounded-full pointer-events-none"
-                            style={{
-                              border: `2px solid ${activeSwitchColor}`,
-                              boxShadow: `0 0 16px ${activeSwitchColor}`,
-                            }}
-                          />
-                        )}
-                        <div
-                          className="absolute bottom-1 w-5 h-[3px] rounded-full"
-                          style={{
-                            background: activeSwitchColor,
-                            boxShadow: `0 0 10px ${activeSwitchColor}`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
+                <BottomNavEffectLayer
+                  styleMode={navAnimStyle}
+                  activeIndex={activeIndex}
+                  totalTabs={totalVisible}
+                  lightColor={activeSwitchColor}
+                  switchSeq={navSwitchSeq}
+                />
 
                 {visibleTabs.map((tab, tabIndex) => {
                   const access = tab.featureId
@@ -18823,11 +18743,7 @@ export const StudentDashboard: React.FC<Props> = ({
                       <div
                         key={tab.isActive ? `icon-wrap-${tab.id}-${navSwitchSeq}` : `icon-idle-${tab.id}`}
                         className={`relative w-[34px] h-[34px] flex items-center justify-center transition-all duration-300 ${
-                          tab.isActive
-                            ? navAnimStyle === 'FLOATING_POP'
-                              ? 'nav-icon-float'
-                              : 'nav-icon-spring'
-                            : ''
+                          tab.isActive ? getNavIconAnimClass(navAnimStyle) : ''
                         }`}
                       >
                         {tab.isActive && navSwitchSeq > 0 && (

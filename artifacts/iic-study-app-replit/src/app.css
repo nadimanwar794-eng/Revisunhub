@@ -2063,6 +2063,135 @@ model-viewer {
     animation: navLaserSlideFlash 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 
+  @keyframes navIconElastic {
+    0% {
+      transform: scale(0.82, 1.15);
+    }
+    40% {
+      transform: scale(1.22, 0.86) translateY(-4px);
+    }
+    70% {
+      transform: scale(0.95, 1.08) translateY(-2px);
+    }
+    100% {
+      transform: scale(1.06, 1.06) translateY(-1px);
+    }
+  }
+  .nav-icon-elastic {
+    animation: navIconElastic 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @keyframes navIconTiltPop {
+    0% {
+      transform: scale(0.82) rotate(-10deg);
+    }
+    45% {
+      transform: scale(1.2) rotate(5deg) translateY(-3px);
+    }
+    100% {
+      transform: scale(1.08) rotate(0deg) translateY(-2px);
+    }
+  }
+  .nav-icon-tilt-pop {
+    animation: navIconTiltPop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  }
+
+  @keyframes navOrbitSpin {
+    0% {
+      transform: rotate(0deg);
+    }
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+  .nav-orbit-spin {
+    animation: navOrbitSpin 3.2s linear infinite;
+    will-change: transform;
+  }
+
+  @keyframes navSonarRing {
+    0% {
+      transform: scale(0.42);
+      opacity: 0.95;
+    }
+    100% {
+      transform: scale(1.9);
+      opacity: 0;
+    }
+  }
+  .nav-sonar-ring {
+    animation: navSonarRing 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    will-change: transform, opacity;
+  }
+  .nav-sonar-ring-delay {
+    animation: navSonarRing 680ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
+    will-change: transform, opacity;
+  }
+
+  @keyframes navAuroraShift {
+    0%, 100% {
+      background-position: 0% 50%;
+    }
+    50% {
+      background-position: 100% 50%;
+    }
+  }
+  .nav-aurora-shift {
+    background-size: 220% 220%;
+    animation: navAuroraShift 4s ease infinite;
+  }
+
+  @keyframes navPrismFlare {
+    0% {
+      transform: scaleX(0.3) scaleY(0.5);
+      opacity: 0;
+    }
+    35% {
+      transform: scaleX(1.25) scaleY(1.1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleX(1) scaleY(1);
+      opacity: 0.85;
+    }
+  }
+  .nav-prism-flare {
+    animation: navPrismFlare 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @keyframes navLiquidMorph {
+    0% {
+      transform: scaleX(1.22) scaleY(0.78);
+    }
+    45% {
+      transform: scaleX(0.92) scaleY(1.1);
+    }
+    75% {
+      transform: scaleX(1.04) scaleY(0.97);
+    }
+    100% {
+      transform: scaleX(1) scaleY(1);
+    }
+  }
+  .nav-liquid-morph {
+    animation: navLiquidMorph 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform;
+  }
+
+  @keyframes navSparkRise {
+    0% {
+      transform: translateY(8px) scale(0.6);
+      opacity: 0.95;
+    }
+    100% {
+      transform: translateY(-20px) scale(1.25);
+      opacity: 0;
+    }
+  }
+  .nav-spark-rise {
+    animation: navSparkRise 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
   /* Inputs — gentle focus glow */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   textarea,

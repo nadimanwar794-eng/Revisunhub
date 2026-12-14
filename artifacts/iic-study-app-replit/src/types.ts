@@ -1536,7 +1536,7 @@ export interface SystemSettings {
   apkDownloadPopupEnabled?: boolean; // Toggle web APK download prompt (default true when URL set)
   apkDownloadTitle?: string; // Custom popup title (default: "Install & Unlock Full Potential")
   apkDownloadSubtitle?: string; // Custom popup subtitle
-  bottomNavAnimStyle?: 'PILL_GLOW' | 'TOP_SPOTLIGHT' | 'FLOATING_POP'; // Admin-selectable bottom nav active button animation
+  bottomNavAnimStyle?: BottomNavAnimStyle; // Admin-selectable bottom nav active button animation (10 modes)
   bottomNavLightColor?: string; // Optional custom lighting color on bottom nav tab switch
   launchDate?: string; // NEW: Timer for App Launch (ISO)
   updateGracePeriodDays?: number; // Days before update becomes forced (Default 7)
@@ -2454,6 +2454,18 @@ export interface AppFeedbackEntry {
   overallRating: number;
   submittedAt: string;
 }
+
+export type BottomNavAnimStyle =
+  | 'PILL_GLOW'
+  | 'TOP_SPOTLIGHT'
+  | 'FLOATING_POP'
+  | 'LIQUID_GLASS_BUBBLE'
+  | 'CYBER_PULSE_ORBIT'
+  | 'AURORA_WAVE_BAR'
+  | 'DIAMOND_CROWN_BEAM'
+  | 'MAGNETIC_DOCK_TILT'
+  | 'CYBER_UNDERGLOW_FLAME'
+  | 'MORPH_NOTCH_CURVE';
 
 // Runtime fallback export for User to prevent browser runtime resolution errors
 export const User = {};
