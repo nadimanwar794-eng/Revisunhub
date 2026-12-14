@@ -1,4 +1,5 @@
 // Centralized, disciplined voice controller for Pedro
+import { speakText, stopSpeech } from './textToSpeech';
 
 let isVoiceMuted = typeof window !== 'undefined' ? localStorage.getItem('nst_pedro_muted') === 'true' : false;
 
@@ -8,10 +9,8 @@ export const setPedroVoiceMuted = (muted: boolean) => {
     localStorage.setItem('nst_pedro_muted', String(muted));
     window.dispatchEvent(new CustomEvent('nst-pedro-muted-change', { detail: { isMuted: muted } }));
   }
-  if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    try {
-      window.speechSynthesis.cancel();
-    } catch {}
+  if (muted) {
+    stopSpeech();
   }
 };
 
@@ -33,6 +32,7 @@ export interface PedroSpeakOptions {
 /**
  * Main disciplined Pedro speech function.
  * If isAutomated is true, speech is blocked (silent) to protect student focus.
+ * Uses the unified web + native TTS engine (with /api/tts MP3 fallback on browsers).
  */
 export const pedroSpeak = (
   text: string,
@@ -42,7 +42,6 @@ export const pedroSpeak = (
 
   // 1. Block automated speech (e.g., page turns, opening routine, idle sleep)
   if (opts.isAutomated) {
-    // Keep visual bubble optionally or log, but 0% audio into student's ears
     if (opts.showBubble && typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('nst_pedro_speech_bubble', {
@@ -56,20 +55,14 @@ export const pedroSpeak = (
     return false;
   }
 
-  // 2. Check if user has muted Pedro voice or unsupported browser
-  if (getPedroVoiceMuted() || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  // 2. Check if user has muted Pedro voice
+  if (getPedroVoiceMuted() || typeof window === 'undefined') {
     return false;
   }
 
   try {
-    window.speechSynthesis.cancel();
     const cleanText = text.replace(/<[^>]*>/g, '').trim();
     if (!cleanText) return false;
-
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = 'hi-IN';
-    utterance.rate = opts.rate ?? 1.08; // Crisp and brisk
-    utterance.pitch = opts.pitch ?? 1.15; // Friendly robot assistant tone
 
     // Show visual speech bubble on floating mascot
     if (opts.showBubble !== false) {
@@ -80,29 +73,31 @@ export const pedroSpeak = (
       );
     }
 
-    utterance.onend = () => {
-      window.dispatchEvent(new CustomEvent('nst_pedro_speaking_end'));
-      if (opts.onEnd) opts.onEnd();
-    };
-
-    utterance.onerror = () => {
-      window.dispatchEvent(new CustomEvent('nst_pedro_speaking_end'));
-      if (opts.onEnd) opts.onEnd();
-    };
-
-    window.speechSynthesis.speak(utterance);
+    const rate = opts.rate ?? 1.08;
+    void speakText(
+      cleanText,
+      null,
+      rate,
+      'hi-IN',
+      undefined,
+      () => {
+        window.dispatchEvent(new CustomEvent('nst_pedro_speaking_end'));
+        if (opts.onEnd) opts.onEnd();
+      }
+    );
     return true;
   } catch (err) {
     console.warn('[PedroVoiceManager] Speech error:', err);
+    window.dispatchEvent(new CustomEvent('nst_pedro_speaking_end'));
     if (opts.onEnd) opts.onEnd();
     return false;
   }
 };
 
 export const stopPedroVoice = () => {
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  stopSpeech();
+  if (typeof window !== 'undefined') {
     try {
-      window.speechSynthesis.cancel();
       window.dispatchEvent(new CustomEvent('nst_pedro_speaking_end'));
     } catch {}
   }

@@ -92,6 +92,7 @@ export const DirectUploadButton: React.FC<DirectUploadButtonProps> = (props) => 
       const tgRes = await uploadToTelegramStorage(file, {
         fileName: file.name,
         caption: `App Content ${kind.toUpperCase()}: ${file.name}`,
+        type: kind === 'auto' ? undefined : kind,
         onProgress: (pct) => setProgress(pct),
       });
 
@@ -104,7 +105,25 @@ export const DirectUploadButton: React.FC<DirectUploadButtonProps> = (props) => 
         throw new Error('Upload server se link prapt nahi hua.');
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Upload fail ho gaya. Kripya dobara try karein.');
+      if (kind === 'image' || file.type.startsWith('image/')) {
+        try {
+          const { compressImage } = await import('../services/imgbbService');
+          const compactUrl = await compressImage(file, 1024, 1024, 0.78);
+          if (compactUrl) {
+            setProgress(100);
+            onUploaded(compactUrl, file);
+            setJustUploaded(true);
+            setTimeout(() => setJustUploaded(false), 4000);
+            return;
+          }
+        } catch {}
+      }
+      const msg = String(err?.message || '');
+      if (msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+        setErrorMsg('Cloud storage configure nahi hai (Supabase SQL me nsta-media bucket run karein ya valid Telegram Bot Token set karein).');
+      } else {
+        setErrorMsg(msg || 'Upload fail ho gaya. Kripya dobara try karein.');
+      }
     } finally {
       setUploading(false);
       setProgress(0);

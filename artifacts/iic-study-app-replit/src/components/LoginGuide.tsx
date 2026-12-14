@@ -1,12 +1,14 @@
 
 import React from 'react';
 import { X, LogIn, KeyRound, UserPlus } from 'lucide-react';
+import { isNativeApp } from '../utils/nativeAndroid';
 
 interface Props {
     onClose: () => void;
 }
 
 export const LoginGuide: React.FC<Props> = ({ onClose }) => {
+    const canUseForgotPassword = isNativeApp();
     return (
         <div className="fixed inset-0 z-50 bg-white/95 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
             <div className="bg-white rounded-3xl shadow-2xl w-full border border-slate-200 overflow-hidden relative">
@@ -26,15 +28,17 @@ export const LoginGuide: React.FC<Props> = ({ onClose }) => {
                         </div>
                     </div>
 
-                    <div className="flex gap-4">
-                        <div className="bg-orange-100 text-orange-600 p-3 rounded-xl h-fit"><KeyRound size={24} /></div>
-                        <div>
-                            <h4 className="font-bold text-slate-800">पासवर्ड भूल गए?</h4>
-                            <p className="text-xs text-slate-600 mt-1">
-                                <strong>"Forgot Password (OTP)"</strong> बटन पर क्लिक करें, अपना Email/Mobile डालें और आपके Gmail पर आए 6-digit OTP से नया पासवर्ड सेट करें।
-                            </p>
+                    {canUseForgotPassword && (
+                        <div className="flex gap-4">
+                            <div className="bg-orange-100 text-orange-600 p-3 rounded-xl h-fit"><KeyRound size={24} /></div>
+                            <div>
+                                <h4 className="font-bold text-slate-800">पासवर्ड भूल गए?</h4>
+                                <p className="text-xs text-slate-600 mt-1">
+                                    <strong>"Forgot Password (OTP)"</strong> बटन पर क्लिक करें, अपना Email/Mobile डालें और आपके Gmail पर आए 6-digit OTP से नया पासवर्ड सेट करें।
+                                </p>
+                            </div>
                         </div>
-                    </div>
+                    )}
 
                     <div className="flex gap-4">
                         <div className="bg-green-100 text-green-600 p-3 rounded-xl h-fit"><UserPlus size={24} /></div>

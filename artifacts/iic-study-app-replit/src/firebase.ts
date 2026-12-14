@@ -1673,21 +1673,31 @@ export const getFreshUserData = async (userId: string) => {
 };
 
 export const getUserByEmail = async (email: string) => {
+    const clean = (email || '').trim();
+    const lower = clean.toLowerCase();
+    if (!lower) return null;
     try {
-        const q = query(collection(db, "users"), where("email", "==", email));
-        const querySnapshot = await getDocs(q);
-        if (!querySnapshot.empty) {
-            const coreData = querySnapshot.docs[0].data();
-            // Fetch segregated bulky data to ensure history is not lost on re-login
-            if (coreData && coreData.id) {
-                const bulkySnap = await getDoc(doc(db, "user_data", coreData.id)).catch(() => null);
-                if (bulkySnap && bulkySnap.exists()) {
-                    return { ...coreData, ...bulkySnap.data() };
+        for (const cand of Array.from(new Set([lower, clean]))) {
+            const q = query(collection(db, "users"), where("email", "==", cand));
+            const querySnapshot = await getDocs(q).catch(() => null);
+            if (querySnapshot && !querySnapshot.empty) {
+                const coreData = querySnapshot.docs[0].data();
+                if (coreData && coreData.id) {
+                    const bulkySnap = await getDoc(doc(db, "user_data", coreData.id)).catch(() => null);
+                    if (bulkySnap && bulkySnap.exists()) {
+                        return { ...coreData, ...bulkySnap.data() };
+                    }
                 }
+                return coreData;
             }
-            return coreData;
         }
-        return null; 
+        const rtdbMatch =
+            (await getUserFromRTDB('email', lower).catch(() => null)) ||
+            (clean !== lower ? await getUserFromRTDB('email', clean).catch(() => null) : null);
+        if (rtdbMatch && (rtdbMatch.id || rtdbMatch.uid || rtdbMatch.email)) {
+            return rtdbMatch;
+        }
+        return null;
     } catch (e) {
         if (!isPermissionDeniedError(e)) console.warn('[IIC] getUserByEmail notice:', e);
         return null;
@@ -1752,121 +1762,251 @@ const getUserFromRTDB = async (field: 'mobile' | 'displayId' | 'email', value: s
     } catch { return null; }
 };
 
-export const getUserByMobileOrId = async (input: string) => {
+const getUserFromRTDBWithStatus = async (
+    field: 'mobile' | 'displayId' | 'email',
+    value: string
+): Promise<{ user: any | null; permissionDenied: boolean }> => {
     try {
-        const rawInput = (input || '').trim();
-        if (!rawInput) return null;
+        const q = rtdbQuery(ref(rtdb, 'users'), rtdbOrderByChild(field), rtdbEqualTo(value));
+        const snap = await get(q);
+        if (!snap.exists()) return { user: null, permissionDenied: false };
+        const entries = Object.values(snap.val() as Record<string, any>);
+        return { user: entries.length > 0 ? entries[0] : null, permissionDenied: false };
+    } catch (err: any) {
+        return { user: null, permissionDenied: isPermissionDeniedError(err) };
+    }
+};
 
-        const upperInput = rawInput.toUpperCase();
-        const lowerInput = rawInput.toLowerCase();
+const findLocalCachedUser = (input: string): any | null => {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    try {
+        const raw = (input || '').trim();
+        if (!raw) return null;
+        const lower = raw.toLowerCase();
+        const upper = raw.toUpperCase();
+        const digitsOnly = raw.replace(/\D/g, '');
+        const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : '';
 
-        // Support normalized NSTA-ID formats:
-        // - "564894" -> "NSTA-564894", "564894", "NSTA564894"
-        // - "NSTA-564894" -> "NSTA-564894", "564894", "nsta-564894"
-        // - "nsta012345" -> "NSTA-012345"
-        const digitsMatch = rawInput.match(/^NSTA[-_\s]?(\d+)$/i) || rawInput.match(/(\d{4,8})/);
-        const extractedDigits = digitsMatch && digitsMatch[1] ? digitsMatch[1] : null;
-        const normalizedNstaId = extractedDigits ? `NSTA-${extractedDigits.padStart(6, '0')}` : null;
-        const nstaNoDash = extractedDigits ? `NSTA${extractedDigits}` : null;
-        const nstaLower = normalizedNstaId ? normalizedNstaId.toLowerCase() : null;
-
-        const candidateIds = Array.from(new Set([
-            rawInput,
-            upperInput,
-            lowerInput,
-            normalizedNstaId,
-            nstaNoDash,
-            nstaLower,
-            extractedDigits,
-            extractedDigits ? extractedDigits.padStart(6, '0') : null,
-            rawInput.replace(/[-_\s]/g, ''),
-            rawInput.replace(/[-_\s]/g, '').toUpperCase(),
-        ].filter(Boolean) as string[]));
-
-        // STRATEGY: Try Firestore first (requires auth session); fall back to RTDB
-        // which typically has broader read rules and works on fresh devices.
-
-        // ── 1. Firestore attempt ──
+        const candidates: any[] = [];
+        for (const key of ['nst_current_user', 'nst_user_profile']) {
+            try {
+                const v = window.localStorage.getItem(key);
+                if (v) candidates.push(JSON.parse(v));
+            } catch {}
+        }
         try {
-            // Check direct document ID in parallel for candidate IDs
-            const directDocSnaps = await Promise.all(
-                candidateIds.map(candDocId => getDoc(doc(db, "users", candDocId)).catch(() => null))
-            );
-            for (const directSnap of directDocSnaps) {
-                if (directSnap && directSnap.exists()) {
-                    const coreData = directSnap.data();
-                    const bulkySnap = await getDoc(doc(db, "user_data", directSnap.id)).catch(() => null);
-                    return bulkySnap && bulkySnap.exists() ? { ...coreData, ...bulkySnap.data() } : coreData;
+            for (let i = 0; i < window.localStorage.length; i++) {
+                const k = window.localStorage.key(i);
+                if (k && k.startsWith('nst_user_profile_')) {
+                    try {
+                        const v = window.localStorage.getItem(k);
+                        if (v) candidates.push(JSON.parse(v));
+                    } catch {}
                 }
             }
+        } catch {}
+        try {
+            const listStr = window.localStorage.getItem('nst_users');
+            if (listStr) {
+                const arr = JSON.parse(listStr);
+                if (Array.isArray(arr)) candidates.push(...arr);
+            }
+        } catch {}
 
-            const idQueries = candidateIds.flatMap(id => [
+        for (const u of candidates) {
+            if (!u || typeof u !== 'object') continue;
+            if (u.isGuest || u.isAnonymous || String(u.id || '').startsWith('guest_')) continue;
+            const uEmail = String(u.email || '').trim().toLowerCase();
+            const uMobile = String(u.mobile || '').trim();
+            const uMobileDigits = uMobile.replace(/\D/g, '');
+            const uMobileLast10 = uMobileDigits.length >= 10 ? uMobileDigits.slice(-10) : '';
+            const uDisplayId = String(u.displayId || '').trim().toUpperCase();
+            const uId = String(u.id || u.uid || '').trim();
+
+            if (uEmail && uEmail === lower) return u;
+            if (uId && (uId === raw || uId === upper)) return u;
+            if (uDisplayId && (uDisplayId === upper || uDisplayId.replace(/[-_\s]/g, '') === upper.replace(/[-_\s]/g, ''))) return u;
+            if (uMobile && (uMobile === raw || (last10 && uMobileLast10 === last10))) return u;
+        }
+    } catch {}
+    return null;
+};
+
+export const lookupUserForAuth = async (
+    input: string
+): Promise<{ user: any | null; blockedByAuthRules: boolean; source: 'firestore' | 'rtdb' | 'local' | 'none' }> => {
+    const rawInput = (input || '').trim();
+    if (!rawInput) return { user: null, blockedByAuthRules: false, source: 'none' };
+
+    const upperInput = rawInput.toUpperCase();
+    const lowerInput = rawInput.toLowerCase();
+    const digitsOnly = rawInput.replace(/\D/g, '');
+    const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : '';
+
+    const mobileCandidates = Array.from(
+        new Set(
+            [
+                rawInput,
+                digitsOnly,
+                last10,
+                last10 ? `+91${last10}` : '',
+                last10 ? `91${last10}` : '',
+                last10 ? `0${last10}` : '',
+            ].filter(Boolean)
+        )
+    );
+
+    const digitsMatch = rawInput.match(/^(?:NSTA|IIC|NST)[-_\s]?(\d+)$/i) || rawInput.match(/^(\d{4,8})$/);
+    const extractedDigits = digitsMatch && digitsMatch[1] ? digitsMatch[1] : null;
+    const candidateIds = Array.from(
+        new Set(
+            [
+                rawInput,
+                upperInput,
+                lowerInput,
+                extractedDigits ? `NSTA-${extractedDigits.padStart(6, '0')}` : null,
+                extractedDigits ? `NSTA-${extractedDigits}` : null,
+                extractedDigits ? `NSTA${extractedDigits}` : null,
+                extractedDigits ? `nsta-${extractedDigits.padStart(6, '0')}` : null,
+                extractedDigits ? `IIC-${extractedDigits.padStart(6, '0')}` : null,
+                extractedDigits ? `IIC-${extractedDigits}` : null,
+                extractedDigits ? `NST-${extractedDigits.padStart(6, '0')}` : null,
+                extractedDigits ? `NST-${extractedDigits}` : null,
+                extractedDigits,
+                extractedDigits ? extractedDigits.padStart(6, '0') : null,
+                rawInput.replace(/[-_\s]/g, ''),
+                rawInput.replace(/[-_\s]/g, '').toUpperCase(),
+            ].filter(Boolean) as string[]
+        )
+    );
+
+    let firestoreBlocked = false;
+    let rtdbBlocked = false;
+
+    // 1. Firestore attempt
+    try {
+        const directResults = await Promise.all(
+            candidateIds.slice(0, 6).map(async (candDocId) => {
+                try {
+                    return { snap: await getDoc(doc(db, "users", candDocId)), denied: false };
+                } catch (err: any) {
+                    return { snap: null, denied: isPermissionDeniedError(err) };
+                }
+            })
+        );
+        if (directResults.some(r => r.denied)) firestoreBlocked = true;
+        for (const res of directResults) {
+            if (res.snap && res.snap.exists()) {
+                const coreData = res.snap.data();
+                const bulkySnap = await getDoc(doc(db, "user_data", res.snap.id)).catch(() => null);
+                return {
+                    user: bulkySnap && bulkySnap.exists() ? { ...coreData, ...bulkySnap.data() } : coreData,
+                    blockedByAuthRules: false,
+                    source: 'firestore',
+                };
+            }
+        }
+
+        const queries = [
+            query(collection(db, "users"), where("email", "==", lowerInput)),
+            ...(rawInput !== lowerInput ? [query(collection(db, "users"), where("email", "==", rawInput))] : []),
+            ...mobileCandidates.slice(0, 4).map(m => query(collection(db, "users"), where("mobile", "==", m))),
+            ...candidateIds.slice(0, 6).flatMap(id => [
                 query(collection(db, "users"), where("displayId", "==", id)),
                 query(collection(db, "users"), where("id", "==", id)),
                 query(collection(db, "users"), where("uid", "==", id)),
-            ]);
-            const queries = [
-                query(collection(db, "users"), where("mobile", "==", rawInput)),
-                query(collection(db, "users"), where("email", "==", lowerInput)),
-                query(collection(db, "users"), where("email", "==", rawInput)),
-                ...idQueries
-            ];
+            ]),
+        ];
 
-            const snaps = await Promise.all(queries.map(q => getDocs(q).catch(() => null)));
-            let coreData: any = null;
-            for (const snap of snaps) {
-                if (snap && !snap.empty) {
-                    coreData = snap.docs[0].data();
-                    break;
+        const queryResults = await Promise.all(
+            queries.map(async (q) => {
+                try {
+                    return { snap: await getDocs(q), denied: false };
+                } catch (err: any) {
+                    return { snap: null, denied: isPermissionDeniedError(err) };
                 }
-            }
-
-            if (coreData && (coreData.id || coreData.uid)) {
-                const docKey = coreData.id || coreData.uid;
-                const bulkySnap = await getDoc(doc(db, "user_data", docKey)).catch(() => null);
-                if (bulkySnap && bulkySnap.exists()) {
-                    return { ...coreData, ...bulkySnap.data() };
-                }
-                return coreData;
-            }
-        } catch (firestoreErr: any) {
-            // Firestore blocked (permission-denied on fresh device) — fall through to RTDB
-            console.warn('[NSTA] Firestore lookup blocked, trying RTDB:', firestoreErr?.code);
-        }
-
-        // ── 2. RTDB fallback ──
-        let rtdbUser: any = null;
-
-        // Check direct key under users/ in parallel
-        const rtdbSnaps = await Promise.all(
-            candidateIds.map(candId => get(ref(rtdb, `users/${candId}`)).catch(() => null))
+            })
         );
-        for (const snap of rtdbSnaps) {
-            if (snap && typeof snap.exists === 'function' && snap.exists()) {
-                rtdbUser = snap.val();
-                if (rtdbUser) break;
+        if (queryResults.some(r => r.denied)) firestoreBlocked = true;
+
+        let coreData: any = null;
+        for (const res of queryResults) {
+            if (res.snap && !res.snap.empty) {
+                coreData = res.snap.docs[0].data();
+                break;
             }
         }
+        if (coreData && (coreData.id || coreData.uid)) {
+            const docKey = coreData.id || coreData.uid;
+            const bulkySnap = await getDoc(doc(db, "user_data", docKey)).catch(() => null);
+            return {
+                user: bulkySnap && bulkySnap.exists() ? { ...coreData, ...bulkySnap.data() } : coreData,
+                blockedByAuthRules: false,
+                source: 'firestore',
+            };
+        }
+    } catch (firestoreErr: any) {
+        if (isPermissionDeniedError(firestoreErr)) firestoreBlocked = true;
+    }
 
-        if (!rtdbUser) {
-            for (const candId of candidateIds.slice(0, 4)) {
-                rtdbUser = await getUserFromRTDB('displayId', candId).catch(() => null);
-                if (rtdbUser) break;
+    // 2. RTDB fallback
+    let rtdbUser: any = null;
+    const rtdbDirectResults = await Promise.all(
+        candidateIds.slice(0, 6).map(async (candId) => {
+            try {
+                return { snap: await get(ref(rtdb, `users/${candId}`)), denied: false };
+            } catch (err: any) {
+                return { snap: null, denied: isPermissionDeniedError(err) };
             }
+        })
+    );
+    if (rtdbDirectResults.some(r => r.denied)) rtdbBlocked = true;
+    for (const res of rtdbDirectResults) {
+        if (res.snap && typeof res.snap.exists === 'function' && res.snap.exists()) {
+            rtdbUser = res.snap.val();
+            if (rtdbUser) break;
         }
-        if (!rtdbUser) {
-            rtdbUser =
-                await getUserFromRTDB('mobile', rawInput).catch(() => null) ||
-                await getUserFromRTDB('email', lowerInput).catch(() => null) ||
-                await getUserFromRTDB('email', rawInput).catch(() => null);
-        }
+    }
 
-        if (rtdbUser && (rtdbUser.id || rtdbUser.uid)) {
-            console.log('[NSTA] User found via RTDB fallback');
-            return rtdbUser;
+    if (!rtdbUser) {
+        for (const candId of candidateIds.slice(0, 5)) {
+            const r = await getUserFromRTDBWithStatus('displayId', candId);
+            if (r.permissionDenied) rtdbBlocked = true;
+            if (r.user) { rtdbUser = r.user; break; }
         }
+    }
+    if (!rtdbUser) {
+        for (const mob of mobileCandidates.slice(0, 4)) {
+            const r = await getUserFromRTDBWithStatus('mobile', mob);
+            if (r.permissionDenied) rtdbBlocked = true;
+            if (r.user) { rtdbUser = r.user; break; }
+        }
+    }
+    if (!rtdbUser && lowerInput.includes('@')) {
+        for (const em of Array.from(new Set([lowerInput, rawInput]))) {
+            const r = await getUserFromRTDBWithStatus('email', em);
+            if (r.permissionDenied) rtdbBlocked = true;
+            if (r.user) { rtdbUser = r.user; break; }
+        }
+    }
 
-        return null;
+    if (rtdbUser && (rtdbUser.id || rtdbUser.uid || rtdbUser.email)) {
+        return { user: rtdbUser, blockedByAuthRules: false, source: 'rtdb' };
+    }
+
+    // 3. Same-device local profile cache fallback
+    const localMatch = findLocalCachedUser(rawInput);
+    if (localMatch) {
+        return { user: localMatch, blockedByAuthRules: firestoreBlocked || rtdbBlocked, source: 'local' };
+    }
+
+    return { user: null, blockedByAuthRules: firestoreBlocked || rtdbBlocked, source: 'none' };
+};
+
+export const getUserByMobileOrId = async (input: string) => {
+    try {
+        const res = await lookupUserForAuth(input);
+        return res.user;
     } catch (e) {
         if (!isPermissionDeniedError(e)) console.warn('[IIC] getUserByMobileOrId notice:', e);
         return null;

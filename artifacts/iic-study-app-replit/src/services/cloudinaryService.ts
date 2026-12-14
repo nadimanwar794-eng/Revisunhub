@@ -45,18 +45,30 @@ export const uploadToCloudinary = async (
   const targetResourceType = isVideoOrAudio ? 'video' : isPdf ? 'pdf' : 'image';
 
   try {
-    let fileToUpload = file;
+    let fileToUpload: File | Blob = file;
     const isVideo = targetResourceType === 'video' || mime.startsWith('video/');
 
-    if (isVideo && file.size > 6 * 1024 * 1024) {
+    if (targetResourceType === 'image' && file.type !== 'image/gif' && file.size > 180 * 1024) {
+      try {
+        if (onProgress) onProgress(10);
+        const { compressImageToBlob } = await import('./imgbbService');
+        const compressed = await compressImageToBlob(file, 1280, 1280, 0.80);
+        if (compressed && compressed.size < file.size) {
+          fileToUpload = compressed;
+        }
+      } catch (compErr) {
+        console.warn('[Image Optimizer] Compression skipped, using original:', compErr);
+      }
+    } else if (isVideo && file.size > 45 * 1024 * 1024) {
       try {
         if (onProgress) onProgress(5);
         const { optimizeAndCompressVideo } = await import('../utils/videoCompressor');
         const optResult = await optimizeAndCompressVideo(file, {
-          maxWidth: 1280,
-          maxHeight: 720,
+          maxWidth: 960,
+          maxHeight: 540,
+          videoBitrate: 1_400_000,
           onProgress: (pct) => {
-            if (onProgress) onProgress(Math.round(pct * 0.4)); // First 40% for optimization
+            if (onProgress) onProgress(Math.round(pct * 0.35));
           },
         });
         if (optResult.isCompressed && optResult.file.size < file.size) {
@@ -68,13 +80,15 @@ export const uploadToCloudinary = async (
       }
     }
 
-    if (onProgress) onProgress(45);
+    if (onProgress) onProgress(15);
 
+    const safeFileName = (fileToUpload instanceof File ? fileToUpload.name : file.name) || `upload_${Date.now()}.jpg`;
     const tgRes = await uploadToTelegramStorage(fileToUpload, {
-      fileName: fileToUpload.name,
-      caption: `NSTA ${targetResourceType.toUpperCase()}: ${fileToUpload.name}`,
+      fileName: safeFileName,
+      caption: `NSTA ${targetResourceType.toUpperCase()}: ${safeFileName}`,
+      type: targetResourceType === 'image' ? 'image' : isVideo ? 'video' : undefined,
       onProgress: (pct) => {
-        if (onProgress) onProgress(45 + Math.round(pct * 0.55)); // Remaining 55% for fast Telegram upload
+        if (onProgress) onProgress(Math.max(15, pct));
       },
     });
 

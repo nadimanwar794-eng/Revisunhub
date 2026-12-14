@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Pedro3DMascot, type PedroMascotPose, type PedroColorScheme } from './Pedro3DMascot';
 import { pedroSpeak, stopPedroVoice, getPedroVoiceMuted, setPedroVoiceMuted } from '../utils/pedroVoiceManager';
+import { isNativeApp } from '../utils/nativeAndroid';
 
 export interface PedroAuthGuideProps {
   mode: 'LOGIN' | 'SIGNUP' | 'RECOVERY';
@@ -172,6 +173,7 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   trackingLength = 0,
   onOpenHelpGuide,
 }) => {
+  const canUseForgotPassword = isNativeApp();
   const [isMuted, setIsMuted] = useState<boolean>(getPedroVoiceMuted());
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [currentSpeech, setCurrentSpeech] = useState<string>('Bataiye dost! Main Pedro 🤖. Kahan kya bharna hai, main bolkar aur highlight karke batata hoon!');
@@ -305,11 +307,15 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
 
   // Get current tour steps
   const getTourSteps = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST'): TourStep[] => {
-    if (tourType === 'LOGIN') return LOGIN_TOUR_STEPS;
+    if (tourType === 'LOGIN') {
+      return canUseForgotPassword
+        ? LOGIN_TOUR_STEPS
+        : LOGIN_TOUR_STEPS.filter((step) => step.field !== 'recovery');
+    }
     if (tourType === 'SIGNUP') return SIGNUP_TOUR_STEPS;
     if (tourType === 'GUEST') return GUEST_TOUR_STEPS;
     return recoveryStep === 2 ? RECOVERY_STEP2_TOUR_STEPS : RECOVERY_STEP1_TOUR_STEPS;
-  }, [recoveryStep]);
+  }, [recoveryStep, canUseForgotPassword]);
 
   // Run a tour step with automatic advance
   const runTourStep = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST', index: number) => {
@@ -374,16 +380,17 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
 
   // Start Tour
   const startTour = useCallback((tourType: 'LOGIN' | 'SIGNUP' | 'RECOVERY' | 'GUEST') => {
+    const resolvedTour = tourType === 'RECOVERY' && !canUseForgotPassword ? 'LOGIN' : tourType;
     clearAutoAdvanceTimer();
     setShowOptionsModal(false);
-    const targetMode = tourType === 'GUEST' ? 'LOGIN' : tourType;
+    const targetMode = resolvedTour === 'GUEST' ? 'LOGIN' : resolvedTour;
     if (mode !== targetMode) {
       onSwitchMode(targetMode);
     }
     setTimeout(() => {
-      runTourStep(tourType, 0);
+      runTourStep(resolvedTour, 0);
     }, 200);
-  }, [mode, onSwitchMode, runTourStep]);
+  }, [mode, onSwitchMode, runTourStep, canUseForgotPassword]);
 
   // Next Step
   const nextTourStep = () => {
@@ -426,7 +433,12 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
   // Tap on Pedro Mascot
   const handlePedroClick = () => {
     setShowOptionsModal(true);
-    speak('Haan dost! Main Pedro hoon. Log In, Sign Up, Forgot Password OTP ya Guest Mode chunein, main khud ba khud ek-ek field highlight karke samjha dunga!', 'wave');
+    speak(
+      canUseForgotPassword
+        ? 'Haan dost! Main Pedro hoon. Log In, Sign Up, Forgot Password OTP ya Guest Mode chunein, main khud ba khud ek-ek field highlight karke samjha dunga!'
+        : 'Haan dost! Main Pedro hoon. Log In, Sign Up ya Guest Mode chunein, main khud ba khud ek-ek field highlight karke samjha dunga!',
+      'wave'
+    );
   };
 
   const currentTourSteps = activeTour ? getTourSteps(activeTour) : [];
@@ -639,7 +651,9 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-snug">
-                    Pedro automatically Mobile/Email, Password, Sign In aur Forgot Password (OTP) button highlight karke bolkar samjhaye ga.
+                    {canUseForgotPassword
+                      ? 'Pedro automatically Mobile/Email, Password, Sign In aur Forgot Password (OTP) button highlight karke bolkar samjhaye ga.'
+                      : 'Pedro automatically Mobile/Email, Password aur Sign In button highlight karke bolkar samjhaye ga.'}
                   </p>
                 </div>
                 <ArrowRight size={16} className="text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all shrink-0" />
@@ -670,30 +684,32 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
                 <ArrowRight size={16} className="text-slate-400 group-hover:text-purple-600 group-hover:translate-x-0.5 transition-all shrink-0" />
               </button>
 
-              {/* Tour 3: Forgot Password (Gmail OTP) */}
-              <button
-                type="button"
-                onClick={() => startTour('RECOVERY')}
-                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 text-left transition-all group flex items-center gap-3.5 cursor-pointer shadow-sm hover:shadow"
-              >
-                <div className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition-colors shadow-sm">
-                  <KeyRound size={20} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <span className="text-xs font-black text-slate-900 group-hover:text-indigo-900">
-                      Forgot Password (OTP)
-                    </span>
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 border border-indigo-200">
-                      Gmail OTP
-                    </span>
+              {/* Tour 3: Forgot Password (Gmail OTP) — APK only */}
+              {canUseForgotPassword && (
+                <button
+                  type="button"
+                  onClick={() => startTour('RECOVERY')}
+                  className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 text-left transition-all group flex items-center gap-3.5 cursor-pointer shadow-sm hover:shadow"
+                >
+                  <div className="w-11 h-11 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0 group-hover:bg-indigo-600 group-hover:text-white transition-colors shadow-sm">
+                    <KeyRound size={20} />
                   </div>
-                  <p className="text-[11px] text-slate-500 leading-snug">
-                    Registered Email/Mobile se 6-digit Gmail OTP mangwana, verify karna aur naya password set karna step-by-step samjhayega.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
-              </button>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-0.5">
+                      <span className="text-xs font-black text-slate-900 group-hover:text-indigo-900">
+                        Forgot Password (OTP)
+                      </span>
+                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-700 border border-indigo-200">
+                        Gmail OTP
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-snug">
+                      Registered Email/Mobile se 6-digit Gmail OTP mangwana, verify karna aur naya password set karna step-by-step samjhayega.
+                    </p>
+                  </div>
+                  <ArrowRight size={16} className="text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+                </button>
+              )}
 
               {/* Tour 4: Continue as Guest */}
               <button

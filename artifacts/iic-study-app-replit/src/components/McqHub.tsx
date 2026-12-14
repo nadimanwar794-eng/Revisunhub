@@ -65,6 +65,10 @@ import McqQuestionDisplay from './McqQuestionDisplay';
 import { extractStatements } from '../utils/mcqParser';
 import { getMcqStatements } from '../utils/mcqStructure';
 import { CompetitionPracticeSetLauncher } from './CompetitionPracticeSetLauncher';
+import {
+  preloadDefaultBankForClass,
+  DEFAULT_BANK_UPDATED_EVENT,
+} from '../services/defaultQuestionBank';
 
 export interface McqHubProps {
   user: User;
@@ -245,10 +249,51 @@ export const McqHub: React.FC<McqHubProps> = ({
     }
   }, []);
 
-  // Real Questions for selected class (loads ONLY real MCQs; returns empty [] if none exist)
+  // Default Board Filter for Daily 100 (CBSE = English / BSEB = Hindi / ALL)
+  const [officialBoardFilter, setOfficialBoardFilter] = useState<'ALL' | 'CBSE' | 'BSEB'>(() => {
+    let sessionBoard = '';
+    try {
+      sessionBoard = localStorage.getItem('nst_board_choice_v1') || '';
+    } catch {}
+    const ub = String(sessionBoard || user.board || '').toUpperCase();
+    if (ub === 'BSEB') return 'BSEB';
+    if (ub === 'NCERT_EN' || ub === 'NCERT_HI' || ub === 'CBSE') return 'CBSE';
+    return 'ALL';
+  });
+
+  // Trigger re-compute once the static/IndexedDB default bank for selected class finishes loading
+  const [defaultBankVersion, setDefaultBankVersion] = useState<number>(0);
+  useEffect(() => {
+    let cancelled = false;
+    const onBankUpdated = () => {
+      if (!cancelled) setDefaultBankVersion((v) => v + 1);
+    };
+    window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdated);
+    if (officialClass !== 'Competition') {
+      preloadDefaultBankForClass(
+        officialClass,
+        officialBoardFilter === 'ALL' ? null : officialBoardFilter,
+        settings
+      ).then(() => {
+        if (!cancelled) setDefaultBankVersion((v) => v + 1);
+      }).catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+      window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdated);
+    };
+  }, [officialClass, officialBoardFilter, settings]);
+
+  // Real Questions for selected class (combines newly added MCQs + Default 6-12 CBSE/BSEB Bank)
   const officialQuestions = useMemo(() => {
-    return getOfficial100Mcqs(officialClass, todayKey, settings, firebaseLessons);
-  }, [officialClass, todayKey, settings, firebaseLessons]);
+    return getOfficial100Mcqs(
+      officialClass,
+      todayKey,
+      settings,
+      firebaseLessons,
+      officialBoardFilter === 'ALL' ? null : officialBoardFilter
+    );
+  }, [officialClass, todayKey, settings, firebaseLessons, officialBoardFilter, defaultBankVersion]);
 
   const totalOfficialCount = officialQuestions.length;
   const maxIndex = Math.max(0, totalOfficialCount - 1);
@@ -1980,7 +2025,31 @@ export const McqHub: React.FC<McqHubProps> = ({
                 <ChevronDown size={12} className="text-slate-400 dark:text-slate-500 shrink-0 ml-0.5" />
               </button>
 
-              <span className="text-[11px] text-slate-400 font-medium hidden xs:inline truncate">
+              {officialClass !== 'Competition' && (
+                <div className={`inline-flex items-center rounded-lg border p-0.5 shrink-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+                  {(['ALL', 'CBSE', 'BSEB'] as const).map((bOpt) => (
+                    <button
+                      key={bOpt}
+                      type="button"
+                      onClick={() => {
+                        setOfficialBoardFilter(bOpt);
+                        if (soundOn) playSoundClick();
+                      }}
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer ${
+                        officialBoardFilter === bOpt
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : isDarkMode
+                          ? 'text-slate-400 hover:text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {bOpt === 'ALL' ? 'All' : bOpt === 'CBSE' ? 'CBSE (EN)' : 'BSEB (HI)'}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <span className="text-[11px] text-slate-400 font-medium hidden md:inline truncate">
                 (Tap to change class)
               </span>
             </div>

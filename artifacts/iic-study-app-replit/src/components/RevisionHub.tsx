@@ -16,6 +16,7 @@ import { TopicChart } from './TopicChart';
 import { RevisionDonutChart } from './RevisionDonutChart';
 import { WeakAverageNotesView } from './WeakAverageNotesView';
 import { speakWithHighlight } from '../utils/ttsHighlighter';
+import { speakText } from '../utils/textToSpeech';
 import { ChunkedNotesReader } from './ChunkedNotesReader';
 import { LEVEL_UP_CONFIG } from '../constants';
 import { MarksheetCard } from './MarksheetCard'; // Import MarksheetCard
@@ -746,23 +747,7 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
             });
 
             if (textToSpeak) {
-                console.log("Reading Page Content:", textToSpeak);
-                window.speechSynthesis.cancel();
-
-                const utterance = new SpeechSynthesisUtterance(textToSpeak);
-                utterance.rate = ttsRate; // USE STATE RATE
-
-                // Voice Selection (Prefer Google/Microsoft English)
-                const voices = window.speechSynthesis.getVoices();
-                const preferredVoice = voices.find(v =>
-                    v.name.includes('Google US English') ||
-                    v.name.includes('Microsoft Zira') ||
-                    v.lang.startsWith('en')
-                );
-                if (preferredVoice) utterance.voice = preferredVoice;
-
-                utterance.onerror = (e) => console.error("TTS Error:", e);
-                window.speechSynthesis.speak(utterance);
+                void speakText(textToSpeak, null, ttsRate, 'en-IN');
             } else {
                 setAlertConfig({isOpen: true, type: 'INFO', message: "Nothing to read on this page."});
             }

@@ -2,10 +2,10 @@
 import React, { useState, useEffect } from 'react';
 import type { User, SystemSettings } from '../types';
 import { ADMIN_EMAIL } from '../constants';
-import { saveUserToLive, auth, getUserByEmail, getUserByMobileOrId, getUserData, getFreshUserData } from '../firebase';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, setPersistence, browserLocalPersistence, signInAnonymously } from 'firebase/auth';
+import { saveUserToLive, auth, getUserByEmail, getUserByMobileOrId, getUserData, getFreshUserData, lookupUserForAuth } from '../firebase';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updatePassword, setPersistence, browserLocalPersistence, signInAnonymously, signInWithCustomToken, sendPasswordResetEmail } from 'firebase/auth';
 import { Lock, User as UserIcon, Phone, Mail, ShieldCheck, KeyRound, Copy, Check, XCircle, Eye, EyeOff, Loader2, ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
-import { getApiUrl } from '../utils/nativeAndroid';
+import { getApiUrl, isNativeApp } from '../utils/nativeAndroid';
 import { LoginGuide } from './LoginGuide';
 import { CustomAlert } from './CustomDialogs';
 import { PedroAuthGuide } from './PedroAuthGuide';
@@ -72,6 +72,7 @@ const authPersistenceReady = setPersistence(auth, browserLocalPersistence).catch
 });
 
 export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => {
+  const canUseForgotPassword = isNativeApp();
   const [view, setView] = useState<AuthView>('LOGIN');
   const [generatedId, setGeneratedId] = useState<string>('');
   
@@ -106,10 +107,14 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
   const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
   const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
   const [otpTargetEmail, setOtpTargetEmail] = useState('');
+  const [otpMaskedTarget, setOtpMaskedTarget] = useState('');
+  const [otpRecoveryIdentifier, setOtpRecoveryIdentifier] = useState('');
   const [otpToken, setOtpToken] = useState('');
   const [otpSender, setOtpSender] = useState('selfstudy.nsta@gmail.com');
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [otpInfoMsg, setOtpInfoMsg] = useState<string | null>(null);
+  const [firebaseResetFallbackEmail, setFirebaseResetFallbackEmail] = useState<string | null>(null);
+  const [firebaseResetSentMsg, setFirebaseResetSentMsg] = useState<string | null>(null);
   const [highlightedField, setHighlightedField] = useState<string | null>(null);
 
   useEffect(() => {
@@ -132,9 +137,37 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     if (s) { try { setSettings(JSON.parse(s)); } catch {} }
   }, []);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement> | React.FormEvent<HTMLInputElement>) => {
+    const target = e.currentTarget;
+    const fieldName = target.name;
+    const fieldValue = target.value;
+    if (fieldName) {
+      setFormData((prev) => (prev[fieldName as keyof typeof prev] === fieldValue ? prev : { ...prev, [fieldName]: fieldValue }));
+    }
     setError(null);
+  };
+
+  const readFormField = (
+    form: HTMLFormElement | null,
+    fieldName: string,
+    fallback: string,
+    elementId?: string
+  ): string => {
+    if (form) {
+      const named = form.elements.namedItem(fieldName);
+      if (named && 'value' in named && typeof (named as HTMLInputElement).value === 'string') {
+        return (named as HTMLInputElement).value;
+      }
+      try {
+        const fdVal = new FormData(form).get(fieldName);
+        if (typeof fdVal === 'string') return fdVal;
+      } catch {}
+    }
+    if (elementId && typeof document !== 'undefined') {
+      const el = document.getElementById(elementId) as HTMLInputElement | null;
+      if (el && typeof el.value === 'string') return el.value;
+    }
+    return fallback;
   };
 
   const generateUserId = () => {
@@ -239,11 +272,16 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
-    const input = formData.id.trim();
-    const pass = formData.password.trim();
+    const rawId = readFormField(e.currentTarget, 'id', formData.id, 'login-id-input');
+    const rawPass = readFormField(e.currentTarget, 'password', formData.password, 'login-password-input');
+    if (rawId !== formData.id || rawPass !== formData.password) {
+      setFormData((prev) => ({ ...prev, id: rawId, password: rawPass }));
+    }
+    const input = rawId.trim();
+    const pass = rawPass.trim();
 
     if (!input || !pass) {
       setError("Email/Mobile aur Password dono bharein.");
@@ -306,8 +344,65 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         if (!auth.currentUser) await signInAnonymously(auth);
       } catch {}
 
-      let targetUser: any = await getUserByMobileOrId(input);
+      const lookupRes = await lookupUserForAuth(input);
+      let targetUser: any = lookupRes.user;
       if (!targetUser && input.includes('@')) targetUser = await getUserByEmail(input.toLowerCase());
+
+      if (!targetUser && lookupRes.blockedByAuthRules) {
+        try {
+          const mobResp = await fetch(getApiUrl('/api/auth/mobile-login'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: input, password: pass }),
+          });
+          const mobData = await mobResp.json().catch(() => ({ ok: false }));
+          if (mobResp.ok && mobData?.ok && mobData?.customToken) {
+            const cred = await signInWithCustomToken(auth, mobData.customToken);
+            const uid = mobData.uid || cred.user.uid;
+            const raw: any = (await withTimeout(getFreshUserData(uid), 8000, null)) || {};
+            const finalUser: User = {
+              ...raw,
+              id: uid,
+              uid: uid,
+              displayId: raw.displayId || `NSTA-${uid.slice(0, 6).toUpperCase()}`,
+              email: raw.email || cred.user.email || "",
+              mobile: raw.mobile || "",
+              name: raw.name || "Student",
+              role: raw.role || "STUDENT",
+              isGuest: false,
+              isAnonymous: false,
+              provider: raw.provider || 'email',
+              securityQuestion: raw.securityQuestion || DEFAULT_QUESTIONS[0],
+              securityAnswer: raw.securityAnswer || "",
+              board: raw.board || "CBSE",
+              classLevel: raw.classLevel || "10",
+              credits: typeof raw.credits === 'number' ? raw.credits : 50,
+              streak: raw.streak ?? 1,
+              totalScore: raw.totalScore ?? 0,
+              profileCompleted: true
+            };
+            void saveUserToLive(finalUser, { immediate: true });
+            localStorage.setItem('nst_current_user', JSON.stringify(finalUser));
+            localStorage.setItem('nst_last_user_id', uid);
+            localStorage.removeItem('nst_is_guest');
+            if (logActivity) logActivity("LOGIN", "Logged In via Student ID / Mobile", finalUser);
+            triggerLoginSuccess(finalUser);
+            return;
+          }
+          if (mobResp.status === 401 || mobResp.status === 403) {
+            setError(mobData?.message || "Account ya Password galat hai.");
+            setLoading(false);
+            return;
+          }
+          if (mobData?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED') {
+            setError("Mobile/Student ID login ke liye apna Email daalkar Sign In karein (ya Admin Vercel me FIREBASE_SERVICE_ACCOUNT_JSON add karein).");
+            setLoading(false);
+            return;
+          }
+        } catch {
+          // fall through to standard message
+        }
+      }
 
       if (targetUser) {
         if (targetUser.isArchived) {
@@ -366,17 +461,29 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         }
 
         if ((targetUser.provider === 'google' || targetUser.provider === 'gmail') && !targetUser.password) {
-          setError("Is account ka password set nahi hai. 'Forgot Password (OTP)' par click karke Gmail OTP se naya password set karein.");
+          setError(
+            canUseForgotPassword
+              ? "Is account ka password set nahi hai. 'Forgot Password (OTP)' par click karke Gmail OTP se naya password set karein."
+              : "Is account ka password set nahi hai. NSTA Android App ke 'Forgot Password (OTP)' se naya password set karein."
+          );
           setLoading(false);
           return;
         }
 
-        setError("Galat Password! Sahi password enter karein ya 'Forgot Password (OTP)' use karein.");
+        setError(
+          canUseForgotPassword
+            ? "Galat Password! Sahi password enter karein ya 'Forgot Password (OTP)' use karein."
+            : "Galat Password! Sahi password enter karein."
+        );
         setLoading(false);
         return;
       }
 
-      setError("Account nahi mila. Details check karein.");
+      setError(
+        lookupRes.blockedByAuthRules
+          ? "Mobile/ID se account lookup abhi blocked hai. Apna Email daalkar Sign In karein."
+          : "Account nahi mila. Details check karein."
+      );
     } catch (err: any) {
       setError(err.message || "Login fail hua.");
     } finally {
@@ -384,14 +491,33 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleSignUpSubmit = async (e: React.FormEvent) => {
+  const handleSignUpSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
 
-    const cleanName = formData.name.trim();
-    const cleanEmail = formData.email.trim().toLowerCase();
-    const cleanMobile = formData.mobile.trim();
-    const cleanPassword = formData.password.trim();
+    const rawName = readFormField(e.currentTarget, 'name', formData.name, 'signup-name-input');
+    const rawEmail = readFormField(e.currentTarget, 'email', formData.email, 'signup-email-input');
+    const rawMobile = readFormField(e.currentTarget, 'mobile', formData.mobile, 'signup-mobile-input');
+    const rawPassword = readFormField(e.currentTarget, 'password', formData.password, 'signup-password-input');
+    if (
+      rawName !== formData.name ||
+      rawEmail !== formData.email ||
+      rawMobile !== formData.mobile ||
+      rawPassword !== formData.password
+    ) {
+      setFormData((prev) => ({
+        ...prev,
+        name: rawName,
+        email: rawEmail,
+        mobile: rawMobile,
+        password: rawPassword,
+      }));
+    }
+
+    const cleanName = rawName.trim();
+    const cleanEmail = rawEmail.trim().toLowerCase();
+    const cleanMobile = rawMobile.trim();
+    const cleanPassword = rawPassword.trim();
 
     if (!cleanName || !cleanEmail || !cleanPassword) {
       setError("Naam, Email aur Password bharna zaroori hai.");
@@ -480,13 +606,17 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const requestGmailOtpForEmail = async (email: string, name?: string) => {
+  const requestGmailOtpForEmail = async (opts: { email?: string; identifier?: string; name?: string }) => {
     let resp: Response;
     try {
       resp = await fetch(getApiUrl('/api/auth/send-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, name: name || 'Student' }),
+        body: JSON.stringify({
+          email: opts.email || undefined,
+          identifier: opts.identifier || undefined,
+          name: opts.name || 'Student',
+        }),
       });
     } catch {
       throw new Error('OTP server se connection nahi ban pa raha. Internet check karein ya thodi der baad try karein.');
@@ -496,22 +626,49 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
       if (typeof data?.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {
         setOtpCooldown(data.cooldownSeconds);
       }
-      throw new Error(data?.message || 'OTP send karne me problem aayi.');
+      const err: any = new Error(data?.message || 'OTP send karne me problem aayi.');
+      err.code = data?.code;
+      throw err;
     }
+    const displayTarget = data.maskedEmail || (opts.email ? maskEmail(opts.email) : 'registered Gmail');
     setOtpToken(data.otpToken || '');
     setOtpSender(data.sender || 'selfstudy.nsta@gmail.com');
+    setOtpMaskedTarget(displayTarget);
     setOtpCooldown(data.cooldownSeconds || 60);
-    setOtpInfoMsg(`6-digit OTP ${maskEmail(email)} par bhej diya gaya hai.`);
+    setOtpInfoMsg(`6-digit OTP ${displayTarget} par bhej diya gaya hai.`);
     return data;
   };
 
-  const handleFindRecoveryAccount = async (e: React.FormEvent) => {
+  const handleSendFirebaseResetFallback = async () => {
+    if (!firebaseResetFallbackEmail) return;
+    setError(null);
+    setFirebaseResetSentMsg(null);
+    setLoading(true);
+    try {
+      await sendPasswordResetEmail(auth, firebaseResetFallbackEmail);
+      setFirebaseResetSentMsg(`Password reset link ${firebaseResetFallbackEmail} par bhej diya gaya hai. Gmail Inbox / Spam check karein.`);
+    } catch (err: any) {
+      setError(getAuthErrorMessage(err, 'Firebase reset email bhejne me samasya aayi.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFindRecoveryAccount = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
     setOtpInfoMsg(null);
-    const identifier = formData.id.trim().toLowerCase();
+    setFirebaseResetFallbackEmail(null);
+    setFirebaseResetSentMsg(null);
 
-    if (!identifier) {
+    const rawFromDom = readFormField(e.currentTarget, 'id', formData.id, 'recovery-id-input');
+    if (rawFromDom !== formData.id) {
+      setFormData((prev) => ({ ...prev, id: rawFromDom }));
+    }
+    const rawIdentifier = rawFromDom.trim();
+    const lowerIdentifier = rawIdentifier.toLowerCase();
+
+    if (!rawIdentifier) {
       setError("Registered Email, Mobile ya Student ID (NSTA-XXXXXX) enter karein.");
       return;
     }
@@ -520,49 +677,79 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     try {
       if (!auth.currentUser) await signInAnonymously(auth).catch(() => {});
 
-      let targetUser: any = null;
-      if (identifier.includes('@')) targetUser = await getUserByEmail(identifier);
-      if (!targetUser) targetUser = await getUserByMobileOrId(identifier);
+      const lookupRes = await lookupUserForAuth(rawIdentifier);
+      let targetUser: any = lookupRes.user;
+      if (!targetUser && lowerIdentifier.includes('@')) {
+        targetUser = await getUserByEmail(lowerIdentifier);
+      }
 
-      if (!targetUser) {
-        setError("Is detail se koi account nahi mila.");
+      if (targetUser) {
+        if (targetUser.isArchived) {
+          setError("Yeh account deleted hai.");
+          return;
+        }
+
+        const uid = targetUser.id || targetUser.uid;
+        const freshData = uid ? await getUserData(uid).catch(() => null) : null;
+        const resolvedEmail = (
+          freshData?.email ||
+          targetUser.email ||
+          (lowerIdentifier.includes('@') ? lowerIdentifier : '')
+        ).trim().toLowerCase();
+
+        if (!resolvedEmail || !resolvedEmail.includes('@')) {
+          setError("Is account ke saath koi Gmail/Email linked nahi hai. Admin se contact karein.");
+          return;
+        }
+
+        const mergedRecoveryUser = {
+          ...targetUser,
+          ...(freshData || {}),
+          id: uid,
+          uid: uid,
+          email: resolvedEmail,
+          mobile: targetUser.mobile || freshData?.mobile || (!lowerIdentifier.includes('@') ? rawIdentifier : "")
+        };
+
+        await requestGmailOtpForEmail({ email: resolvedEmail, name: mergedRecoveryUser.name });
+        setRecoveryUserObj(mergedRecoveryUser);
+        setOtpTargetEmail(resolvedEmail);
+        setOtpRecoveryIdentifier(rawIdentifier);
+        setRecoveryOtp('');
+        setRecoveryNewPassword('');
+        setRecoveryConfirmPassword('');
+        setRecoveryStep(2);
         return;
       }
 
-      if (targetUser.isArchived) {
-        setError("Yeh account deleted hai.");
+      // Client lookup could not find user — try server-side Firebase lookup if configured
+      try {
+        await requestGmailOtpForEmail({ identifier: rawIdentifier });
+        setRecoveryUserObj({
+          id: '',
+          uid: '',
+          email: lowerIdentifier.includes('@') ? lowerIdentifier : '',
+          name: 'Student',
+        });
+        setOtpTargetEmail(lowerIdentifier.includes('@') ? lowerIdentifier : '');
+        setOtpRecoveryIdentifier(rawIdentifier);
+        setRecoveryOtp('');
+        setRecoveryNewPassword('');
+        setRecoveryConfirmPassword('');
+        setRecoveryStep(2);
         return;
+      } catch (serverErr: any) {
+        if (serverErr?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' && lookupRes.blockedByAuthRules) {
+          if (lowerIdentifier.includes('@')) {
+            setFirebaseResetFallbackEmail(lowerIdentifier);
+          }
+          setError(
+            "Logged-out device se Firebase account lookup blocked hai (Firebase Console me Anonymous Auth band hai aur Vercel Env me FIREBASE_SERVICE_ACCOUNT_JSON set nahi hai)."
+          );
+          return;
+        }
+        throw serverErr;
       }
-
-      const uid = targetUser.id || targetUser.uid;
-      const freshData = await getUserData(uid);
-      const resolvedEmail = (
-        freshData?.email ||
-        targetUser.email ||
-        (identifier.includes('@') ? identifier : '')
-      ).trim().toLowerCase();
-
-      if (!resolvedEmail || !resolvedEmail.includes('@')) {
-        setError("Is account ke saath koi Gmail/Email linked nahi hai. Admin se contact karein.");
-        return;
-      }
-
-      const mergedRecoveryUser = {
-        ...targetUser,
-        ...(freshData || {}),
-        id: uid,
-        uid: uid,
-        email: resolvedEmail,
-        mobile: targetUser.mobile || freshData?.mobile || (!identifier.includes('@') ? identifier : "")
-      };
-
-      await requestGmailOtpForEmail(resolvedEmail, mergedRecoveryUser.name);
-      setRecoveryUserObj(mergedRecoveryUser);
-      setOtpTargetEmail(resolvedEmail);
-      setRecoveryOtp('');
-      setRecoveryNewPassword('');
-      setRecoveryConfirmPassword('');
-      setRecoveryStep(2);
     } catch (err: any) {
       setError(err?.message || "OTP bhejne me samasya aayi. Dobara try karein.");
     } finally {
@@ -571,11 +758,15 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
   };
 
   const handleResendOtp = async () => {
-    if (otpCooldown > 0 || !otpTargetEmail || loading) return;
+    if (otpCooldown > 0 || (!otpTargetEmail && !otpRecoveryIdentifier) || loading) return;
     setError(null);
     setLoading(true);
     try {
-      await requestGmailOtpForEmail(otpTargetEmail, recoveryUserObj?.name);
+      await requestGmailOtpForEmail({
+        email: otpTargetEmail || undefined,
+        identifier: !otpTargetEmail ? otpRecoveryIdentifier : undefined,
+        name: recoveryUserObj?.name,
+      });
     } catch (err: any) {
       setError(err?.message || 'OTP dobara bhejne me samasya aayi.');
     } finally {
@@ -583,13 +774,22 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     }
   };
 
-  const handleVerifyOtpAndResetSubmit = async (e: React.FormEvent) => {
+  const handleVerifyOtpAndResetSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+    setFirebaseResetFallbackEmail(null);
+    setFirebaseResetSentMsg(null);
 
-    const cleanOtp = recoveryOtp.replace(/\D/g, '').trim();
-    const nextPass = recoveryNewPassword.trim();
-    const confirmPass = recoveryConfirmPassword.trim();
+    const rawOtp = readFormField(e.currentTarget, 'otp', recoveryOtp, 'recovery-otp-input');
+    const rawNewPass = readFormField(e.currentTarget, 'newPassword', recoveryNewPassword, 'recovery-new-pass');
+    const rawConfirmPass = readFormField(e.currentTarget, 'confirmPassword', recoveryConfirmPassword, 'recovery-confirm-pass');
+    if (rawOtp !== recoveryOtp) setRecoveryOtp(rawOtp.replace(/\D/g, '').slice(0, 6));
+    if (rawNewPass !== recoveryNewPassword) setRecoveryNewPassword(rawNewPass);
+    if (rawConfirmPass !== recoveryConfirmPassword) setRecoveryConfirmPassword(rawConfirmPass);
+
+    const cleanOtp = rawOtp.replace(/\D/g, '').trim();
+    const nextPass = rawNewPass.trim();
+    const confirmPass = rawConfirmPass.trim();
 
     if (!/^\d{6}$/.test(cleanOtp)) {
       setError("Gmail par aaya 6-digit OTP enter karein.");
@@ -606,15 +806,23 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
 
     setLoading(true);
     try {
-      const resp = await fetch(getApiUrl('/api/auth/verify-otp'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: otpTargetEmail,
-          otp: cleanOtp,
-          otpToken,
-        }),
-      });
+      let resp: Response;
+      try {
+        resp = await fetch(getApiUrl('/api/auth/reset-password'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: otpTargetEmail || undefined,
+            otp: cleanOtp,
+            otpToken,
+            newPassword: nextPass,
+          }),
+        });
+      } catch {
+        setError('OTP server se connection nahi ban pa raha. Internet check karein ya thodi der baad try karein.');
+        setLoading(false);
+        return;
+      }
       const data = await resp.json().catch(() => ({ ok: false, verified: false, message: 'Verification fail hui.' }));
 
       if (!resp.ok || !data?.verified) {
@@ -623,19 +831,67 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         return;
       }
 
-      const validId = recoveryUserObj.id || recoveryUserObj.uid;
+      const resolvedEmail = (data.email || otpTargetEmail || '').trim().toLowerCase();
+
+      // Path A: Server updated Firebase Auth directly and issued customToken
+      if (data.passwordUpdated && data.customToken) {
+        const cred = await signInWithCustomToken(auth, data.customToken);
+        const uid = data.uid || cred.user.uid;
+        const freshProfile = await withTimeout(getFreshUserData(uid), 8000, null);
+        const raw = freshProfile || recoveryUserObj || {};
+
+        const completeUser: User = {
+          ...raw,
+          id: uid,
+          uid: uid,
+          displayId: raw.displayId || `NSTA-${uid.slice(0, 6).toUpperCase()}`,
+          name: raw.name || cred.user.displayName || "Student",
+          email: resolvedEmail || raw.email || cred.user.email || "",
+          mobile: raw.mobile || "",
+          password: nextPass,
+          securityQuestion: raw.securityQuestion || DEFAULT_QUESTIONS[0],
+          securityAnswer: raw.securityAnswer || "",
+          role: raw.role || "STUDENT",
+          board: raw.board || "CBSE",
+          classLevel: raw.classLevel || "10",
+          credits: typeof raw.credits === 'number' ? raw.credits : 50,
+          streak: raw.streak ?? 1,
+          totalScore: raw.totalScore ?? 0,
+          profileCompleted: true,
+          provider: 'email'
+        };
+
+        void saveUserToLive(completeUser, { immediate: true });
+        localStorage.setItem('nst_current_user', JSON.stringify(completeUser));
+        localStorage.setItem('nst_last_user_id', uid);
+        localStorage.removeItem('nst_is_guest');
+
+        if (logActivity) logActivity("OTP_PASSWORD_RESET", "Password reset & login via Gmail OTP", completeUser);
+        setLoading(false);
+        triggerLoginSuccess(completeUser);
+        return;
+      }
+
+      // Path B: Client fallback when FIREBASE_SERVICE_ACCOUNT_JSON is not configured on server
+      const validId = data.uid || recoveryUserObj?.id || recoveryUserObj?.uid;
+      if (!validId) {
+        if (resolvedEmail) setFirebaseResetFallbackEmail(resolvedEmail);
+        setError("OTP verify hua par server par FIREBASE_SERVICE_ACCOUNT_JSON set na hone se Firebase Auth password update nahi ho saka. Niche Firebase Reset Link use karein.");
+        setLoading(false);
+        return;
+      }
+
       const freshProfile = await getFreshUserData(validId);
       const raw = freshProfile || recoveryUserObj;
 
-      // Best-effort sync with Firebase Auth password when old password is available
-      if (otpTargetEmail && raw.password) {
+      if (resolvedEmail && raw?.password) {
         try {
-          const cred = await signInWithEmailAndPassword(auth, otpTargetEmail, raw.password);
+          const cred = await signInWithEmailAndPassword(auth, resolvedEmail, raw.password);
           if (cred?.user) {
             await updatePassword(cred.user, nextPass);
           }
         } catch {
-          // Fallback still persists verified password on user profile
+          // Fallback still tries saving verified password if auth session exists
         }
       }
 
@@ -645,7 +901,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         uid: validId,
         displayId: raw.displayId || recoveryUserObj.displayId || validId.slice(0, 8)?.toUpperCase(),
         name: raw.name || recoveryUserObj.name || "Student",
-        email: otpTargetEmail,
+        email: resolvedEmail,
         mobile: raw.mobile || recoveryUserObj.mobile || "",
         password: nextPass,
         securityQuestion: raw.securityQuestion || recoveryUserObj.securityQuestion || DEFAULT_QUESTIONS[0],
@@ -661,7 +917,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
       };
 
       if (!await saveUserToLive(completeUser, { immediate: true })) {
-        throw new Error('Password save karne me samasya aayi. Dobara try karein.');
+        if (resolvedEmail) setFirebaseResetFallbackEmail(resolvedEmail);
+        throw new Error('Firebase permission ke bina password save nahi ho saka. Niche Firebase Reset Link button try karein.');
       }
       localStorage.setItem('nst_current_user', JSON.stringify(completeUser));
       localStorage.setItem('nst_last_user_id', validId);
@@ -767,8 +1024,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           <span>{brandShortName} Student Portal</span>
           <span aria-hidden="true">·</span>
           <span>Encrypted Sign-In</span>
-          <span aria-hidden="true">·</span>
-          <span>Gmail OTP Recovery</span>
+          {canUseForgotPassword && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>Gmail OTP Recovery</span>
+            </>
+          )}
         </div>
       </aside>
 
@@ -804,9 +1065,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 mode={view}
                 recoveryStep={recoveryStep}
                 onSwitchMode={(newMode) => {
-                  setView(newMode);
+                  setView(newMode === 'RECOVERY' && !canUseForgotPassword ? 'LOGIN' : newMode);
                   setError(null);
                   setOtpInfoMsg(null);
+                  setFirebaseResetFallbackEmail(null);
+                  setFirebaseResetSentMsg(null);
                 }}
                 highlightedField={highlightedField}
                 onSelectFieldHighlight={setHighlightedField}
@@ -875,7 +1138,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                   <ArrowRight size={16} />
                 </button>
               </div>
-            ) : view === 'RECOVERY' ? (
+            ) : view === 'RECOVERY' && canUseForgotPassword ? (
               <div>
                 <button
                   type="button"
@@ -884,6 +1147,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                     setRecoveryStep(1);
                     setError(null);
                     setOtpInfoMsg(null);
+                    setFirebaseResetFallbackEmail(null);
+                    setFirebaseResetSentMsg(null);
                   }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-950 mb-5 min-h-[36px] transition-colors cursor-pointer"
                 >
@@ -905,10 +1170,32 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                 {error && (
                   <div
                     role="alert"
-                    className="w-full mb-5 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2.5"
+                    className="w-full mb-5 px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium space-y-2"
                   >
-                    <XCircle size={16} className="shrink-0 text-rose-500 mt-0.5" />
-                    <span className="leading-snug">{error}</span>
+                    <div className="flex items-start gap-2.5">
+                      <XCircle size={16} className="shrink-0 text-rose-500 mt-0.5" />
+                      <span className="leading-snug">{error}</span>
+                    </div>
+                    {firebaseResetFallbackEmail && (
+                      <div className="pt-1 pl-6">
+                        <button
+                          type="button"
+                          onClick={handleSendFirebaseResetFallback}
+                          disabled={loading}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#070f26] text-white text-[11px] font-semibold hover:bg-[#101e47] transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <Mail size={13} />
+                          <span>Send Firebase Reset Link to {firebaseResetFallbackEmail}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {firebaseResetSentMsg && (
+                  <div className="w-full mb-5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-start gap-2.5">
+                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600 mt-0.5" />
+                    <span className="leading-snug">{firebaseResetSentMsg}</span>
                   </div>
                 )}
 
@@ -936,10 +1223,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           id="recovery-id-input"
                           name="id"
                           type="text"
+                          inputMode="email"
+                          autoComplete="username email"
                           required
                           placeholder="e.g. student@gmail.com or NSTA-123456"
                           value={formData.id}
                           onChange={handleChange}
+                          onInput={handleChange}
                           onFocus={() => {
                             if (highlightedField === 'recovery_id') setHighlightedField(null);
                           }}
@@ -997,7 +1287,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                         </button>
                       </div>
                       <p className="text-xs font-medium text-slate-800">
-                        {otpInfoMsg || `OTP ${maskEmail(otpTargetEmail)} par bhej diya gaya hai.`}
+                        {otpInfoMsg || `OTP ${otpMaskedTarget || maskEmail(otpTargetEmail)} par bhej diya gaya hai.`}
                       </p>
                       <p className="text-[11px] text-slate-500">
                         From {otpSender} · Valid for 5 minutes
@@ -1025,14 +1315,20 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <KeyRound size={17} className="absolute left-3.5 text-slate-400 pointer-events-none" />
                           <input
                             id="recovery-otp-input"
+                            name="otp"
                             type="text"
                             inputMode="numeric"
+                            autoComplete="one-time-code"
                             maxLength={6}
                             required
                             placeholder="000000"
                             value={recoveryOtp}
                             onChange={(e) => {
                               setRecoveryOtp(e.target.value.replace(/\D/g, '').slice(0, 6));
+                              setError(null);
+                            }}
+                            onInput={(e) => {
+                              setRecoveryOtp(e.currentTarget.value.replace(/\D/g, '').slice(0, 6));
                               setError(null);
                             }}
                             onFocus={() => {
@@ -1063,13 +1359,19 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
                           <input
                             id="recovery-new-pass"
+                            name="newPassword"
                             type={showRecoveryPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             required
                             minLength={6}
                             placeholder="Minimum 6 characters"
                             value={recoveryNewPassword}
                             onChange={(e) => {
                               setRecoveryNewPassword(e.target.value);
+                              setError(null);
+                            }}
+                            onInput={(e) => {
+                              setRecoveryNewPassword(e.currentTarget.value);
                               setError(null);
                             }}
                             onFocus={() => {
@@ -1097,13 +1399,19 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <Lock size={16} className="absolute left-3.5 text-slate-400 pointer-events-none" />
                           <input
                             id="recovery-confirm-pass"
+                            name="confirmPassword"
                             type={showRecoveryPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             required
                             minLength={6}
                             placeholder="Re-enter new password"
                             value={recoveryConfirmPassword}
                             onChange={(e) => {
                               setRecoveryConfirmPassword(e.target.value);
+                              setError(null);
+                            }}
+                            onInput={(e) => {
+                              setRecoveryConfirmPassword(e.currentTarget.value);
                               setError(null);
                             }}
                             className={`${inputBaseClass} pl-10 pr-4`}
@@ -1140,6 +1448,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           setRecoveryStep(1);
                           setError(null);
                           setOtpInfoMsg(null);
+                          setFirebaseResetFallbackEmail(null);
+                          setFirebaseResetSentMsg(null);
                         }}
                         className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
                       >
@@ -1234,10 +1544,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="login-id-input"
                             name="id"
                             type="text"
+                            autoComplete="username"
                             required
                             placeholder="Enter mobile, email or NSTA ID"
                             value={formData.id}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'id') setHighlightedField(null);
                             }}
@@ -1269,10 +1581,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="login-password-input"
                             name="password"
                             type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
                             required
                             placeholder="Enter your password"
                             value={formData.password}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               setIsPasswordFocused(true);
                               if (highlightedField === 'password') setHighlightedField(null);
@@ -1312,30 +1626,34 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                           <span className="text-slate-600 font-medium text-xs">Remember me</span>
                         </label>
 
-                        <div className="relative">
-                          {highlightedField === 'recovery' && (
-                            <div className="absolute -top-5 right-0 px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
-                              <span>👉 Forgot Password (OTP) yahan hai</span>
-                            </div>
-                          )}
-                          <button
-                            id="field-recovery"
-                            type="button"
-                            onClick={() => {
-                              setView('RECOVERY');
-                              setRecoveryStep(1);
-                              setError(null);
-                              setOtpInfoMsg(null);
-                            }}
-                            className={`text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline min-h-[36px] px-1.5 rounded-lg inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
-                              highlightedField === 'recovery'
-                                ? 'ring-4 ring-indigo-400 bg-indigo-50 px-2.5 font-bold scale-105'
-                                : ''
-                            }`}
-                          >
-                            <span>Forgot password (OTP)?</span>
-                          </button>
-                        </div>
+                        {canUseForgotPassword && (
+                          <div className="relative">
+                            {highlightedField === 'recovery' && (
+                              <div className="absolute -top-5 right-0 px-2.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce whitespace-nowrap z-30 pointer-events-none">
+                                <span>👉 Forgot Password (OTP) yahan hai</span>
+                              </div>
+                            )}
+                            <button
+                              id="field-recovery"
+                              type="button"
+                              onClick={() => {
+                                setView('RECOVERY');
+                                setRecoveryStep(1);
+                                setError(null);
+                                setOtpInfoMsg(null);
+                                setFirebaseResetFallbackEmail(null);
+                                setFirebaseResetSentMsg(null);
+                              }}
+                              className={`text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline min-h-[36px] px-1.5 rounded-lg inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+                                highlightedField === 'recovery'
+                                  ? 'ring-4 ring-indigo-400 bg-indigo-50 px-2.5 font-bold scale-105'
+                                  : ''
+                              }`}
+                            >
+                              <span>Forgot password (OTP)?</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div
@@ -1440,10 +1758,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-name-input"
                             name="name"
                             type="text"
+                            autoComplete="name"
                             required
                             placeholder="Enter your full name"
                             value={formData.name}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_name') setHighlightedField(null);
                             }}
@@ -1474,9 +1794,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-mobile-input"
                             name="mobile"
                             type="tel"
+                            autoComplete="tel"
                             placeholder="10-digit mobile number"
                             value={formData.mobile}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_mobile') setHighlightedField(null);
                             }}
@@ -1507,10 +1829,12 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-email-input"
                             name="email"
                             type="email"
+                            autoComplete="email"
                             required
                             placeholder="you@gmail.com"
                             value={formData.email}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_email') setHighlightedField(null);
                             }}
@@ -1544,11 +1868,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                             id="signup-password-input"
                             name="password"
                             type={showSignUpPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             required
                             minLength={6}
                             placeholder="Minimum 6 characters"
                             value={formData.password}
                             onChange={handleChange}
+                            onInput={handleChange}
                             onFocus={() => {
                               if (highlightedField === 'signup_password') setHighlightedField(null);
                             }}

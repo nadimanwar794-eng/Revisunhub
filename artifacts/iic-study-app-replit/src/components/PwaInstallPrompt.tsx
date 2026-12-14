@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Download, X } from 'lucide-react';
 import { isNativeApp } from '../utils/nativeAndroid';
 
-export const PwaInstallPrompt: React.FC = () => {
+export const PwaInstallPrompt: React.FC<{ suppress?: boolean }> = ({ suppress = false }) => {
     const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
     const [isVisible, setIsVisible] = useState(false);
 
     useEffect(() => {
+        if (suppress) return;
         // Suppress if already running in native Android APK or standalone PWA mode
         if (isNativeApp()) return;
         const isStandalone =
@@ -33,7 +34,7 @@ export const PwaInstallPrompt: React.FC = () => {
         });
 
         return () => window.removeEventListener('beforeinstallprompt', handler);
-    }, []);
+    }, [suppress]);
 
     const handleInstallClick = async () => {
         if (!deferredPrompt) return;
@@ -54,7 +55,7 @@ export const PwaInstallPrompt: React.FC = () => {
         setIsVisible(false);
     };
 
-    if (!isVisible) return null;
+    if (suppress || !isVisible) return null;
 
     return (
         <div className="fixed bottom-20 left-4 right-4 md:left-auto md:right-4 md:w-80 bg-white shadow-2xl rounded-2xl p-4 z-[9999] border border-blue-100 flex items-start gap-3 animate-in slide-in-from-bottom-5">

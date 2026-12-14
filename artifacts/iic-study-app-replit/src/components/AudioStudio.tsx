@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Play, Square, Mic, Volume2, RotateCcw, Copy, Check } from 'lucide-react';
 import { Language } from '../types';
+import { speakText, stopSpeech } from '../utils/textToSpeech';
 
 interface Props {
   language: Language;
@@ -10,67 +11,33 @@ interface Props {
 export const AudioStudio: React.FC<Props> = ({ language, onBack }) => {
   const [text, setText] = useState('');
   const [isPlaying, setIsPlaying] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [utterance, setUtterance] = useState<SpeechSynthesisUtterance | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     // Cleanup on unmount
     return () => {
-      window.speechSynthesis.cancel();
+      stopSpeech();
     };
   }, []);
 
   const handlePlay = () => {
-    if (paused) {
-      window.speechSynthesis.resume();
-      setPaused(false);
-      setIsPlaying(true);
-      return;
-    }
-
     if (!text.trim()) return;
+    setIsPlaying(true);
+    const targetLang = language === 'Hindi' ? 'hi-IN' : 'en-IN';
 
-    window.speechSynthesis.cancel();
-
-    const newUtterance = new SpeechSynthesisUtterance(text);
-    
-    // Attempt to set voice based on language
-    const voices = window.speechSynthesis.getVoices();
-    let selectedVoice = null;
-
-    if (language === 'Hindi') {
-      selectedVoice = voices.find(v => v.lang.includes('hi')) || null;
-      newUtterance.lang = 'hi-IN';
-    } else {
-      selectedVoice = voices.find(v => v.lang.includes('en-IN') || v.lang.includes('en-US')) || null;
-      newUtterance.lang = 'en-US';
-    }
-
-    if (selectedVoice) {
-      newUtterance.voice = selectedVoice;
-    }
-
-    newUtterance.rate = 1;
-    newUtterance.pitch = 1;
-
-    newUtterance.onend = () => {
-      setIsPlaying(false);
-      setPaused(false);
-    };
-
-    newUtterance.onstart = () => {
-        setIsPlaying(true);
-    }
-
-    setUtterance(newUtterance);
-    window.speechSynthesis.speak(newUtterance);
+    speakText(
+      text,
+      null,
+      1.0,
+      targetLang,
+      () => setIsPlaying(true),
+      () => setIsPlaying(false)
+    ).catch(() => setIsPlaying(false));
   };
 
   const handleStop = () => {
-    window.speechSynthesis.cancel();
+    stopSpeech();
     setIsPlaying(false);
-    setPaused(false);
   };
 
   const handleCopy = () => {

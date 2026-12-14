@@ -17,10 +17,24 @@
  */
 
 import { getApiUrl } from '../utils/nativeAndroid';
+import { sbUploadMedia } from '../supabase';
 
 export const DEFAULT_STORAGE_CHAT_ID = '7849468653'; // Verified Telegram chat ID
 export const DEFAULT_BOT_TOKEN = '8938213127:AAEjjjXmxjOuqpo5PP2TgorWOa17uYeD-Dw';
 export const DEFAULT_STORAGE_BOT_TOKEN = '8938213127:AAEjjjXmxjOuqpo5PP2TgorWOa17uYeD-Dw';
+
+const BOT_TOKEN_STORAGE_KEY = 'nst_telegram_bot_token';
+let _deadBotToken = '';
+let _deadBotTokenUntil = 0;
+
+export function getActiveTelegramBotToken(): string {
+  try {
+    const custom = localStorage.getItem(BOT_TOKEN_STORAGE_KEY)?.trim();
+    if (custom) return custom;
+  } catch {}
+  const envToken = ((import.meta as any)?.env?.VITE_TELEGRAM_BOT_TOKEN || '').trim();
+  return envToken || DEFAULT_BOT_TOKEN;
+}
 
 // Chat Bot & Channel (Unified to 1st Telegram Storage Vault)
 export const DEFAULT_CHAT_CHANNEL_ID = '7849468653';
@@ -130,8 +144,15 @@ export async function uploadDirectToTelegram(
   targetChatId: string,
   opts: UploadOptions = {}
 ): Promise<TelegramUploadResult> {
+  const botToken = getActiveTelegramBotToken();
+  if (_deadBotToken === botToken && Date.now() < _deadBotTokenUntil) {
+    throw new Error('Telegram Bot Token invalid/unauthorized hai (401).');
+  }
+
   const isLarge = blob.size > 2 * 1024 * 1024;
-  const timeoutMs = opts.timeoutMs || (isLarge ? 300000 : 120000);
+  const isImage = opts.type === 'image' || blob.type.startsWith('image/');
+  const timeoutMs = opts.timeoutMs || (isImage && !isLarge ? 18000 : isLarge ? 90000 : 35000);
+  const stallTimeoutMs = isImage && !isLarge ? 12000 : 20000;
 
   const tgFormData = new FormData();
   tgFormData.append('chat_id', targetChatId);
@@ -144,23 +165,55 @@ export async function uploadDirectToTelegram(
     return new Promise<TelegramUploadResult>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.timeout = timeoutMs;
+      let settled = false;
+      let lastProgressAt = Date.now();
+      let lastLoaded = 0;
+
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearInterval(stallTimer);
+        reject(err);
+      };
+
+      const stallTimer = setInterval(() => {
+        if (settled) {
+          clearInterval(stallTimer);
+          return;
+        }
+        if (Date.now() - lastProgressAt > stallTimeoutMs) {
+          try { xhr.abort(); } catch {}
+          finishReject(new Error('Upload network par atak gaya (slow/blocked connection).'));
+        }
+      }, 2000);
 
       if (opts.onProgress) opts.onProgress(10);
 
-      if (xhr.upload && opts.onProgress) {
+      if (xhr.upload) {
         xhr.upload.onprogress = (evt) => {
-          if (evt.lengthComputable && evt.total > 0) {
+          if (evt.loaded > lastLoaded) {
+            lastLoaded = evt.loaded;
+            lastProgressAt = Date.now();
+          }
+          if (evt.lengthComputable && evt.total > 0 && opts.onProgress) {
             const pct = Math.min(95, Math.max(10, Math.round((evt.loaded / evt.total) * 95)));
-            opts.onProgress!(pct);
+            opts.onProgress(pct);
           }
         };
       }
 
       xhr.onload = async () => {
+        clearInterval(stallTimer);
+        if (settled) return;
         let data: any = null;
         try {
           data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
         } catch {}
+
+        if (xhr.status === 401 || xhr.status === 404) {
+          _deadBotToken = botToken;
+          _deadBotTokenUntil = Date.now() + 5 * 60 * 1000;
+        }
 
         if (xhr.status >= 200 && xhr.status < 300 && data && data.ok) {
           const doc =
@@ -173,7 +226,7 @@ export async function uploadDirectToTelegram(
           let filePath = '';
           if (fileId) {
             try {
-              const pathRes = await fetch(`https://api.telegram.org/bot${DEFAULT_BOT_TOKEN}/getFile?file_id=${fileId}`);
+              const pathRes = await fetch(`https://api.telegram.org/bot${botToken}/getFile?file_id=${fileId}`);
               const rawPathText = await pathRes.text();
               const pathJson = rawPathText ? JSON.parse(rawPathText) : null;
               if (pathJson?.ok && pathJson.result?.file_path) {
@@ -184,13 +237,12 @@ export async function uploadDirectToTelegram(
             }
           }
 
-          const directUrl = filePath ? `https://api.telegram.org/file/bot${DEFAULT_BOT_TOKEN}/${filePath}` : '';
+          const directUrl = filePath ? `https://api.telegram.org/file/bot${botToken}/${filePath}` : '';
           const proxyUrl = filePath ? `/api/telegram/file?path=${encodeURIComponent(filePath)}&name=${encodeURIComponent(fileName)}` : directUrl;
-          // Direct URL works globally in all browsers and web apps without relying on internal proxy server
           const resolvedUrl = directUrl || proxyUrl;
 
           if (opts.onProgress) opts.onProgress(100);
-
+          settled = true;
           resolve({
             url: resolvedUrl,
             directUrl: resolvedUrl,
@@ -201,19 +253,23 @@ export async function uploadDirectToTelegram(
           });
         } else {
           const errDesc = data?.description || `Telegram upload response error (${xhr.status})`;
-          reject(new Error(errDesc));
+          finishReject(new Error(errDesc));
         }
       };
 
       xhr.onerror = () => {
-        reject(new Error('Telegram server se sampark nahi ho saka. Kripya internet check karein.'));
+        finishReject(new Error('Telegram server se sampark nahi ho saka. Kripya internet check karein.'));
       };
 
       xhr.ontimeout = () => {
-        reject(new Error(`Upload time limit exceed ho gaya (${Math.round(timeoutMs / 1000)}s). Internet slow hai.`));
+        finishReject(new Error(`Upload time limit exceed ho gaya (${Math.round(timeoutMs / 1000)}s). Internet slow hai.`));
       };
 
-      xhr.open('POST', `https://api.telegram.org/bot${DEFAULT_BOT_TOKEN}/sendDocument`, true);
+      xhr.onabort = () => {
+        finishReject(new Error('Upload cancel ya timeout ho gaya.'));
+      };
+
+      xhr.open('POST', `https://api.telegram.org/bot${botToken}/sendDocument`, true);
       xhr.send(tgFormData);
     });
   }
@@ -329,166 +385,86 @@ export async function uploadToTelegramStorage(
     blob = fileInput;
   }
 
+  // Automatically compress raw images (>180KB, non-GIF) across ALL upload buttons & callers
+  const isImageInput =
+    opts.type === 'image' ||
+    (blob.type && blob.type.startsWith('image/')) ||
+    /\.(png|jpe?g|webp|heic|heif|bmp)$/i.test(fileName);
+
+  if (isImageInput && blob.type !== 'image/gif' && blob.size > 180 * 1024) {
+    try {
+      const { compressImageToBlob } = await import('./imgbbService');
+      const compressed = await compressImageToBlob(blob, 1280, 1280, 0.80);
+      if (compressed && compressed.size > 0 && compressed.size < blob.size) {
+        blob = compressed;
+        if (!/\.(jpe?g|gif)$/i.test(fileName)) {
+          fileName = fileName.replace(/\.[^.]+$/, '') + '.jpg';
+        }
+      }
+    } catch {}
+  }
+
+  // Try Supabase Storage (nsta-media bucket) first for fast HTTPS upload (up to 100MB)
+  const MAX_SUPABASE_SIZE = 100 * 1024 * 1024;
+  if (blob.size <= MAX_SUPABASE_SIZE) {
+    const sbRes = await sbUploadMedia(blob, fileName, blob.type, opts.onProgress);
+    if (sbRes?.url) {
+      return {
+        url: sbRes.url,
+        directUrl: sbRes.url,
+        fileId: sbRes.path,
+        fileName,
+        fileSize: blob.size,
+        mimeType: blob.type,
+      };
+    }
+  }
+
   // Check 50MB Telegram cloud storage limit
   const MAX_FILE_SIZE = 50 * 1024 * 1024;
   if (blob.size > MAX_FILE_SIZE) {
     const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
-    throw new Error(`File size ${sizeMb}MB hai. Telegram cloud storage limit 50MB hai. Kripya 50MB se chhota video/file upload karein.`);
+    throw new Error(`File size ${sizeMb}MB hai (max 50MB). Kripya chhota video/file upload karein.`);
   }
 
-  const formData = new FormData();
-  formData.append('chat_id', targetChatId);
-  if (opts.caption) {
-    formData.append('caption', opts.caption);
-  }
-  formData.append('fileName', fileName);
-  formData.append('document', blob, fileName);
-
-  const isLarge = blob.size > 2 * 1024 * 1024;
-  // 5 minutes (300,000ms) for large files/videos, 2 minutes (120,000ms) for small files
-  const timeoutMs = opts.timeoutMs || (isLarge ? 300000 : 120000);
-
-  // Use XMLHttpRequest in browser for continuous progress tracking and clean timeouts
-  if (typeof XMLHttpRequest !== 'undefined') {
-    return new Promise<TelegramUploadResult>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.timeout = timeoutMs;
-      xhr.withCredentials = true;
-
-      if (opts.onProgress) {
-        opts.onProgress(5);
-      }
-
-      if (xhr.upload && opts.onProgress) {
-        xhr.upload.onprogress = (evt) => {
-          if (evt.lengthComputable && evt.total > 0) {
-            const pct = Math.min(95, Math.max(5, Math.round((evt.loaded / evt.total) * 95)));
-            opts.onProgress!(pct);
-          }
-        };
-      }
-
-      const fallbackToDirect = () => {
-        console.warn(`[Telegram Storage] Proxy attempt status ${xhr.status}, switching to direct Telegram cloud upload...`);
-        uploadDirectToTelegram(blob, fileName, targetChatId, opts)
-          .then(resolve)
-          .catch((directErr) => {
-            const finalMsg = directErr?.message || `Upload fail ho gaya (Status: ${xhr.status || 'unknown'})`;
-            reject(new Error(finalMsg));
-          });
-      };
-
-      xhr.onload = () => {
-        let data: any = null;
-        try {
-          data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-        } catch {}
-
-        if (xhr.status >= 200 && xhr.status < 300 && data && data.ok) {
-          if (opts.onProgress) opts.onProgress(100);
-
-          resolve({
-            url: data.url,
-            fileId: data.fileId,
-            fileName: data.fileName || fileName,
-            fileSize: data.fileSize || blob.size,
-            mimeType: data.mimeType,
-            directUrl: data.directUrl,
-          });
-        } else {
-          // If 405 (auth bridge redirect / static 405), 403, 502, 504, or empty JSON response:
-          fallbackToDirect();
-        }
-      };
-
-      xhr.onerror = () => {
-        console.warn('[Telegram Storage Service] Proxy network error, falling back to direct upload...');
-        fallbackToDirect();
-      };
-
-      xhr.ontimeout = () => {
-        console.warn(`[Telegram Storage Service] Proxy timed out, attempting direct upload...`);
-        fallbackToDirect();
-      };
-
-      xhr.onabort = () => {
-        console.warn('[Telegram Storage Service] Upload aborted');
-        reject(new Error('Upload cancel ho gaya.'));
-      };
-
-      try {
-        xhr.open('POST', getApiUrl('/api/telegram/upload'), true);
-        xhr.send(formData);
-      } catch (openErr) {
-        fallbackToDirect();
-      }
-    });
-  }
-
-  // Fallback for non-browser environments: Fetch with fallback to direct upload
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => {
-    try {
-      controller.abort(new Error(`Upload timed out after ${timeoutMs}ms`));
-    } catch {
-      controller.abort();
-    }
-  }, timeoutMs);
-
-  try {
-    if (opts.onProgress) opts.onProgress(20);
-
-    const res = await fetch(getApiUrl('/api/telegram/upload'), {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-
-    if (opts.onProgress) opts.onProgress(85);
-
-    const rawText = await res.text();
-    let data: any = null;
-    try {
-      data = rawText ? JSON.parse(rawText) : null;
-    } catch {}
-
-    if (res.ok && data && data.ok) {
-      if (opts.onProgress) opts.onProgress(100);
-
-      return {
-        url: data.url,
-        fileId: data.fileId,
-        fileName: data.fileName || fileName,
-        fileSize: data.fileSize || blob.size,
-        mimeType: data.mimeType,
-        directUrl: data.directUrl,
-      };
-    }
-
-    // Proxy didn't succeed, fall back to direct
-    return await uploadDirectToTelegram(blob, fileName, targetChatId, opts);
-  } catch (err: any) {
-    clearTimeout(timeoutId);
-    console.warn('[Telegram Storage Service] Fetch proxy failed, attempting direct upload fallback:', err?.message || err);
-    try {
-      return await uploadDirectToTelegram(blob, fileName, targetChatId, opts);
-    } catch (directErr: any) {
-      throw new Error(directErr?.message || 'Telegram upload fail ho gaya. Kripya network check karke dobara koshish karein.');
-    }
-  }
+  // Upload directly to Telegram Bot API
+  return await uploadDirectToTelegram(blob, fileName, targetChatId, opts);
 }
 
 /**
- * Uploads an image directly to Telegram Cloud and returns the proxy CDN URL
+ * Uploads a fast-compressed image directly to Telegram Cloud and returns the direct CDN URL.
+ * Automatically compresses raw camera photos (>220KB) so every pic uploads in ~1-3 seconds.
  */
 export async function uploadImageToTelegram(
   file: File | Blob | string,
   fileName?: string,
   caption = 'NSTA Media'
 ): Promise<string> {
-  const result = await uploadToTelegramStorage(file, {
-    fileName: fileName || `image_${Date.now()}.jpg`,
+  let payload: File | Blob | string = file;
+  let finalName = fileName || `image_${Date.now()}.jpg`;
+
+  try {
+    const needsCompression =
+      typeof file === 'string'
+        ? file.startsWith('data:image/') && file.length > 260 * 1024
+        : (file instanceof Blob && file.type !== 'image/gif' && file.size > 220 * 1024);
+
+    if (needsCompression) {
+      const { compressImageToBlob } = await import('./imgbbService');
+      const compressed = await compressImageToBlob(file, 1280, 1280, 0.80);
+      if (compressed && compressed.size > 0) {
+        payload = compressed;
+        if (!/\.(jpe?g|gif)$/i.test(finalName)) {
+          finalName = finalName.replace(/\.[^.]+$/, '') + '.jpg';
+        }
+      }
+    }
+  } catch (compErr) {
+    console.warn('[Telegram Image Upload] Compression skipped:', compErr);
+  }
+
+  const result = await uploadToTelegramStorage(payload, {
+    fileName: finalName,
     caption,
     type: 'image',
   });

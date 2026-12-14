@@ -1,5 +1,7 @@
 // @ts-nocheck
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
+import { ApkDownloadPopup } from "./components/ApkDownloadPopup";
+import { registerNativeBackHandler, isNativeApp } from "./utils/nativeAndroid";
 
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { 
@@ -389,8 +391,8 @@ const App: React.FC = () => {
         liveMessage1: 'Experience the power of AI-driven education.', 
         liveMessage2: 'Start learning today!', 
         bannerConfig: {
-            top: { text: 'Experience the power of AI-driven education.', enabled: true, autoHideSeconds: 0, bgColor: '#dc2626', textColor: '#ffffff' },
-            bottom: { text: 'Start learning today!', enabled: true, autoHideSeconds: 0, bgColor: '#2563eb', textColor: '#ffffff' }
+            top: { text: 'Experience the power of AI-driven education.', enabled: false, autoHideSeconds: 0, bgColor: '#dc2626', textColor: '#ffffff' },
+            bottom: { text: 'Start learning today!', enabled: false, autoHideSeconds: 0, bgColor: '#2563eb', textColor: '#ffffff' }
         },
         wheelRewards: [
             { id: '1', type: 'COINS', amount: 0, label: '0 Coins', value: 0 },
@@ -416,6 +418,7 @@ const App: React.FC = () => {
         footerText: '',
         showFooter: true,
         footerColor: '',
+        bottomNavAnimStyle: 'PILL_GLOW',
         packages: [
             { id: 'pkg-1', name: 'Starter Pack', price: 100, credits: 150 },
             { id: 'pkg-2', name: 'Value Pack', price: 200, credits: 350 },
@@ -552,22 +555,30 @@ const App: React.FC = () => {
   }, [state.settings?.cardBorderAnimation, state.settings?.lightThemeColor, state.settings?.darkThemeColor, state.settings?.blueThemeColor, state.settings?.lightThemeCardBg, state.settings?.darkThemeCardBg, state.settings?.blueThemeCardBg]);
 
   useEffect(() => {
+      if (!state.user) {
+          setShowTopBanner(false);
+          return;
+      }
       const top = state.settings.bannerConfig?.top;
       setShowTopBanner(true);
       if (top?.enabled && top.autoHideSeconds > 0) {
           const timer = setTimeout(() => setShowTopBanner(false), top.autoHideSeconds * 1000);
           return () => clearTimeout(timer);
       }
-  }, [state.settings.bannerConfig?.top?.autoHideSeconds, state.settings.bannerConfig?.top?.enabled, state.settings.bannerConfig?.top?.text, studentTab]);
+  }, [state.user?.id, state.settings.bannerConfig?.top?.autoHideSeconds, state.settings.bannerConfig?.top?.enabled, state.settings.bannerConfig?.top?.text, studentTab]);
 
   useEffect(() => {
+      if (!state.user) {
+          setShowBottomBanner(false);
+          return;
+      }
       const bottom = state.settings.bannerConfig?.bottom;
       setShowBottomBanner(true);
       if (bottom?.enabled && bottom.autoHideSeconds > 0) {
           const timer = setTimeout(() => setShowBottomBanner(false), bottom.autoHideSeconds * 1000);
           return () => clearTimeout(timer);
       }
-  }, [state.settings.bannerConfig?.bottom?.autoHideSeconds, state.settings.bannerConfig?.bottom?.enabled, state.settings.bannerConfig?.bottom?.text, studentTab]);
+  }, [state.user?.id, state.settings.bannerConfig?.bottom?.autoHideSeconds, state.settings.bannerConfig?.bottom?.enabled, state.settings.bannerConfig?.bottom?.text, studentTab]);
 
   useEffect(() => {
     storage.getItem<StudentTab>('nst_active_student_tab').then(saved => {
@@ -974,6 +985,8 @@ const App: React.FC = () => {
   } | null>(null);
 
   const [dailyStudySeconds, setDailyStudySeconds] = useState(0);
+  const dailyStudySecondsRef = useRef(0);
+  dailyStudySecondsRef.current = dailyStudySeconds;
   const [isFullScreen, setIsFullScreen] = useState(false);
   const [isLessonImmersive, setIsLessonImmersive] = useState(false);
   const [popupQueue, setPopupQueue] = useState<('TRACKER' | 'CHALLENGE' | 'WELCOME')[]>([]);
@@ -1467,7 +1480,12 @@ const App: React.FC = () => {
                           }
                       }
 
-                      if (JSON.stringify(prev.user) !== JSON.stringify(mergedUser)) {
+                      const stripTelemetry = (u: any) => {
+                          if (!u) return u;
+                          const { lastActiveTime: _lat, dailyStudySeconds: _dss, ...rest } = u;
+                          return rest;
+                      };
+                      if (JSON.stringify(stripTelemetry(prev.user)) !== JSON.stringify(stripTelemetry(mergedUser))) {
                           localStorage.setItem('nst_current_user', JSON.stringify(mergedUser));
                           return { ...prev, user: mergedUser };
                       }
@@ -1719,8 +1737,8 @@ const App: React.FC = () => {
 
               if (!loadedSettings.bannerConfig) {
                   loadedSettings.bannerConfig = {
-                      top: { text: loadedSettings.liveMessage1 || 'Experience the power of AI-driven education.', enabled: !!loadedSettings.liveMessage1, autoHideSeconds: 0, bgColor: '#dc2626', textColor: '#ffffff' },
-                      bottom: { text: loadedSettings.liveMessage2 || 'Start learning today!', enabled: !!loadedSettings.liveMessage2, autoHideSeconds: 0, bgColor: '#2563eb', textColor: '#ffffff' }
+                      top: { text: loadedSettings.liveMessage1 || 'Experience the power of AI-driven education.', enabled: false, autoHideSeconds: 0, bgColor: '#dc2626', textColor: '#ffffff' },
+                      bottom: { text: loadedSettings.liveMessage2 || 'Start learning today!', enabled: false, autoHideSeconds: 0, bgColor: '#2563eb', textColor: '#ffffff' }
                   };
               }
 
@@ -1957,14 +1975,14 @@ const App: React.FC = () => {
     if (!state.user?.id) return;
     const uid = state.user.id;
     const act = state.view === 'ADMIN' ? 'Admin Panel' : 'App Open';
-    updateUserStatus(uid, dailyStudySeconds, act);
+    updateUserStatus(uid, dailyStudySecondsRef.current, act);
 
     const hbInterval = setInterval(() => {
-        updateUserStatus(uid, dailyStudySeconds, act);
+        updateUserStatus(uid, dailyStudySecondsRef.current, act);
     }, 20000); // Heartbeat every 20s while app is open
 
     const onFocus = () => {
-        updateUserStatus(uid, dailyStudySeconds, act);
+        updateUserStatus(uid, dailyStudySecondsRef.current, act);
     };
     window.addEventListener('focus', onFocus);
 
@@ -1972,7 +1990,7 @@ const App: React.FC = () => {
         clearInterval(hbInterval);
         window.removeEventListener('focus', onFocus);
     };
-  }, [state.user?.id, state.view, dailyStudySeconds]); 
+  }, [state.user?.id, state.view]); 
 
     useEffect(() => {
         if (!activeReward || !state.user) return;
@@ -2118,7 +2136,10 @@ const App: React.FC = () => {
       const r = parseInt(hex.substring(0, 2), 16) || 59;
       const g = parseInt(hex.substring(2, 4), 16) || 130;
       const b = parseInt(hex.substring(4, 6), 16) || 246;
-      styleTag.innerHTML = `:root { --primary: ${activeThemeColor}; --nst-color-brand: ${activeThemeColor}; --nst-color-brand-5: rgba(${r},${g},${b},0.05); --nst-color-brand-10: rgba(${r},${g},${b},0.10); } .text-primary { color: var(--primary); } .bg-primary { background-color: var(--primary); } .border-primary { border-color: var(--primary); } ${state.settings.customCSS || ''}`;
+      const nextCss = `:root { --primary: ${activeThemeColor}; --nst-color-brand: ${activeThemeColor}; --nst-color-brand-5: rgba(${r},${g},${b},0.05); --nst-color-brand-10: rgba(${r},${g},${b},0.10); } .text-primary { color: var(--primary); } .bg-primary { background-color: var(--primary); } .border-primary { border-color: var(--primary); } ${state.settings.customCSS || ''}`;
+      if (styleTag.innerHTML !== nextCss) {
+          styleTag.innerHTML = nextCss;
+      }
    }, [state.settings, state.user, darkMode, darkThemeRevision]);
 
   const logActivity = (action: string, details: string, overrideUser?: User) => {
@@ -3236,9 +3257,15 @@ const App: React.FC = () => {
         : null;
       const challengeClass = routineClass || state.user.classLevel || '10';
 
+      let activeBoard = state.user.board || 'BSEB';
+      try {
+        const saved = localStorage.getItem('nst_board_choice_v1');
+        if (saved === 'BSEB' || saved === 'NCERT_EN' || saved === 'NCERT_HI') activeBoard = saved;
+      } catch {}
+
       const result = await generateDailyChallengeQuestions(
           challengeClass,
-          state.user.board || 'BSEB',
+          activeBoard,
           state.user.stream || null,
           state.settings,
           state.user.id,
@@ -3272,9 +3299,14 @@ const App: React.FC = () => {
 
   const handleStartWeeklyAutoChallenge = async () => {
       if (!state.user) return;
+      let activeBoard = state.user.board || 'BSEB';
+      try {
+        const saved = localStorage.getItem('nst_board_choice_v1');
+        if (saved === 'BSEB' || saved === 'NCERT_EN' || saved === 'NCERT_HI') activeBoard = saved;
+      } catch {}
       const result = await generateDailyChallengeQuestions(
           state.user.classLevel || '10',
-          state.user.board || 'BSEB',
+          activeBoard,
           state.user.stream || null,
           state.settings,
           state.user.id,
@@ -3355,12 +3387,122 @@ const App: React.FC = () => {
   const _viewRef = React.useRef(state.view);
   _viewRef.current = state.view;
 
+  const handleAppOverlayBack = () => {
+    if (confirmConfig.isOpen) {
+      setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+      return true;
+    }
+    if (alertConfig.isOpen) {
+      setAlertConfig(prev => ({ ...prev, isOpen: false }));
+      return true;
+    }
+    if (creditModal) {
+      setCreditModal(null);
+      return true;
+    }
+    if (inAppBrowserUrl) {
+      setInAppBrowserUrl(null);
+      return true;
+    }
+    if (lastTestResult) {
+      setLastTestResult(null);
+      setLastTestQuestions(null);
+      return true;
+    }
+    if (appMcqCommunityDraft) {
+      setAppMcqCommunityDraft(null);
+      return true;
+    }
+    if (mcqLimitPopup) {
+      setMcqLimitPopup(null);
+      return true;
+    }
+    if (showPremiumModal) {
+      setShowPremiumModal(false);
+      return true;
+    }
+    if (showFullMaintenanceModal) {
+      setShowFullMaintenanceModal(false);
+      return true;
+    }
+    if (showDailyRankCard) {
+      setShowDailyRankCard(false);
+      return true;
+    }
+    if (showCloudRecoveryModal) {
+      setShowCloudRecoveryModal(false);
+      return true;
+    }
+    if (showUpdatePopup) {
+      setShowUpdatePopup(false);
+      return true;
+    }
+    if (showFreeSubjectPopup) {
+      setShowFreeSubjectPopup(false);
+      return true;
+    }
+    if (levelUpNotif) {
+      setLevelUpNotif(null);
+      return true;
+    }
+    if (streakLoginPopup) {
+      setStreakLoginPopup(null);
+      return true;
+    }
+    return false;
+  };
+
+  const _appOverlayBackRef = React.useRef(handleAppOverlayBack);
+  _appOverlayBackRef.current = handleAppOverlayBack;
+
+  const handleAppViewBack = () => {
+    if (!state.user) return 'AT_ROOT' as const;
+    if (activeWeeklyTest || state.view !== 'STUDENT_DASHBOARD') {
+      _goBackRef.current();
+      return true;
+    }
+    return 'AT_ROOT' as const;
+  };
+
+  const _appViewBackRef = React.useRef(handleAppViewBack);
+  _appViewBackRef.current = handleAppViewBack;
+
+  // Register Android APK hardware Back handlers:
+  // Priority 100 closes top-level App overlays first;
+  // Priority 50 (in StudentDashboard) steps back through dashboard screens;
+  // Priority 10 handles App-level views (LESSON -> CHAPTERS -> SUBJECTS -> DASHBOARD).
   useEffect(() => {
+    if (!isNativeApp()) return;
+    const unregOverlays = registerNativeBackHandler(() => _appOverlayBackRef.current(), 100);
+    const unregViews = registerNativeBackHandler(() => _appViewBackRef.current(), 10);
+    return () => {
+      unregOverlays();
+      unregViews();
+    };
+  }, []);
+
+  // Push user-activated browser history entry when entering App-level views on Web/PWA
+  const _prevAppViewTrapRef = React.useRef<string>(`${state.view}_${!!activeWeeklyTest}`);
+  useEffect(() => {
+    const sig = `${state.view}_${!!activeWeeklyTest}`;
+    const prevSig = _prevAppViewTrapRef.current;
+    _prevAppViewTrapRef.current = sig;
+    if (isNativeApp()) return;
+    if (sig !== prevSig && (activeWeeklyTest || state.view !== 'STUDENT_DASHBOARD')) {
+      try { window.history.pushState({ __appNavTrap: true, v: state.view }, ''); } catch {}
+    }
+  }, [state.view, activeWeeklyTest]);
+
+  useEffect(() => {
+    if (isNativeApp()) return;
     try { window.history.pushState({ __appNavTrap: true }, ''); } catch {}
 
     const onPopState = () => {
+      if (_appOverlayBackRef.current()) {
+        try { window.history.pushState({ __appNavTrap: true }, ''); } catch {}
+        return;
+      }
       if (_viewRef.current === 'STUDENT_DASHBOARD') return;
-      try { window.history.pushState({ __appNavTrap: true }, ''); } catch {}
       _goBackRef.current();
     };
 
@@ -3574,7 +3716,7 @@ const App: React.FC = () => {
       </div>
       )}
       
-      {(() => {
+      {state.user && (() => {
           const plan = getUserPlan();
           const pb = state.settings.planBanners;
           const planCfg = plan === 'ULTRA' ? pb?.ultra : plan === 'BASIC' ? pb?.basic : pb?.free;
@@ -3598,7 +3740,7 @@ const App: React.FC = () => {
           );
       })()}
 
-      {state.settings.bannerConfig?.top?.enabled && showTopBanner && (
+      {state.user && state.settings.bannerConfig?.top?.enabled && showTopBanner && (
           <div
             className={`banner-premium-shimmer text-[11px] font-black tracking-widest uppercase py-1.5 overflow-hidden relative whitespace-nowrap z-50 transition-all duration-500 ease-in-out ${state.settings.bannerConfig.top.clickUrl ? 'cursor-pointer active:opacity-70' : ''}`}
             style={{
@@ -4066,9 +4208,9 @@ const App: React.FC = () => {
       </footer>
       )}
 
-      {state.settings.bannerConfig?.bottom?.enabled && showBottomBanner && (
+      {state.user && state.settings.bannerConfig?.bottom?.enabled && showBottomBanner && (
           <div
-            className={`banner-premium-shimmer fixed ${!state.user ? 'bottom-0' : 'bottom-6'} left-0 right-0 text-[11px] font-black tracking-widest uppercase py-1.5 overflow-hidden relative whitespace-nowrap z-[39] transition-all duration-500 ease-in-out ${state.settings.bannerConfig.bottom.clickUrl ? 'cursor-pointer active:opacity-70' : ''}`}
+            className={`banner-premium-shimmer fixed bottom-6 left-0 right-0 text-[11px] font-black tracking-widest uppercase py-1.5 overflow-hidden relative whitespace-nowrap z-[39] transition-all duration-500 ease-in-out ${state.settings.bannerConfig.bottom.clickUrl ? 'cursor-pointer active:opacity-70' : ''}`}
             style={{
                 background: state.settings.bannerConfig.bottom.bgColor
                     ? `linear-gradient(90deg, ${state.settings.bannerConfig.bottom.bgColor}ee, ${state.settings.bannerConfig.bottom.bgColor}cc, ${state.settings.bannerConfig.bottom.bgColor}ee)`
@@ -4270,7 +4412,15 @@ const App: React.FC = () => {
           onCancel={() => setConfirmConfig({...confirmConfig, isOpen: false})}
       />
 
-      <PwaInstallPrompt />
+      <PwaInstallPrompt
+        suppress={Boolean(
+          !isNativeApp() &&
+          state.settings?.apkDownloadPopupEnabled !== false &&
+          state.settings?.apkDownloadUrl?.trim()
+        )}
+      />
+
+      <ApkDownloadPopup settings={state.settings} appName={state.settings?.appName} />
 
       {showUpdatePopup && state.settings.latestVersion && state.settings.updateUrl && (
           <UpdatePopup

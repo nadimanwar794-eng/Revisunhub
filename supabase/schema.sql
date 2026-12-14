@@ -103,6 +103,44 @@ CREATE TABLE IF NOT EXISTS public.nsta_ai_interactions (
 CREATE INDEX IF NOT EXISTS idx_nsta_ai_interactions_user ON public.nsta_ai_interactions (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_nsta_ai_interactions_created ON public.nsta_ai_interactions (created_at DESC);
 
+-- 11. Messenger Call Sessions (active ringing & session state sync)
+CREATE TABLE IF NOT EXISTS public.nsta_call_sessions (
+  id TEXT PRIMARY KEY,
+  room_name TEXT NOT NULL,
+  caller_id TEXT NOT NULL,
+  caller_name TEXT,
+  caller_photo TEXT,
+  callee_id TEXT,
+  callee_name TEXT,
+  group_id TEXT,
+  group_name TEXT,
+  call_type TEXT NOT NULL DEFAULT 'audio',
+  status TEXT NOT NULL DEFAULT 'ringing',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_nsta_call_sessions_callee ON public.nsta_call_sessions (callee_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_nsta_call_sessions_caller ON public.nsta_call_sessions (caller_id, updated_at DESC);
+
+-- 12. Messenger Call Logs (persistent Audio & Video Call History)
+CREATE TABLE IF NOT EXISTS public.nsta_call_logs (
+  id TEXT PRIMARY KEY,
+  room_name TEXT NOT NULL,
+  caller_id TEXT NOT NULL,
+  caller_name TEXT,
+  callee_id TEXT,
+  callee_name TEXT,
+  group_id TEXT,
+  group_name TEXT,
+  call_type TEXT NOT NULL DEFAULT 'audio',
+  status TEXT NOT NULL DEFAULT 'ended',
+  duration_sec INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  ended_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_nsta_call_logs_caller ON public.nsta_call_logs (caller_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_nsta_call_logs_callee ON public.nsta_call_logs (callee_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_nsta_call_logs_group ON public.nsta_call_logs (group_id, created_at DESC);
+
 -- ============================================================================
 -- Row Level Security (RLS) Setup
 -- Since user authentication runs via Firebase Auth, these hybrid offload tables
@@ -123,7 +161,9 @@ BEGIN
     'nsta_user_status',
     'nsta_public_activity',
     'nsta_universal_analysis',
-    'nsta_ai_interactions'
+    'nsta_ai_interactions',
+    'nsta_call_sessions',
+    'nsta_call_logs'
   ]
   LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);
@@ -138,3 +178,26 @@ BEGIN
     EXECUTE format('CREATE POLICY "nsta_app_delete" ON public.%I FOR DELETE TO anon, authenticated USING (true);', tbl);
   END LOOP;
 END $$;
+
+-- ============================================================================
+-- 13. Fast Cloud Media Storage Bucket (Images, Videos, Audio, PDFs)
+-- ============================================================================
+DO $$
+BEGIN
+  INSERT INTO storage.buckets (id, name, public, file_size_limit)
+  VALUES ('nsta-media', 'nsta-media', true, 104857600)
+  ON CONFLICT (id) DO UPDATE SET public = true, file_size_limit = 104857600;
+
+  DROP POLICY IF EXISTS "nsta_media_read" ON storage.objects;
+  DROP POLICY IF EXISTS "nsta_media_insert" ON storage.objects;
+  DROP POLICY IF EXISTS "nsta_media_update" ON storage.objects;
+  DROP POLICY IF EXISTS "nsta_media_delete" ON storage.objects;
+
+  CREATE POLICY "nsta_media_read" ON storage.objects FOR SELECT TO anon, authenticated USING (bucket_id = 'nsta-media');
+  CREATE POLICY "nsta_media_insert" ON storage.objects FOR INSERT TO anon, authenticated WITH CHECK (bucket_id = 'nsta-media');
+  CREATE POLICY "nsta_media_update" ON storage.objects FOR UPDATE TO anon, authenticated USING (bucket_id = 'nsta-media') WITH CHECK (bucket_id = 'nsta-media');
+  CREATE POLICY "nsta_media_delete" ON storage.objects FOR DELETE TO anon, authenticated USING (bucket_id = 'nsta-media');
+EXCEPTION WHEN OTHERS THEN
+  NULL;
+END $$;
+

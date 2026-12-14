@@ -8,6 +8,7 @@ import { ModernPdfViewer } from './ModernPdfViewer';
 import { OfflineDownloadsHub } from './OfflineDownloadsHub';
 import { AdminLucentMediaModal } from './AdminLucentMediaModal';
 import { createPortal } from "react-dom";
+import { registerNativeBackHandler, isNativeApp } from "../utils/nativeAndroid";
 import { FeatureHints, FeatureTipsList } from "./FeatureHints";
 import { TopBarEffectsLayer } from "../utils/topBarEffects";
 import { getLevelInfo, getNextLevelInfo, getLevelProgress, LEVEL_INFO, ACTIVITY_SCORES, getLevelTopBarEffects, clampLevelAnimationSpeed, getLevelLimitBonus, getLevelDailyLimits, getLevelDailyLimitsWithOverride, getEffectiveDailyLimit, UNLIMITED, getMaxReadingSeconds, getLevelCoinReward, getLevelSubTier, getSubTierRewardSummary, SUB_TIER_COIN_REWARD } from "../utils/levelSystem";
@@ -317,6 +318,8 @@ import { LiveResultsFeed } from "./LiveResultsFeed";
 import { UniversalInfoPage } from "./UniversalInfoPage";
 import { UniversalChat } from "./UniversalChat";
 import { WhatsAppChatModal } from "./WhatsAppChatModal";
+import { NstaCallOverlay } from "./NstaCallOverlay";
+import { useNstaCallManager } from "../hooks/useNstaCallManager";
 import { NstaQuickWheelModal } from "./NstaQuickWheelModal";
 import { NotesFixTrackerModal } from "./NotesFixTrackerModal";
 import { ExpiryPopup } from "./ExpiryPopup";
@@ -395,6 +398,14 @@ import { SchoolHomeCard } from './school/SchoolHomeCard';
 import { HomeAssemblyAnimation } from './HomeAssemblyAnimation';
 import { getSchool as getSchoolById, getSchoolUserProfile, getAllSchools, removeSchoolUserByUid } from '../school-firebase';
 import { getActiveCoachings, getCoachingUserProfile } from '../coaching-firebase';
+import {
+  loadBankManifest,
+  preloadDefaultBankForClass,
+  getCachedDefaultLessons,
+  defaultLessonsToLucentEntries,
+  getManifestStatsForClass,
+  DEFAULT_BANK_UPDATED_EVENT,
+} from '../services/defaultQuestionBank';
 
 /**
  * Lightweight swipe-to-dismiss wrapper for "Continue Reading" cards.
@@ -1739,10 +1750,36 @@ export const StudentDashboard: React.FC<Props> = ({
     string | null
   >(null);
 
+  // Default Question Bank (Class 6-12 CBSE & BSEB + Custom ZIP bundles) preload & reactive version
+  const [defaultBankVersion, setDefaultBankVersion] = useState<number>(0);
+  useEffect(() => {
+    const onBankUpdated = () => setDefaultBankVersion((v) => v + 1);
+    window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdated);
+    return () => window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdated);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const effClass = String(activeSessionClass || user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    const effBoard = activeSessionBoard || user?.board || 'NCERT_EN';
+    loadBankManifest().then(() => {
+      if (active) setDefaultBankVersion((v) => v + 1);
+    });
+    if (['6', '7', '8', '9', '10', '11', '12'].includes(effClass)) {
+      preloadDefaultBankForClass(effClass, effBoard, settings).then(() => {
+        if (active) setDefaultBankVersion((v) => v + 1);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [activeSessionClass, user?.classLevel, activeSessionBoard, user?.board, settings?.customQuestionBankBundles]);
+
   // --- GROUP STUDY & LIVE CLASSROOM STATE ---
   const [showGroupStudyModal, setShowGroupStudyModal] = useState<boolean>(false);
   const [groupStudyPrefilledContext, setGroupStudyPrefilledContext] = useState<GroupStudyPrefilledContext | null>(null);
   const [showWhatsAppChatModal, setShowWhatsAppChatModal] = useState<boolean>(false);
+  const nstaCallManager = useNstaCallManager(user);
   const [activeGroupStudyRoom, setActiveGroupStudyRoom] = useState<GroupStudyRoom | null>(null);
   const [liveGroupRoomsCount, setLiveGroupRoomsCount] = useState<number>(0);
   const [isLiveSessionMinimized, setIsLiveSessionMinimized] = useState<boolean>(false);
@@ -7071,6 +7108,7 @@ export const StudentDashboard: React.FC<Props> = ({
   // forces a remount of the ripple <span> so its CSS animation re-fires.
   // We deliberately skip HOME so the home tab feels clean and minimal.
   const [navTapKeys, setNavTapKeys] = useState<Record<string, number>>({});
+  const [navSwitchSeq, setNavSwitchSeq] = useState<number>(0);
   const [navTabTooltip, setNavTabTooltip] = useState<{label: string; desc: string; emoji: string} | null>(null);
   const navTabTooltipTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -8343,6 +8381,7 @@ export const StudentDashboard: React.FC<Props> = ({
         // Persist the current automatic challenge so the Routine slot survives
         // submission and remounts. Its date-based id and midnight expiry keep
         // the same set for the whole local day.
+        const activeChallengeBoard = (activeSessionBoard || user.board || 'NCERT_EN') as any;
         const hasDailyForToday = [...merged.values()].some((challenge) => {
           if (!isDailyChallenge20(challenge)) return false;
           const challengeDay = challenge.periodKey ||
@@ -8351,13 +8390,14 @@ export const StudentDashboard: React.FC<Props> = ({
             // Manual admin challenges are already class-scoped by their
             // published class. Auto challenges created before the Routine-class
             // scope was introduced must not be reused for today's card.
-            return challenge.isAutoGenerated !== true ||
-              challenge.routineClassLevel === currentClass;
+            if (challenge.isAutoGenerated !== true) return true;
+            const boardMatch = !challenge.board || challenge.board === activeChallengeBoard;
+            return challenge.routineClassLevel === currentClass && boardMatch;
         });
         if (!hasDailyForToday && !cancelled) {
           const generated = await generateDailyChallengeQuestions(
             currentClass as any,
-            (user.board || 'NCERT_EN') as any,
+            activeChallengeBoard,
             (user.stream || 'Science') as any,
             (settings || {}) as any,
             user.id,
@@ -8376,7 +8416,7 @@ export const StudentDashboard: React.FC<Props> = ({
               isAutoGenerated: true,
               isActive: true,
               durationMinutes: generated.durationMinutes,
-              board: user.board as any,
+              board: activeChallengeBoard,
               periodKey: getChallengeDateKey(),
               routineClassLevel: currentClass as any,
             };
@@ -8391,7 +8431,7 @@ export const StudentDashboard: React.FC<Props> = ({
       });
     }
     return () => { cancelled = true; };
-  }, [activeSessionClass, user.classLevel, user.board, user.stream, user.id, settings, routineSelectionVersion]);
+  }, [activeSessionClass, activeSessionBoard, user.classLevel, user.board, user.stream, user.id, settings, routineSelectionVersion]);
 
   useEffect(() => {
     const handler = () => {
@@ -9223,37 +9263,73 @@ export const StudentDashboard: React.FC<Props> = ({
     activeTab,
     contentViewStep,
     // overlays & modals — ordered from topmost to bottommost z-layer
-    showGroupStudyModal:  !!showGroupStudyModal,
-    showWhatsAppChatModal: !!showWhatsAppChatModal,
-    showCameraModal:      !!showCameraModal,
-    showLevelModal:       !!showLevelModal,
-    showAiModal:          !!showAiModal,
-    showDemandModal:      !!showDemandModal,
-    showRequestModal:     !!showRequestModal,
+    showGroupStudyModal:       !!showGroupStudyModal,
+    activeGroupStudyRoom:      !!activeGroupStudyRoom,
+    showWhatsAppChatModal:     !!showWhatsAppChatModal,
+    showCameraModal:           !!showCameraModal,
+    showLevelModal:            !!showLevelModal,
+    showAiModal:               !!showAiModal,
+    showDemandModal:           !!showDemandModal,
+    showRequestModal:          !!showRequestModal,
     showAdminLucentMediaModal: !!showAdminLucentMediaModal,
-    showCommunityStarsPage: !!showCommunityStarsPage,
-    showContentCodeModal: !!showContentCodeModal,
-    showDownloadsHub:     !!showDownloadsHub,
-    showFeatureLimitsModal: !!showFeatureLimitsModal,
-    showNameChangeModal:  !!showNameChangeModal,
-    showNotesFixTrackerModal: !!showNotesFixTrackerModal,
-    showPedroVipExpiryModal: !!showPedroVipExpiryModal,
-    showRecoveryModal:    !!showRecoveryModal,
-    showStudyModeModal:   !!showStudyModeModal,
-    showSubDetailsModal:  !!showSubDetailsModal,
-    lucentNoteViewer:    !!lucentNoteViewer,
-    lucentPageListViewer: !!lucentPageListViewer,
+    showCommunityStarsPage:    !!showCommunityStarsPage,
+    showContentCodeModal:      !!showContentCodeModal,
+    showDownloadsHub:          !!showDownloadsHub,
+    showFeatureLimitsModal:    !!showFeatureLimitsModal,
+    showNameChangeModal:       !!showNameChangeModal,
+    showNotesFixTrackerModal:  !!showNotesFixTrackerModal,
+    showPedroVipExpiryModal:   !!showPedroVipExpiryModal,
+    showRecoveryModal:         !!showRecoveryModal,
+    showStudyModeModal:        !!showStudyModeModal,
+    showSubDetailsModal:       !!showSubDetailsModal,
+    premiumUpgradeModal:       !!premiumUpgradeModal,
+    guestRestrictionModal:     !!guestRestrictionModal,
+    levelUpCelebrationData:    !!levelUpCelebrationData,
+    showWMUnlockPrompt:        !!showWMUnlockPrompt,
+    showSchoolPicker:          !!showSchoolPicker,
+    showCoachingPicker:        !!showCoachingPicker,
+    showClassPickerDrawer:     !!showClassPickerDrawer,
+    showBoardPromptForClass:   !!showBoardPromptForClass,
+    showReferralPopup:         !!showReferralPopup,
+    showNstaQuickWheel:        !!showNstaQuickWheel,
+    showPedro3DViewer:         !!showPedro3DViewer,
+    showMcqCommunityPopup:     !!showMcqCommunityPopup,
+    showPracticeSetsModal:     !!showPracticeSetsModal,
+    showContentNewSheet:       !!showContentNewSheet,
+    showLoginHistory:          !!showLoginHistory,
+    selectedLevelDetail:       !!selectedLevelDetail,
+    showPhotoFullscreen:       !!showPhotoFullscreen,
+    showExpiryPopup:           !!showExpiryPopup,
+    showMonthlyReport:         !!showMonthlyReport,
+    showDotsMenu:              !!showDotsMenu,
+    showSysStatus:             !!showSysStatus,
+    showProfileSettings:       !!showProfileSettings,
+    showLevelChooser:          !!showLevelChooser,
+    showFeatureMatrix:         !!showFeatureMatrix,
+    showCreditsMini:           !!showCreditsMini,
+    lucentLessonCompare:       !!lucentLessonCompare,
+    viewingUserHistory:        !!viewingUserHistory,
+    activeExternalApp:         !!activeExternalApp,
+    mathViewerEntry:           !!mathViewerEntry,
+    lucentNoteViewer:          !!lucentNoteViewer,
+    lucentPageListViewer:      !!lucentPageListViewer,
     lucentPageIndex,
     hwActiveHwId,
     showHomeworkHistory,
     showChat,
     showNotifPage,
     showStarredPage,
+    showMyRoutine,
+    showProgressDashboard,
+    showScoreHistoryDirect,
+    showLevelLeaderboard,
+    showSuggestionsPanel,
+    showScorePanel,
     showCompMcqHub,
     showMistakePractice,
     showDailyEventPage,
     showRulesPage,
-    showAllNotesCatalog:  !!(showAllNotesCatalog),
+    showAllNotesCatalog:       !!(showAllNotesCatalog),
     showTopicDirectory,
     showCompareView,
     showMcqSearchView,
@@ -9266,50 +9342,87 @@ export const StudentDashboard: React.FC<Props> = ({
     showInbox,
     showRevisionHubScreen,
     showUpdatesPage,
-    flashcardMcqs:       !!flashcardMcqs,
-    compMcqSession:      !!compMcqSession,
+    flashcardMcqs:             !!flashcardMcqs,
+    compMcqSession:            !!compMcqSession,
     // content-tree state
     initialParentSubject,
     homeworkSubjectView,
-    class612SubjectView: !!class612SubjectView,
+    class612SubjectView:       !!class612SubjectView,
     lucentCategoryView,
+    selectedLucentBook,
     activeSessionClass,
   });
 
   navStateRef.current = {
     activeTab,
     contentViewStep,
-    showGroupStudyModal:  !!showGroupStudyModal,
-    showWhatsAppChatModal: !!showWhatsAppChatModal,
-    showCameraModal:      !!showCameraModal,
-    showLevelModal:       !!showLevelModal,
-    showAiModal:          !!showAiModal,
-    showDemandModal:      !!showDemandModal,
-    showRequestModal:     !!showRequestModal,
+    showGroupStudyModal:       !!showGroupStudyModal,
+    activeGroupStudyRoom:      !!activeGroupStudyRoom,
+    showWhatsAppChatModal:     !!showWhatsAppChatModal,
+    showCameraModal:           !!showCameraModal,
+    showLevelModal:            !!showLevelModal,
+    showAiModal:               !!showAiModal,
+    showDemandModal:           !!showDemandModal,
+    showRequestModal:          !!showRequestModal,
     showAdminLucentMediaModal: !!showAdminLucentMediaModal,
-    showCommunityStarsPage: !!showCommunityStarsPage,
-    showContentCodeModal: !!showContentCodeModal,
-    showDownloadsHub:     !!showDownloadsHub,
-    showFeatureLimitsModal: !!showFeatureLimitsModal,
-    showNameChangeModal:  !!showNameChangeModal,
-    showNotesFixTrackerModal: !!showNotesFixTrackerModal,
-    showPedroVipExpiryModal: !!showPedroVipExpiryModal,
-    showRecoveryModal:    !!showRecoveryModal,
-    showStudyModeModal:   !!showStudyModeModal,
-    showSubDetailsModal:  !!showSubDetailsModal,
-    lucentNoteViewer:    !!lucentNoteViewer,
-    lucentPageListViewer: !!lucentPageListViewer,
+    showCommunityStarsPage:    !!showCommunityStarsPage,
+    showContentCodeModal:      !!showContentCodeModal,
+    showDownloadsHub:          !!showDownloadsHub,
+    showFeatureLimitsModal:    !!showFeatureLimitsModal,
+    showNameChangeModal:       !!showNameChangeModal,
+    showNotesFixTrackerModal:  !!showNotesFixTrackerModal,
+    showPedroVipExpiryModal:   !!showPedroVipExpiryModal,
+    showRecoveryModal:         !!showRecoveryModal,
+    showStudyModeModal:        !!showStudyModeModal,
+    showSubDetailsModal:       !!showSubDetailsModal,
+    premiumUpgradeModal:       !!premiumUpgradeModal,
+    guestRestrictionModal:     !!guestRestrictionModal,
+    levelUpCelebrationData:    !!levelUpCelebrationData,
+    showWMUnlockPrompt:        !!showWMUnlockPrompt,
+    showSchoolPicker:          !!showSchoolPicker,
+    showCoachingPicker:        !!showCoachingPicker,
+    showClassPickerDrawer:     !!showClassPickerDrawer,
+    showBoardPromptForClass:   !!showBoardPromptForClass,
+    showReferralPopup:         !!showReferralPopup,
+    showNstaQuickWheel:        !!showNstaQuickWheel,
+    showPedro3DViewer:         !!showPedro3DViewer,
+    showMcqCommunityPopup:     !!showMcqCommunityPopup,
+    showPracticeSetsModal:     !!showPracticeSetsModal,
+    showContentNewSheet:       !!showContentNewSheet,
+    showLoginHistory:          !!showLoginHistory,
+    selectedLevelDetail:       !!selectedLevelDetail,
+    showPhotoFullscreen:       !!showPhotoFullscreen,
+    showExpiryPopup:           !!showExpiryPopup,
+    showMonthlyReport:         !!showMonthlyReport,
+    showDotsMenu:              !!showDotsMenu,
+    showSysStatus:             !!showSysStatus,
+    showProfileSettings:       !!showProfileSettings,
+    showLevelChooser:          !!showLevelChooser,
+    showFeatureMatrix:         !!showFeatureMatrix,
+    showCreditsMini:           !!showCreditsMini,
+    lucentLessonCompare:       !!lucentLessonCompare,
+    viewingUserHistory:        !!viewingUserHistory,
+    activeExternalApp:         !!activeExternalApp,
+    mathViewerEntry:           !!mathViewerEntry,
+    lucentNoteViewer:          !!lucentNoteViewer,
+    lucentPageListViewer:      !!lucentPageListViewer,
     lucentPageIndex,
     hwActiveHwId,
     showHomeworkHistory,
     showChat,
     showNotifPage,
     showStarredPage,
+    showMyRoutine,
+    showProgressDashboard,
+    showScoreHistoryDirect,
+    showLevelLeaderboard,
+    showSuggestionsPanel,
+    showScorePanel,
     showCompMcqHub,
     showMistakePractice,
     showDailyEventPage,
     showRulesPage,
-    showAllNotesCatalog:  !!(showAllNotesCatalog),
+    showAllNotesCatalog:       !!(showAllNotesCatalog),
     showTopicDirectory,
     showCompareView,
     showMcqSearchView,
@@ -9322,16 +9435,411 @@ export const StudentDashboard: React.FC<Props> = ({
     showInbox,
     showRevisionHubScreen,
     showUpdatesPage,
-    flashcardMcqs:       !!flashcardMcqs,
-    compMcqSession:      !!compMcqSession,
+    flashcardMcqs:             !!flashcardMcqs,
+    compMcqSession:            !!compMcqSession,
     initialParentSubject,
     homeworkSubjectView,
-    class612SubjectView: !!class612SubjectView,
+    class612SubjectView:       !!class612SubjectView,
     lucentCategoryView,
+    selectedLucentBook,
     activeSessionClass,
   };
   // Keep lucentViewerRef in sync (navStateRef only holds the boolean, not the object).
   lucentViewerRef.current = lucentNoteViewer;
+
+  const isDashboardAtRoot = (s: typeof navStateRef.current): boolean => {
+    const inSubContentStep =
+      (s.activeTab === 'COURSES' ||
+        s.activeTab === 'PDF' ||
+        s.activeTab === 'VIDEO' ||
+        s.activeTab === 'AUDIO' ||
+        s.activeTab === 'MCQ') &&
+      (s.contentViewStep === 'PLAYER' || s.contentViewStep === 'CHAPTERS' || !!s.activeSessionClass);
+    return (
+      s.activeTab === 'HOME' &&
+      navTabHistory.current.length === 0 &&
+      !inSubContentStep &&
+      !s.showGroupStudyModal &&
+      !s.showWhatsAppChatModal &&
+      !s.showCameraModal &&
+      !s.showLevelModal &&
+      !s.showAiModal &&
+      !s.showDemandModal &&
+      !s.showRequestModal &&
+      !s.showAdminLucentMediaModal &&
+      !s.showCommunityStarsPage &&
+      !s.showContentCodeModal &&
+      !s.showDownloadsHub &&
+      !s.showFeatureLimitsModal &&
+      !s.showNameChangeModal &&
+      !s.showNotesFixTrackerModal &&
+      !s.showPedroVipExpiryModal &&
+      !s.showRecoveryModal &&
+      !s.showStudyModeModal &&
+      !s.showSubDetailsModal &&
+      !s.premiumUpgradeModal &&
+      !s.guestRestrictionModal &&
+      !s.levelUpCelebrationData &&
+      !s.showWMUnlockPrompt &&
+      !s.showSchoolPicker &&
+      !s.showCoachingPicker &&
+      !s.showClassPickerDrawer &&
+      !s.showBoardPromptForClass &&
+      !s.showReferralPopup &&
+      !s.showNstaQuickWheel &&
+      !s.showPedro3DViewer &&
+      !s.showMcqCommunityPopup &&
+      !s.showPracticeSetsModal &&
+      !s.showContentNewSheet &&
+      !s.showLoginHistory &&
+      !s.selectedLevelDetail &&
+      !s.showPhotoFullscreen &&
+      !s.showExpiryPopup &&
+      !s.showMonthlyReport &&
+      !s.showDotsMenu &&
+      !s.showSysStatus &&
+      !s.showProfileSettings &&
+      !s.showLevelChooser &&
+      !s.showFeatureMatrix &&
+      !s.showCreditsMini &&
+      !s.lucentLessonCompare &&
+      !s.viewingUserHistory &&
+      !s.activeExternalApp &&
+      !s.mathViewerEntry &&
+      !s.lucentNoteViewer &&
+      !s.lucentPageListViewer &&
+      !s.hwActiveHwId &&
+      !s.showHomeworkHistory &&
+      !s.showChat &&
+      !s.showNotifPage &&
+      !s.showStarredPage &&
+      !s.showMyRoutine &&
+      !s.showProgressDashboard &&
+      !s.showScoreHistoryDirect &&
+      !s.showLevelLeaderboard &&
+      !s.showSuggestionsPanel &&
+      !s.showScorePanel &&
+      !s.showCompMcqHub &&
+      !s.showMistakePractice &&
+      !s.showDailyEventPage &&
+      !s.showRulesPage &&
+      !s.showAllNotesCatalog &&
+      !s.showTopicDirectory &&
+      !s.showCompareView &&
+      !s.showMcqSearchView &&
+      !s.showHomeSearch &&
+      !s.showUserGuide &&
+      !s.showPedro &&
+      !s.showSupportModal &&
+      !s.showLessonModal &&
+      !s.showSidebar &&
+      !s.showInbox &&
+      !s.showRevisionHubScreen &&
+      !s.showUpdatesPage &&
+      !s.flashcardMcqs &&
+      !s.compMcqSession &&
+      !s.initialParentSubject &&
+      !s.homeworkSubjectView &&
+      !s.class612SubjectView &&
+      !s.lucentCategoryView &&
+      !s.selectedLucentBook &&
+      !s.activeSessionClass
+    );
+  };
+
+  /**
+   * Executes a single step back inside StudentDashboard (closing topmost modal/overlay/viewer
+   * or stepping back chapter -> subject -> class -> previous tab -> HOME).
+   * Returns true if a step was consumed, false if already at the true HOME root.
+   */
+  const handleDashboardBackStep = (): boolean => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return true;
+    }
+
+    const s = navStateRef.current;
+    if (isDashboardAtRoot(s)) {
+      return false;
+    }
+
+    // 0. Close Modals & Popups first (topmost priority)
+    if (s.levelUpCelebrationData)    { setLevelUpCelebrationData(null); return true; }
+    if (s.guestRestrictionModal)     { setGuestRestrictionModal(null); return true; }
+    if (s.premiumUpgradeModal)       { setPremiumUpgradeModal(null); return true; }
+    if (s.showWMUnlockPrompt)        { setShowWMUnlockPrompt(false); return true; }
+    if (s.showPedroVipExpiryModal)   { setShowPedroVipExpiryModal(false); return true; }
+    if (s.showPedro3DViewer)         { setShowPedro3DViewer(false); return true; }
+    if (s.showNstaQuickWheel)        { setShowNstaQuickWheel(false); return true; }
+    if (s.showSchoolPicker)          { setShowSchoolPicker(false); setSchoolCodeTargetId(null); setSchoolCodeInput(''); setSchoolCodeError(''); return true; }
+    if (s.showCoachingPicker)        { setShowCoachingPicker(false); return true; }
+    if (s.showClassPickerDrawer)     { setShowClassPickerDrawer(false); return true; }
+    if (s.showBoardPromptForClass)   { setShowBoardPromptForClass(null); return true; }
+    if (s.showReferralPopup)         { setShowReferralPopup(false); return true; }
+    if (s.showMcqCommunityPopup)     { setShowMcqCommunityPopup(false); return true; }
+    if (s.showPracticeSetsModal)     { setShowPracticeSetsModal(false); return true; }
+    if (s.showContentNewSheet)       { setShowContentNewSheet(false); return true; }
+    if (s.showLoginHistory)          { setShowLoginHistory(false); return true; }
+    if (s.selectedLevelDetail)       { setSelectedLevelDetail(null); return true; }
+    if (s.showPhotoFullscreen)       { setShowPhotoFullscreen(false); return true; }
+    if (s.showExpiryPopup)           { setShowExpiryPopup(false); return true; }
+    if (s.showMonthlyReport)         { setShowMonthlyReport(false); return true; }
+    if (s.showDotsMenu)              { setShowDotsMenu(false); setShowBoardDropdown(false); return true; }
+    if (s.showSysStatus)             { setShowSysStatus(false); return true; }
+    if (s.showFeatureMatrix)         { setShowFeatureMatrix(false); return true; }
+    if (s.showCreditsMini)           { setShowCreditsMini(false); return true; }
+    if (s.showGroupStudyModal)       { setShowGroupStudyModal(false); return true; }
+    if (s.showWhatsAppChatModal)     { setShowWhatsAppChatModal(false); return true; }
+    if (s.showCameraModal)           { setShowCameraModal(false); return true; }
+    if (s.showLevelModal)            { setShowLevelModal(false); return true; }
+    if (s.showAiModal)               { setShowAiModal(false); return true; }
+    if (s.showDemandModal)           { setShowDemandModal(false); return true; }
+    if (s.showRequestModal)          { setShowRequestModal(false); return true; }
+    if (s.showAdminLucentMediaModal) { setShowAdminLucentMediaModal(false); return true; }
+    if (s.showCommunityStarsPage)    { setShowCommunityStarsPage(false); return true; }
+    if (s.showContentCodeModal)      { setShowContentCodeModal(false); return true; }
+    if (s.showDownloadsHub)          { setShowDownloadsHub(false); return true; }
+    if (s.showFeatureLimitsModal)    { setShowFeatureLimitsModal(false); return true; }
+    if (s.showNameChangeModal)       { setShowNameChangeModal(false); return true; }
+    if (s.showNotesFixTrackerModal)  { setShowNotesFixTrackerModal(false); return true; }
+    if (s.showRecoveryModal)         { setShowRecoveryModal(false); return true; }
+    if (s.showStudyModeModal)        { setShowStudyModeModal(false); return true; }
+    if (s.showSubDetailsModal)       { setShowSubDetailsModal(false); return true; }
+    if (s.lucentLessonCompare)       { setLucentLessonCompare(null); return true; }
+    if (s.viewingUserHistory)        { setViewingUserHistory(null); return true; }
+
+    // 1. Close full-screen overlays & viewers one at a time (topmost first)
+    if (s.flashcardMcqs) { setFlashcardMcqs(null); return true; }
+
+    if (s.compMcqSession) {
+      if (compMcqAutoNextRef.current) clearTimeout(compMcqAutoNextRef.current);
+      setCompMcqSession(null);
+      return true;
+    }
+
+    if (s.activeExternalApp) {
+      setActiveExternalApp(null);
+      return true;
+    }
+
+    if (s.mathViewerEntry) {
+      setMathViewerEntry(null);
+      setMathImmersive(false);
+      setMathViewerMode('BOOK');
+      return true;
+    }
+
+    if (s.lucentNoteViewer) {
+      if (s.lucentPageIndex > 0) {
+        setLucentPageIndex(s.lucentPageIndex - 1);
+      } else {
+        setLucentNoteViewer(null);
+      }
+      return true;
+    }
+    if (s.lucentPageListViewer) { setLucentPageListViewer(null); return true; }
+    if (s.lucentCategoryView && s.activeTab !== 'COURSES') { setLucentCategoryView(false); return true; }
+    if (s.selectedLucentBook && s.activeTab !== 'COURSES') { setSelectedLucentBook(null); setSelectedSubject(null); return true; }
+
+    if (s.hwActiveHwId) {
+      const filtered = hwFilteredRef.current;
+      const idx = filtered.findIndex((h: any) => (h.id || '') === s.hwActiveHwId);
+      if (idx > 0 && hwGoToRef.current) {
+        hwGoToRef.current(filtered[idx - 1]);
+      } else {
+        setHwActiveHwId(null);
+      }
+      return true;
+    }
+    if (s.showHomeworkHistory)   { setShowHomeworkHistory(false);   return true; }
+    if (s.showChat)              { setShowChat(false);              return true; }
+    if (s.showNotifPage)         { setShowNotifPage(false);         return true; }
+    if (s.showStarredPage)       { setShowStarredPage(false);       return true; }
+    if (s.showMyRoutine)         { setShowMyRoutine(false);         return true; }
+    if (s.showProgressDashboard) { setShowProgressDashboard(false); return true; }
+    if (s.showScoreHistoryDirect){ setShowScoreHistoryDirect(false);return true; }
+    if (s.showLevelLeaderboard)  { setShowLevelLeaderboard(false);  return true; }
+    if (s.showSuggestionsPanel)  { setShowSuggestionsPanel(false);  return true; }
+    if (s.showScorePanel)        { setShowScorePanel(false); setViewedLevelIdx(0); return true; }
+    if (s.showProfileSettings)   { setShowProfileSettings(false);   return true; }
+    if (s.showLevelChooser)      { setShowLevelChooser(false);      return true; }
+    if (s.showDailyEventPage)    { setShowDailyEventPage(false);    return true; }
+    if (s.showRevisionHubScreen) { setShowRevisionHubScreen(false); return true; }
+    if (s.showUpdatesPage)       { setShowUpdatesPage(false);       return true; }
+    if (s.showCompMcqHub)        { setShowCompMcqHub(false);        return true; }
+    if (s.showMistakePractice)   { setShowMistakePractice(false);   return true; }
+    if (s.showRulesPage)         { setShowRulesPage(false);         return true; }
+    if (s.showAllNotesCatalog)   { setShowAllNotesCatalog(null as any); return true; }
+    if (s.showTopicDirectory)    { setShowTopicDirectory(false);    return true; }
+    if (s.showCompareView)       { setShowCompareView(false);       return true; }
+    if (s.showMcqSearchView)     { setShowMcqSearchView(false);     return true; }
+    if (s.showHomeSearch)        { setShowHomeSearch(false);        return true; }
+    if (s.showUserGuide)         { setShowUserGuide(false);         return true; }
+    if (s.showPedro)             { setShowPedro(false);             return true; }
+    if (s.showSupportModal)      { setShowSupportModal(false);      return true; }
+    if (s.showSidebar)           { setShowSidebar(false);           return true; }
+    if (s.showInbox)             { setShowInbox(false);             return true; }
+    if (s.showLessonModal)       { setShowLessonModal(false);       return true; }
+
+    // 2. PDF / VIDEO / AUDIO / MCQ tabs (content player tabs)
+    if (
+      s.activeTab === "PDF" ||
+      s.activeTab === "VIDEO" ||
+      s.activeTab === "AUDIO" ||
+      s.activeTab === "MCQ"
+    ) {
+      if (s.contentViewStep === "PLAYER") {
+        setContentViewStep("CHAPTERS");
+        setFullScreen(false);
+        onTabChange("COURSES");
+      } else {
+        onTabChange("COURSES");
+        setContentViewStep("SUBJECTS");
+        setDirectActionTarget(null);
+        setLucentCategoryView(false);
+        setHomeworkSubjectView(null);
+      }
+      return true;
+    }
+
+    // 3. COURSES tab — step-by-step back through the content tree
+    if (s.activeTab === "COURSES") {
+      if (s.contentViewStep === "PLAYER") {
+        setContentViewStep("CHAPTERS");
+        setFullScreen(false);
+      } else if (s.contentViewStep === "CHAPTERS") {
+        setContentViewStep("SUBJECTS");
+        setDirectActionTarget(null);
+        setLucentCategoryView(false);
+        setHomeworkSubjectView(null);
+      } else if (s.initialParentSubject) {
+        setInitialParentSubject(null);
+      } else if (s.class612SubjectView) {
+        setClass612SubjectView(null);
+      } else if (s.homeworkSubjectView) {
+        setHomeworkSubjectView(null);
+      } else if (s.selectedLucentBook) {
+        setSelectedLucentBook(null);
+        setSelectedSubject(null);
+      } else if (s.lucentCategoryView) {
+        setLucentCategoryView(false);
+      } else if (s.activeSessionClass) {
+        setActiveSessionClass(null);
+      } else {
+        while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === 'COURSES') {
+          navTabHistory.current.pop();
+        }
+        if (navTabHistory.current.length > 0) {
+          const _prev = navTabHistory.current.pop()!;
+          isPoppingNavRef.current = true;
+          onTabChange(_prev.tab as any);
+          if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
+          if (_prev.lucentCat) setLucentCategoryView(true);
+        } else {
+          setActiveSessionClass(null);
+          isPoppingNavRef.current = true;
+          onTabChange("HOME");
+        }
+      }
+      return true;
+    }
+
+    // 4. Any other non-home tab (HISTORY / PROFILE / STORE / etc.)
+    if (s.activeTab !== "HOME") {
+      while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === s.activeTab) {
+        navTabHistory.current.pop();
+      }
+      if (navTabHistory.current.length > 0) {
+        const _prev = navTabHistory.current.pop()!;
+        isPoppingNavRef.current = true;
+        onTabChange(_prev.tab as any);
+        if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
+        if (_prev.lucentCat) setLucentCategoryView(true);
+      } else {
+        isPoppingNavRef.current = true;
+        onTabChange("HOME");
+      }
+      return true;
+    }
+
+    // 5. Cleanup any leftover sub-state while activeTab === 'HOME'
+    if (s.initialParentSubject) { setInitialParentSubject(null); return true; }
+    if (s.class612SubjectView)  { setClass612SubjectView(null);  return true; }
+    if (s.homeworkSubjectView)  { setHomeworkSubjectView(null);  return true; }
+    if (s.lucentCategoryView)   { setLucentCategoryView(false);  return true; }
+    if (s.selectedLucentBook)   { setSelectedLucentBook(null); setSelectedSubject(null); return true; }
+    if (s.activeSessionClass)   { setActiveSessionClass(null);   return true; }
+
+    navTabHistory.current = [];
+    return false;
+  };
+
+  const handleDashboardBackStepRef = useRef(handleDashboardBackStep);
+  handleDashboardBackStepRef.current = handleDashboardBackStep;
+
+  // Compute logical navigation depth so Mobile Web / PWA can push genuine user-activated
+  // history entries whenever user steps deeper (1 -> 2 -> 3 -> ... -> 7), preventing Chrome's
+  // History Manipulation Intervention from skipping entries on consecutive Back presses.
+  const computeNavDepth = (s: typeof navStateRef.current): number => {
+    let depth = 0;
+    if (s.activeTab !== 'HOME') depth += 1;
+    depth += navTabHistory.current.length;
+    if (s.activeSessionClass && s.activeTab === 'COURSES') depth += 1;
+    if (s.contentViewStep === 'CHAPTERS') depth += 1;
+    else if (s.contentViewStep === 'PLAYER') depth += 2;
+    if (s.initialParentSubject) depth += 1;
+    if (s.homeworkSubjectView) depth += 1;
+    if (s.class612SubjectView) depth += 1;
+    if (s.lucentCategoryView) depth += 1;
+    if (s.selectedLucentBook) depth += 1;
+    if (s.lucentPageListViewer) depth += 1;
+    if (s.lucentNoteViewer) depth += 1 + Math.max(0, s.lucentPageIndex);
+    if (s.hwActiveHwId) depth += 1;
+    if (s.mathViewerEntry) depth += 1;
+    if (s.activeExternalApp) depth += 1;
+    if (s.flashcardMcqs) depth += 1;
+    if (s.compMcqSession) depth += 1;
+    const flags = [
+      s.showGroupStudyModal, s.showWhatsAppChatModal, s.showCameraModal, s.showLevelModal,
+      s.showAiModal, s.showDemandModal, s.showRequestModal, s.showAdminLucentMediaModal,
+      s.showCommunityStarsPage, s.showContentCodeModal, s.showDownloadsHub, s.showFeatureLimitsModal,
+      s.showNameChangeModal, s.showNotesFixTrackerModal, s.showPedroVipExpiryModal, s.showRecoveryModal,
+      s.showStudyModeModal, s.showSubDetailsModal, s.premiumUpgradeModal, s.guestRestrictionModal,
+      s.levelUpCelebrationData, s.showWMUnlockPrompt, s.showSchoolPicker, s.showCoachingPicker,
+      s.showClassPickerDrawer, s.showBoardPromptForClass, s.showReferralPopup, s.showNstaQuickWheel,
+      s.showPedro3DViewer, s.showMcqCommunityPopup, s.showPracticeSetsModal, s.showContentNewSheet,
+      s.showLoginHistory, s.selectedLevelDetail, s.showPhotoFullscreen, s.showExpiryPopup,
+      s.showMonthlyReport, s.showDotsMenu, s.showSysStatus, s.showProfileSettings, s.showLevelChooser,
+      s.showFeatureMatrix, s.showCreditsMini, s.lucentLessonCompare, s.viewingUserHistory,
+      s.showHomeworkHistory, s.showChat, s.showNotifPage, s.showStarredPage, s.showMyRoutine,
+      s.showProgressDashboard, s.showScoreHistoryDirect, s.showLevelLeaderboard, s.showSuggestionsPanel,
+      s.showScorePanel, s.showCompMcqHub, s.showMistakePractice, s.showDailyEventPage, s.showRulesPage,
+      s.showAllNotesCatalog, s.showTopicDirectory, s.showCompareView, s.showMcqSearchView,
+      s.showHomeSearch, s.showUserGuide, s.showPedro, s.showSupportModal, s.showLessonModal,
+      s.showSidebar, s.showInbox, s.showRevisionHubScreen, s.showUpdatesPage,
+    ];
+    for (const f of flags) {
+      if (f) depth += 1;
+    }
+    return depth;
+  };
+
+  const currentNavDepth = computeNavDepth(navStateRef.current);
+  const prevNavDepthRef = useRef(currentNavDepth);
+
+  useEffect(() => {
+    const prevDepth = prevNavDepthRef.current;
+    prevNavDepthRef.current = currentNavDepth;
+    if (isNativeApp()) return;
+    if (currentNavDepth > prevDepth) {
+      const diff = Math.min(3, currentNavDepth - prevDepth);
+      for (let i = 0; i < diff; i++) {
+        try {
+          window.history.pushState({ __nstTrap: true, d: currentNavDepth }, "");
+        } catch {}
+      }
+    }
+  }, [currentNavDepth]);
 
   // Track tab navigation across the dashboard automatically
   useEffect(() => {
@@ -9355,15 +9863,28 @@ export const StudentDashboard: React.FC<Props> = ({
         if (history.length > 30) {
           history.shift();
         }
-        try {
-          window.history.pushState({ __nstTrap: true }, "");
-        } catch {}
+        if (!isNativeApp()) {
+          try {
+            window.history.pushState({ __nstTrap: true }, "");
+          } catch {}
+        }
       }
     }
   }, [activeTab]);
 
+  // Android APK hardware Back button: direct synchronous handler (priority 50)
   useEffect(() => {
-    // Push an initial trap entry so the first back press is captured.
+    if (!isNativeApp()) return;
+    return registerNativeBackHandler(() => {
+      const handled = handleDashboardBackStepRef.current();
+      return handled ? true : 'AT_ROOT';
+    }, 50);
+  }, []);
+
+  // Mobile Browser / PWA back button fallback (via History API popstate)
+  useEffect(() => {
+    if (isNativeApp()) return;
+
     try {
       window.history.pushState({ __nstTrap: true }, "");
     } catch {}
@@ -9375,67 +9896,8 @@ export const StudentDashboard: React.FC<Props> = ({
     };
 
     const onPopState = () => {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(err => console.log(err));
-      }
       const s = navStateRef.current;
-
-      // ── CONDITIONAL RE-TRAP ────────────────────────────────────────────────
-      // Re-trap (push a dummy history entry) so Chrome Android never sees
-      // canGoBack() = false mid-handler — UNLESS we are already at the absolute
-      // root (HOME tab, no overlays, empty tab-history). At the root we want the
-      // hardware back press to exit the app, so we deliberately skip the re-trap
-      // and let the OS handle it naturally.
-      const isAtRoot =
-        s.activeTab === 'HOME' &&
-        navTabHistory.current.length === 0 &&
-        !s.showGroupStudyModal &&
-        !s.showWhatsAppChatModal &&
-        !s.showCameraModal &&
-        !s.showLevelModal &&
-        !s.showAiModal &&
-        !s.showDemandModal &&
-        !s.showRequestModal &&
-        !s.showAdminLucentMediaModal &&
-        !s.showCommunityStarsPage &&
-        !s.showContentCodeModal &&
-        !s.showDownloadsHub &&
-        !s.showFeatureLimitsModal &&
-        !s.showNameChangeModal &&
-        !s.showNotesFixTrackerModal &&
-        !s.showPedroVipExpiryModal &&
-        !s.showRecoveryModal &&
-        !s.showStudyModeModal &&
-        !s.showSubDetailsModal &&
-        !s.lucentNoteViewer &&
-        !s.lucentPageListViewer &&
-        !s.hwActiveHwId &&
-        !s.showHomeworkHistory &&
-        !s.showChat &&
-        !s.showNotifPage &&
-        !s.showStarredPage &&
-        !s.showCompMcqHub &&
-        !s.showMistakePractice &&
-        !s.showDailyEventPage &&
-        !s.showRulesPage &&
-        !s.showAllNotesCatalog &&
-        !s.showTopicDirectory &&
-        !s.showCompareView &&
-        !s.showMcqSearchView &&
-        !s.showHomeSearch &&
-        !s.showUserGuide &&
-        !s.showPedro &&
-        !s.showSupportModal &&
-        !s.showLessonModal &&
-        !s.showSidebar &&
-        !s.showInbox &&
-        !s.showRevisionHubScreen &&
-        !s.showUpdatesPage &&
-        !s.flashcardMcqs &&
-        !s.compMcqSession &&
-        !s.activeSessionClass;
-
-      if (isAtRoot) {
+      if (isDashboardAtRoot(s)) {
         const now = Date.now();
         if (now - lastExitPressRef.current < 2000) {
           return;
@@ -9447,175 +9909,7 @@ export const StudentDashboard: React.FC<Props> = ({
         return;
       }
 
-      reTrap();
-
-      // 0. Close Modals & Dialogs first
-      if (s.showGroupStudyModal)        { setShowGroupStudyModal(false); return; }
-      if (s.showWhatsAppChatModal)      { setShowWhatsAppChatModal(false); return; }
-      if (s.showCameraModal)            { setShowCameraModal(false); return; }
-      if (s.showLevelModal)             { setShowLevelModal(false); return; }
-      if (s.showAiModal)                { setShowAiModal(false); return; }
-      if (s.showDemandModal)            { setShowDemandModal(false); return; }
-      if (s.showRequestModal)           { setShowRequestModal(false); return; }
-      if (s.showAdminLucentMediaModal)  { setShowAdminLucentMediaModal(false); return; }
-      if (s.showCommunityStarsPage)     { setShowCommunityStarsPage(false); return; }
-      if (s.showContentCodeModal)       { setShowContentCodeModal(false); return; }
-      if (s.showDownloadsHub)           { setShowDownloadsHub(false); return; }
-      if (s.showFeatureLimitsModal)     { setShowFeatureLimitsModal(false); return; }
-      if (s.showNameChangeModal)        { setShowNameChangeModal(false); return; }
-      if (s.showNotesFixTrackerModal)   { setShowNotesFixTrackerModal(false); return; }
-      if (s.showPedroVipExpiryModal)    { setShowPedroVipExpiryModal(false); return; }
-      if (s.showRecoveryModal)          { setShowRecoveryModal(false); return; }
-      if (s.showStudyModeModal)         { setShowStudyModeModal(false); return; }
-      if (s.showSubDetailsModal)        { setShowSubDetailsModal(false); return; }
-      // ───────────────────────────────────────────────────────────────────────
-
-      // 1. Close full-screen overlays one at a time (topmost first).
-      //    Each back press closes exactly one overlay. The re-trap already
-      //    happened above, so no reTrap() calls needed inside the branches.
-
-      // FlashcardMcqView overlay (opened from lesson, competition, or projector)
-      if (s.flashcardMcqs) { setFlashcardMcqs(null); return; }
-
-      // Competition MCQ Practice Set interactive session
-      if (s.compMcqSession) {
-        if (compMcqAutoNextRef.current) clearTimeout(compMcqAutoNextRef.current);
-        setCompMcqSession(null);
-        return;
-      }
-
-      // Lucent viewer: step back page-by-page; only close when on first page
-      if (s.lucentNoteViewer) {
-        if (s.lucentPageIndex > 0) {
-          setLucentPageIndex(s.lucentPageIndex - 1);
-        } else {
-          setLucentNoteViewer(null);
-        }
-        return;
-      }
-      if (s.lucentPageListViewer){ setLucentPageListViewer(null);     return; }
-      // Competition/HOME context: close category view (book list) after page list closes.
-      // (COURSES tab handles lucentCategoryView in its own block below, so skip here.)
-      if (s.lucentCategoryView && s.activeTab !== 'COURSES') { setLucentCategoryView(false); return; }
-      // Homework/competition viewer: step back item-by-item; close when on first item
-      if (s.hwActiveHwId) {
-        const filtered = hwFilteredRef.current;
-        const idx = filtered.findIndex((h: any) => (h.id || '') === s.hwActiveHwId);
-        if (idx > 0 && hwGoToRef.current) {
-          hwGoToRef.current(filtered[idx - 1]);
-        } else {
-          setHwActiveHwId(null);
-        }
-        return;
-      }
-      if (s.showHomeworkHistory) { setShowHomeworkHistory(false);     return; }
-      if (s.showChat)            { setShowChat(false);                return; }
-      if (s.showNotifPage)       { setShowNotifPage(false);           return; }
-      if (s.showStarredPage)     { setShowStarredPage(false);         return; }
-      if (s.showDailyEventPage)    { setShowDailyEventPage(false);     return; }
-      if (s.showRevisionHubScreen) { setShowRevisionHubScreen(false); return; }
-      if (s.showUpdatesPage)       { setShowUpdatesPage(false);       return; }
-      if (s.showCompMcqHub)      { setShowCompMcqHub(false);         return; }
-      if (s.showMistakePractice) { setShowMistakePractice(false);    return; }
-      if (s.showRulesPage)       { setShowRulesPage(false);           return; }
-      if (s.showAllNotesCatalog) { setShowAllNotesCatalog(null as any); return; }
-      if (s.showTopicDirectory)  { setShowTopicDirectory(false);      return; }
-      if (s.showCompareView)     { setShowCompareView(false);         return; }
-      if (s.showMcqSearchView)   { setShowMcqSearchView(false);       return; }
-      if (s.showHomeSearch)      { setShowHomeSearch(false);          return; }
-      if (s.showUserGuide)       { setShowUserGuide(false);           return; }
-      if (s.showPedro)           { setShowPedro(false);               return; }
-      if (s.showSupportModal)    { setShowSupportModal(false);        return; }
-      if (s.showSidebar)         { setShowSidebar(false);             return; }
-      if (s.showInbox)           { setShowInbox(false);               return; }
-      if (s.showLessonModal)     { setShowLessonModal(false);         return; }
-
-      // 2. PDF / VIDEO / AUDIO / MCQ tabs (content player tabs)
-      if (
-        s.activeTab === "PDF" ||
-        s.activeTab === "VIDEO" ||
-        s.activeTab === "AUDIO" ||
-        s.activeTab === "MCQ"
-      ) {
-        if (s.contentViewStep === "PLAYER") {
-          // Player → Chapter list (switch back to COURSES tab so list renders)
-          setContentViewStep("CHAPTERS");
-          setFullScreen(false);
-          onTabChange("COURSES");
-        } else {
-          // Anything else → Subject list
-          onTabChange("COURSES");
-          setContentViewStep("SUBJECTS");
-          setDirectActionTarget(null);
-          setLucentCategoryView(false);
-          setHomeworkSubjectView(null);
-        }
-        return;
-      }
-
-      // 3. COURSES tab — step-by-step back through the content tree
-      if (s.activeTab === "COURSES") {
-        if (s.contentViewStep === "PLAYER") {
-          setContentViewStep("CHAPTERS");
-          setFullScreen(false);
-        } else if (s.contentViewStep === "CHAPTERS") {
-          setContentViewStep("SUBJECTS");
-          setDirectActionTarget(null);
-          setLucentCategoryView(false);
-          setHomeworkSubjectView(null);
-        } else if (s.initialParentSubject) {
-          setInitialParentSubject(null);
-        } else if (s.class612SubjectView) {
-          setClass612SubjectView(null);
-        } else if (s.homeworkSubjectView) {
-          setHomeworkSubjectView(null);
-        } else if (s.lucentCategoryView) {
-          setLucentCategoryView(false);
-        } else if (s.activeSessionClass) {
-          // Step back from class-specific subjects to class selection screen
-          setActiveSessionClass(null);
-        } else {
-          // SUBJECTS root → retrace tab history step-by-step, or fall back to HOME.
-          while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === 'COURSES') {
-            navTabHistory.current.pop();
-          }
-          if (navTabHistory.current.length > 0) {
-            const _prev = navTabHistory.current.pop()!;
-            isPoppingNavRef.current = true;
-            onTabChange(_prev.tab as any);
-            if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
-            if (_prev.lucentCat) setLucentCategoryView(true);
-          } else {
-            setActiveSessionClass(null);
-            isPoppingNavRef.current = true;
-            onTabChange("HOME");
-          }
-        }
-        return;
-      }
-
-      // 4. Any other non-home tab (HISTORY / PROFILE / UPDATES / etc.)
-      //    → retrace tab history step-by-step, or fall back to HOME.
-      if (s.activeTab !== "HOME") {
-        while (navTabHistory.current.length > 0 && navTabHistory.current[navTabHistory.current.length - 1].tab === s.activeTab) {
-          navTabHistory.current.pop();
-        }
-        if (navTabHistory.current.length > 0) {
-          const _prev = navTabHistory.current.pop()!;
-          isPoppingNavRef.current = true;
-          onTabChange(_prev.tab as any);
-          if (_prev.lucentViewer) { setLucentNoteViewer(_prev.lucentViewer); setLucentPageIndex(_prev.lucentPageIdx); }
-          if (_prev.lucentCat) setLucentCategoryView(true);
-        } else {
-          isPoppingNavRef.current = true;
-          onTabChange("HOME");
-        }
-        return;
-      }
-
-      // 5. Already at HOME root — drain any leftover stale history entries.
-      //    The reTrap() at the top already ensures the app does NOT exit on back.
-      navTabHistory.current = [];
+      handleDashboardBackStepRef.current();
     };
 
     window.addEventListener("popstate", onPopState);
@@ -9811,7 +10105,7 @@ export const StudentDashboard: React.FC<Props> = ({
       let daily = challenge;
       if (!daily?.questions?.length) {
         const classLevel = (activeSessionClass || user.classLevel || '10') as any;
-        const board = (user.board || 'NCERT_EN') as any;
+        const board = (activeSessionBoard || user.board || 'NCERT_EN') as any;
         const generated = await generateDailyChallengeQuestions(
           classLevel,
           board,
@@ -10278,8 +10572,8 @@ export const StudentDashboard: React.FC<Props> = ({
         } catch {}
       }
 
-      const combinedNotes = [..._allLucent, ...mathFallbackEntries];
-      const classLessons = combinedNotes
+      const combinedAdminNotes = [..._allLucent, ...mathFallbackEntries];
+      const adminFiltered = combinedAdminNotes
         .filter(n => {
           if (String(n.classLevel) !== String(cv)) return false;
 
@@ -10308,6 +10602,28 @@ export const StudentDashboard: React.FC<Props> = ({
           return true;
         })
         .sort((a, b) => (a.lessonTitle || '').localeCompare(b.lessonTitle || ''));
+
+      const defaultEntries = defaultLessonsToLucentEntries(
+        getCachedDefaultLessons(String(cv), _curBoard, sv.id),
+        _curBoard
+      )
+        .map(e => ({ ...e, subject: sv.id }))
+        .sort((a, b) => {
+          const ma = String(a.lessonTitle || '').match(/Ch\s*(\d+)/i);
+          const mb = String(b.lessonTitle || '').match(/Ch\s*(\d+)/i);
+          if (ma && mb) {
+            const na = parseInt(ma[1], 10);
+            const nb = parseInt(mb[1], 10);
+            if (na !== nb) return na - nb;
+          }
+          return (a.lessonTitle || '').localeCompare(b.lessonTitle || '');
+        });
+
+      const seenAdminIds = new Set(adminFiltered.map(x => x.id));
+      const classLessons = [
+        ...adminFiltered,
+        ...defaultEntries.filter(d => !seenAdminIds.has(d.id)),
+      ];
 
       return (
         <div className={`flex-1 flex flex-col min-h-0 ${isDarkMode ? 'bg-slate-900' : 'bg-slate-50'}`}>
@@ -10423,7 +10739,7 @@ export const StudentDashboard: React.FC<Props> = ({
                   } catch { return false; }
                 })();
                 const isAdmin = user.role === 'ADMIN' || user.role === 'SUB_ADMIN';
-                const _showRoutineLock = _isRoutineGated && !isAdmin;
+                const _showRoutineLock = _isRoutineGated && !isAdmin && !entry.isSampleLesson;
                 return (
                   <div
                     key={entry.id}
@@ -10448,16 +10764,16 @@ export const StudentDashboard: React.FC<Props> = ({
                           setRoutineGate({ entry, pageIdx: 0 });
                           return;
                         }
+                        if (entry.mcqOnly) {
+                          lucentInitialTabRef.current = { tab: 'MCQS' };
+                          tryOpenLucentNote(entry, 0);
+                          return;
+                        }
                         if (entry.isMathLesson || entry.mathBookPages?.length || entry.mathPremiumNotesPages?.length || entry.mathSolutionPages?.length || isTargetMath) {
                           handleOpenMathLesson(entry);
                           return;
                         }
-                        if (entry.mcqOnly) {
-                          lucentInitialTabRef.current = { tab: 'MCQS' };
-                          tryOpenLucentNote(entry, 0);
-                        } else {
-                          setLucentPageListViewer(_withSortedPages(entry));
-                        }
+                        setLucentPageListViewer(_withSortedPages(entry));
                       }}
                       className="w-full p-3 text-left active:scale-[0.98] flex items-center gap-3 cursor-pointer"
                     >
@@ -14173,9 +14489,12 @@ export const StudentDashboard: React.FC<Props> = ({
               const currentClassLessons = ((settings?.lucentNotes || []) as LucentNoteEntry[]).filter(
                 n => String(n.classLevel) === currentSelectedClass && (n.board === _board || !n.board)
               );
-              const classLessonCount = currentClassLessons.length;
+              const defaultClassBankStats = !isCompetitionSelected
+                ? getManifestStatsForClass(currentSelectedClass, _board)
+                : { lessonCount: 0, mcqCount: 0, bySubject: {} };
+              const classLessonCount = currentClassLessons.length + defaultClassBankStats.lessonCount;
 
-              let classMcqCount = 0;
+              let classMcqCount = defaultClassBankStats.mcqCount;
               currentClassLessons.forEach((l: any) => {
                 (l.pages || []).forEach((p: any) => {
                   if (Array.isArray(p.mcqs)) classMcqCount += p.mcqs.length;
@@ -17821,16 +18140,24 @@ export const StudentDashboard: React.FC<Props> = ({
           <div className="flex gap-2">
             <input
               type="text"
+              name="teacher_unlock_code"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              data-no-longpress="true"
               value={teacherUnlockCode}
               onChange={(e) => setTeacherUnlockCode(e.target.value)}
               placeholder="e.g. TCH1234"
               className="flex-1 px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white outline-none focus:border-purple-500 font-mono"
             />
             <button
+              type="button"
               onClick={() => {
+                const trimmedCode = teacherUnlockCode.trim();
                 const codes = settings?.teacherCodes || [];
                 const validCode = codes.find(
-                  (c) => c.code === teacherUnlockCode && c.isActive,
+                  (c) => c.code === trimmedCode && c.isActive,
                 );
                 if (validCode) {
                   const durationDays = validCode.durationDays || 365;
@@ -18327,29 +18654,133 @@ export const StudentDashboard: React.FC<Props> = ({
             ].filter(Boolean);
             const totalVisible = Math.max(visibleTabs.length, 1);
             const activeIndex = visibleTabs.findIndex((t) => t.isActive);
+            const navAnimStyle = settings?.bottomNavAnimStyle || 'PILL_GLOW';
             const navActiveColors = Array.isArray((tierTheme as any).navActiveColors) && (tierTheme as any).navActiveColors.length
               ? (tierTheme as any).navActiveColors
               : [((tierTheme as any).navActive || tierTheme.primary), ...DEFAULT_NAV_ACTIVE_COLORS.slice(1)];
             const getNavActiveColor = (index: number) => {
+              let raw = '';
               if (Array.isArray((tierTheme as any).navActiveColors) && (tierTheme as any).navActiveColors[index]) {
-                return (tierTheme as any).navActiveColors[index];
+                raw = (tierTheme as any).navActiveColors[index];
+              } else {
+                raw = visibleTabs[index]?.activeColor || navActiveColors[index] || (tierTheme as any).navActive || tierTheme.primary;
               }
-              return visibleTabs[index]?.activeColor || navActiveColors[index] || (tierTheme as any).navActive || tierTheme.primary;
+              if (_isNavDark && raw) {
+                const lum = _surfaceLuminance(raw);
+                if (lum !== null && lum < 0.28) {
+                  return visibleTabs[index]?.activeColor || '#38bdf8';
+                }
+              }
+              return raw || '#38bdf8';
             };
             const getNavInactiveColor = () => {
               const custom = (tierTheme as any).navInactive;
               if (custom && custom !== '#ffffff') return custom;
               return _isNavDark ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.65)';
             };
+            const activeSwitchColor =
+              (settings?.bottomNavLightColor && settings.bottomNavLightColor.trim()) ||
+              (activeIndex >= 0 ? getNavActiveColor(activeIndex) : '#38bdf8');
 
             return (
               <>
+                {activeIndex >= 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 z-0 flex items-center justify-center"
+                    style={{
+                      left: `${(activeIndex / totalVisible) * 100}%`,
+                      width: `${100 / totalVisible}%`,
+                      transition: 'left 360ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    {navAnimStyle === 'PILL_GLOW' && (
+                      <div
+                        className="relative mx-1 w-[calc(100%-8px)] h-[52px] rounded-2xl overflow-hidden"
+                        style={{
+                          background: `linear-gradient(135deg, ${activeSwitchColor}38, ${activeSwitchColor}16)`,
+                          border: `1.5px solid ${activeSwitchColor}90`,
+                          boxShadow: `0 0 18px ${activeSwitchColor}50, inset 0 1px 0 rgba(255,255,255,0.28)`,
+                        }}
+                      >
+                        {navSwitchSeq > 0 && (
+                          <div
+                            key={`nav-pill-sweep-${navSwitchSeq}`}
+                            className="nav-switch-light-sweep absolute inset-y-0 w-1/2 pointer-events-none"
+                            style={{
+                              background: `linear-gradient(90deg, transparent, rgba(255,255,255,0.72), ${activeSwitchColor}aa, transparent)`,
+                            }}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {navAnimStyle === 'TOP_SPOTLIGHT' && (
+                      <div className="relative w-full h-full flex flex-col items-center">
+                        <div
+                          key={`nav-laser-${navSwitchSeq}`}
+                          className={`${navSwitchSeq > 0 ? 'nav-laser-flash' : ''} w-[64%] h-[3.5px] rounded-b-full`}
+                          style={{
+                            background: activeSwitchColor,
+                            boxShadow: `0 2px 14px 3px ${activeSwitchColor}, 0 0 22px ${activeSwitchColor}`,
+                          }}
+                        />
+                        <div
+                          className="w-[84%] flex-1 rounded-b-xl pointer-events-none"
+                          style={{
+                            background: `linear-gradient(180deg, ${activeSwitchColor}48 0%, ${activeSwitchColor}14 58%, transparent 100%)`,
+                          }}
+                        />
+                        {navSwitchSeq > 0 && (
+                          <div
+                            key={`nav-spot-burst-${navSwitchSeq}`}
+                            className="nav-switch-burst absolute top-2 w-11 h-11 rounded-full pointer-events-none"
+                            style={{
+                              background: `radial-gradient(circle, ${activeSwitchColor}90 0%, transparent 72%)`,
+                            }}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {navAnimStyle === 'FLOATING_POP' && (
+                      <div className="relative w-full h-full flex items-center justify-center">
+                        <div
+                          className="w-12 h-12 rounded-full blur-[7px] opacity-65 -translate-y-1.5"
+                          style={{
+                            background: `radial-gradient(circle, ${activeSwitchColor} 0%, transparent 72%)`,
+                          }}
+                        />
+                        {navSwitchSeq > 0 && (
+                          <div
+                            key={`nav-float-burst-${navSwitchSeq}`}
+                            className="nav-switch-burst absolute -translate-y-1.5 w-11 h-11 rounded-full pointer-events-none"
+                            style={{
+                              border: `2px solid ${activeSwitchColor}`,
+                              boxShadow: `0 0 16px ${activeSwitchColor}`,
+                            }}
+                          />
+                        )}
+                        <div
+                          className="absolute bottom-1 w-5 h-[3px] rounded-full"
+                          style={{
+                            background: activeSwitchColor,
+                            boxShadow: `0 0 10px ${activeSwitchColor}`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {visibleTabs.map((tab, tabIndex) => {
                   const access = tab.featureId
                     ? getFeatureAccess(tab.featureId)
                     : { hasAccess: true, isHidden: false };
                   const isLocked = !access.hasAccess;
                   const { Icon } = tab;
+                  const btnAccent = (settings?.bottomNavLightColor && settings.bottomNavLightColor.trim()) || getNavActiveColor(tabIndex);
+                  const activeLabelColor = _isNavDark ? '#ffffff' : btnAccent;
                   return (
                     <button
                       key={tab.id}
@@ -18361,9 +18792,8 @@ export const StudentDashboard: React.FC<Props> = ({
                         }
                         hapticMedium();
                         showNavTabTooltip(tab.id, tab.label);
-                        if (tab.id !== 'HOME') {
-                          setNavTapKeys(prev => ({ ...prev, [tab.id]: (prev[tab.id] || 0) + 1 }));
-                        }
+                        setNavSwitchSeq(prev => prev + 1);
+                        setNavTapKeys(prev => ({ ...prev, [tab.id]: (prev[tab.id] || 0) + 1 }));
                         try {
                           const _ns = navStateRef.current;
                           if (_ns.activeTab !== tab.id) {
@@ -18373,7 +18803,9 @@ export const StudentDashboard: React.FC<Props> = ({
                               lucentPageIdx: _ns.lucentPageIndex,
                               lucentCat: _ns.lucentCategoryView,
                             });
-                            window.history.pushState({ __nstTrap: true }, '');
+                            if (!isNativeApp()) {
+                              window.history.pushState({ __nstTrap: true }, '');
+                            }
                           }
                         } catch {}
                         try { closeReadersBeforeNavSwitch(tab.id); } catch {}
@@ -18387,35 +18819,29 @@ export const StudentDashboard: React.FC<Props> = ({
                       }`}
                       style={{ WebkitTapHighlightColor: 'transparent' }}
                     >
-                      {/* Concentric Icon & Circle Wrapper — Perfectly centers circle around the icon */}
-                      <div className="relative w-[38px] h-[38px] flex items-center justify-center">
-                        {/* Active Circular Disc: Pure white interior, colorful ring & aura */}
-                        {tab.isActive && (
-                          <div
+                      {/* Concentric Icon & Lighting Burst Wrapper */}
+                      <div
+                        key={tab.isActive ? `icon-wrap-${tab.id}-${navSwitchSeq}` : `icon-idle-${tab.id}`}
+                        className={`relative w-[34px] h-[34px] flex items-center justify-center transition-all duration-300 ${
+                          tab.isActive
+                            ? navAnimStyle === 'FLOATING_POP'
+                              ? 'nav-icon-float'
+                              : 'nav-icon-spring'
+                            : ''
+                        }`}
+                      >
+                        {tab.isActive && navSwitchSeq > 0 && (
+                          <span
+                            key={`switch-halo-${tab.id}-${navSwitchSeq}`}
                             aria-hidden="true"
-                            className="absolute inset-0 w-full h-full rounded-full pointer-events-none transition-all duration-300 animate-in zoom-in-90 fade-in duration-200"
+                            className="nav-switch-burst pointer-events-none absolute -inset-1.5 rounded-full"
                             style={{
-                              backgroundColor: '#ffffff',
-                              border: `2.5px solid ${getNavActiveColor(tabIndex)}`,
-                              boxShadow: `0 3px 12px -1px rgba(0, 0, 0, 0.15), 0 0 16px 2px ${getNavActiveColor(tabIndex)}55`,
+                              background: `radial-gradient(circle, ${btnAccent}88 0%, transparent 72%)`,
                             }}
-                          >
-                            {/* Soft luminous ambient aura behind circle border */}
-                            <span
-                              className="absolute -inset-[3px] rounded-full opacity-35 pointer-events-none blur-[4px]"
-                              style={{ background: getNavActiveColor(tabIndex) }}
-                            />
-                            {/* Subtle top glossy sheen highlight */}
-                            <span
-                              className="absolute top-0.5 left-2 right-2 h-1.5 rounded-t-full opacity-40 pointer-events-none"
-                              style={{
-                                background: 'linear-gradient(to bottom, rgba(255,255,255,1), transparent)',
-                              }}
-                            />
-                          </div>
+                          />
                         )}
 
-                        {tab.id !== 'HOME' && (navTapKeys[tab.id] || 0) > 0 && (
+                        {(navTapKeys[tab.id] || 0) > 0 && (
                           <span
                             key={`ripple-${tab.id}-${navTapKeys[tab.id]}`}
                             aria-hidden
@@ -18429,7 +18855,10 @@ export const StudentDashboard: React.FC<Props> = ({
                           className={`relative z-10 transition-all duration-300 ${
                             tab.isActive ? 'opacity-100 scale-105' : 'opacity-70 scale-100'
                           }`}
-                          style={{ color: tab.isActive ? getNavActiveColor(tabIndex) : getNavInactiveColor() }}
+                          style={{
+                            color: tab.isActive ? btnAccent : getNavInactiveColor(),
+                            filter: tab.isActive ? `drop-shadow(0 0 8px ${btnAccent}aa)` : 'none',
+                          }}
                           fill={
                             tab.filledOnActive && tab.isActive && !isLocked
                               ? "currentColor"
@@ -18456,7 +18885,10 @@ export const StudentDashboard: React.FC<Props> = ({
                             ? "font-bold translate-y-0 opacity-100 scale-105"
                             : "font-medium translate-y-0 opacity-70 scale-100"
                         }`}
-                        style={{ color: tab.isActive ? getNavActiveColor(tabIndex) : getNavInactiveColor() }}
+                        style={{
+                          color: tab.isActive ? activeLabelColor : getNavInactiveColor(),
+                          textShadow: tab.isActive ? `0 0 10px ${btnAccent}88` : 'none',
+                        }}
                       >
                         {tab.label}
                       </span>
@@ -34360,9 +34792,25 @@ Explanation: Yahan explanation...`}</p>
             isTopBarHidden={isTopBarHidden}
             onToggleTopBar={toggleImmersiveStudyMode}
             isBottomNavHidden={!forceShowBottomNav || isTopBarHidden || isLandscapeUiHidden}
+            callManager={nstaCallManager}
           />
         </ErrorBoundary>
       )}
+
+      {/* Global NSTA Messenger Audio & Video Call Screen (rings anywhere in the app) */}
+      <NstaCallOverlay
+        user={user}
+        phase={nstaCallManager.phase}
+        call={nstaCallManager.activeCall}
+        liveKitSession={nstaCallManager.liveKitSession}
+        transportMode={nstaCallManager.transportMode}
+        callError={nstaCallManager.callError}
+        isMinimized={nstaCallManager.isMinimized}
+        onToggleMinimize={nstaCallManager.toggleMinimize}
+        onAcceptIncoming={nstaCallManager.acceptIncomingCall}
+        onRejectIncoming={nstaCallManager.rejectIncomingCall}
+        onEndCall={nstaCallManager.endCurrentCall}
+      />
 
       {/* NSTA Quick Wheel Modal (10 Tools Interactive Circular Hub) */}
       <NstaQuickWheelModal

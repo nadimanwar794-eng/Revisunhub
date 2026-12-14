@@ -1,4 +1,5 @@
 import { MCQItem } from '../types';
+import { extractStatementsStructure } from './mcqRender';
 import {
   detectQuestionType,
   extractMatchColumns,
@@ -133,82 +134,19 @@ export function normalizeMcqPaste(raw: string): string {
 }
 
 export function extractStatements(questionText: string): { statements: string[], cleanedQuestion: string } {
-    const statements: string[] = [];
-    let cleanedQuestion = "";
+    if (!questionText) return { statements: [], cleanedQuestion: '' };
 
-    // Normalize horizontal statements if string has no newlines
-    let normalized = questionText;
-    if (!normalized.includes('\n') && !normalized.includes('<br')) {
-        normalized = normalized
-            .replace(/(?<=[^\n])\s*(?=(?:(?:कथन|Statement)\s*(?:\(?\s*[0-9IVXivxABab]+\s*\)?)?\s*[:.\-)]|\(?\d+[\)\.\:\-]\s*|\(?[IVXivx]+[\)\.\:\-]\s*))/gi, '\n')
-            .replace(/(?<=[^\n])\s*(?=(?:उपर्युक्त|उपरोक्त|निम्नलिखित\s+में\s+से|कूट\b|which\s+of\s+the\s+above))/gi, '\n');
+    const { preLines, stmtLines, suffixLines } = extractStatementsStructure(questionText);
+    if (stmtLines.length === 0) {
+        return { statements: [], cleanedQuestion: questionText };
     }
 
-    const lines = normalized.split(/<br\s*\/?>|\n/);
-    let inStatementBlock = false;
-    let currentStatement = "";
-    const tempQuestionLines: string[] = [];
-    const endingQuestionLines: string[] = [];
-
-    // Supports:
-    // 1. Bullets: * or - or • or ▪ or ◦
-    // 2. "Statement 1", "कथन I", "अभिकथन (A)", "कारण (R)"
-    // 3. Numbers "1.", "(1)", "1)"
-    // 4. Roman "(i)", "I."
-    // 5. Letter "(a)"
-    const statementStartRegex = /^(?:(?:\*|-|•|▪|◦)\s+|(?:Statement|कथन|Assertion|Reason|अभिकथन|कारण)\s*(?:\(?\s*[0-9IVXivxABab]+\s*\)?)?\s*[:\-\.]?|\(?\d+[\)\.\:\-]\s*|\(?[IVXivx]+[\)\.\:\-]\s*|\(?[a-dA-D]\)[\s\:\.]*)/i;
-    const endingQuestionRegex = /^(?:which\s+of\s+the|which\s+of\s+above|उपर्युक्त|उपरोक्त|choose\s+the|select\s+the|find\s+the|निम्नलिखित\s+में\s+से|कूट\b|कूट\s+का|उपर्युक्त\s+कथनों|\*\*\s*कूट|उपर्युक्त\s+में\s+से|उपरोक्त\s+में\s+से|सही\s+विकल्प|सही\s+कूट|दिए\s*गए\s*कूट)/i;
-
-    let bulletCounter = 0;
-
-    for (let i = 0; i < lines.length; i++) {
-        const rawLine = lines[i].trim();
-        if (!rawLine) continue;
-
-        const isBullet = /^(?:\*|-|•|▪|◦)\s+/.test(rawLine);
-
-        if (statementStartRegex.test(rawLine)) {
-            if (currentStatement) {
-                statements.push(currentStatement.trim());
-            }
-            if (isBullet) {
-                bulletCounter += 1;
-                const cleanContent = rawLine.replace(/^(?:\*|-|•|▪|◦)\s+/, '').trim();
-                currentStatement = `${bulletCounter}. ${cleanContent}`;
-            } else {
-                currentStatement = rawLine;
-            }
-            inStatementBlock = true;
-        } else if (inStatementBlock) {
-            if (endingQuestionRegex.test(rawLine) || /^(?:उपर्युक्त|उपरोक्त|इनमें\s+से)\s+.*(?:सही|गलत|सत्य|असत्य)/i.test(rawLine)) {
-                if (currentStatement) {
-                    statements.push(currentStatement.trim());
-                    currentStatement = "";
-                }
-                inStatementBlock = false;
-                endingQuestionLines.push(rawLine);
-            } else {
-                currentStatement += " " + rawLine;
-            }
-        } else {
-            if (statements.length > 0) {
-                endingQuestionLines.push(rawLine);
-            } else {
-                tempQuestionLines.push(rawLine);
-            }
-        }
+    let cleanedQuestion = preLines.join('<br/>');
+    if (suffixLines.length > 0) {
+        cleanedQuestion += (cleanedQuestion ? "<br/><br/>" : "") + suffixLines.join('<br/>');
     }
 
-    if (currentStatement) {
-        statements.push(currentStatement.trim());
-    }
-
-    cleanedQuestion = tempQuestionLines.join('<br/>');
-    if (endingQuestionLines.length > 0) {
-        cleanedQuestion += (cleanedQuestion ? "<br/><br/>" : "") + endingQuestionLines.join('<br/>');
-    }
-
-    return { statements, cleanedQuestion: cleanedQuestion || questionText };
+    return { statements: stmtLines, cleanedQuestion: cleanedQuestion || questionText };
 }
 
 function parseSimpleFormatBlock(block: string, topic: string): Partial<MCQItem> | null {

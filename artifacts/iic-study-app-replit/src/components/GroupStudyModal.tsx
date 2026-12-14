@@ -112,6 +112,12 @@ import { detectQuestionType } from '../utils/questionTypeDetector';
 import { type MCQResult } from '../types';
 import { notifyStudyRoomInviteInBackground, notifyStudyRoomChallengeInBackground } from './NotificationManager';
 import { MarksheetCard } from './MarksheetCard';
+import {
+  getCachedDefaultLessons,
+  preloadDefaultBankForClass,
+  preloadAllDefaultBankClasses,
+  DEFAULT_BANK_UPDATED_EVENT,
+} from '../services/defaultQuestionBank';
 
 const FaWhatsapp = ({ size = 14, className = "" }: { size?: number; className?: string }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
@@ -704,10 +710,12 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
 
   // ── In-Room Lobby Lesson & Subject Chooser Filters (3rd Pic Screen) ──────
   const [battleDomain, setBattleDomain] = useState<'ACADEMIC' | 'COMPETITION'>('ACADEMIC');
+  const [battleBoard, setBattleBoard] = useState<'ALL' | 'CBSE' | 'BSEB'>('ALL');
   const [battleBook, setBattleBook] = useState<string>('ALL');
   const [battleClass, setBattleClass] = useState<string>('ALL');
   const [battleSubject, setBattleSubject] = useState<string>('ALL');
   const [battleSubjects, setBattleSubjects] = useState<string[]>(['ALL']);
+  const [defaultBankVer, setDefaultBankVer] = useState<number>(0);
   const [selectedCuratedSets, setSelectedCuratedSets] = useState<string[]>([]);
   const [limitMode, setLimitMode] = useState<'ALL' | 'PER_LESSON' | 'PER_SUBJECT' | 'TOTAL'>('ALL');
   const [questionsPerLessonLimit, setQuestionsPerLessonLimit] = useState<number>(10);
@@ -735,6 +743,29 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const [chooserSource, setChooserSource] = useState<'ALL' | 'REVISION_HUB' | 'NOTES' | 'HOMEWORK'>('ALL');
   const [isLoadingChapterMcq, setIsLoadingChapterMcq] = useState<boolean>(false);
   const [firebaseMcqLessons, setFirebaseMcqLessons] = useState<any[]>([]);
+
+  // Subscribe to default question bank updates (static + admin ZIP uploads) & preload classes
+  useEffect(() => {
+    if (!isOpen) return;
+    const onBankUpdate = () => setDefaultBankVer((v) => v + 1);
+    window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdate);
+    return () => window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdate);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const uCls = String(user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    const targetClass =
+      battleClass && battleClass !== 'ALL' && battleClass !== 'COMPETITION'
+        ? battleClass
+        : ['6', '7', '8', '9', '10', '11', '12'].includes(uCls)
+        ? uCls
+        : '10';
+    void preloadDefaultBankForClass(targetClass, battleBoard === 'ALL' ? null : battleBoard, settings);
+    if (battleClass === 'ALL' || chooserClass === 'ALL') {
+      void preloadAllDefaultBankClasses(settings);
+    }
+  }, [isOpen, battleClass, battleBoard, chooserClass, user?.classLevel, settings]);
 
   // Subscribe to real-time mcq_lessons from Firebase / cache
   useEffect(() => {
@@ -818,6 +849,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
       bookId?: string;
       bookName?: string;
       isRevisionHub?: boolean;
+      isDefaultBank?: boolean;
       questions: GroupStudyMcqQuestion[];
       mcqCount: number;
       sourceType: 'REVISION_HUB' | 'NOTES' | 'HOMEWORK' | 'CURATED' | 'CONTEXT' | 'COMPETITION';
@@ -1081,8 +1113,44 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
       }
     }
 
+    // 6. Built-in Default Class 6-12 CBSE & BSEB Objective Bank (+ Admin ZIP Imports)
+    try {
+      const defLessons = getCachedDefaultLessons('ALL', null);
+      defLessons.forEach((dl) => {
+        const cleanQs: GroupStudyMcqQuestion[] = [];
+        for (const q of dl.questions || []) {
+          const parsed = parseQuestionToGroupMcq(q);
+          if (parsed) {
+            cleanQs.push({
+              ...parsed,
+              topic: parsed.topic || dl.lessonTitle,
+              chapterTitle: parsed.chapterTitle || dl.lessonTitle,
+              subject: parsed.subject || dl.subjectLabel,
+            });
+          }
+        }
+        if (cleanQs.length === 0) return;
+        const prefixedTitle = `[${dl.board}] ${dl.lessonTitle}`;
+        const key = `${dl.classLevel}__${dl.board.toLowerCase()}__${dl.lessonTitle.toLowerCase()}`;
+        if (lessonsMap.has(key)) return;
+        lessonsMap.set(key, {
+          id: dl.id,
+          lessonTitle: prefixedTitle,
+          classLevel: dl.classLevel,
+          subject: dl.subjectLabel,
+          board: dl.board,
+          bookName: `${dl.board} Default Question Bank`,
+          questions: cleanQs,
+          mcqCount: cleanQs.length,
+          sourceType: 'NOTES',
+          isRevisionHub: false,
+          isDefaultBank: true,
+        });
+      });
+    } catch {}
+
     return Array.from(lessonsMap.values());
-  }, [firebaseMcqLessons, settings?.lucentNotes, settings?.homework, prefilledContext, user.classLevel]);
+  }, [firebaseMcqLessons, settings?.lucentNotes, settings?.homework, prefilledContext, user.classLevel, defaultBankVer]);
 
   // Available classes in sorted order
   const availableClasses = useMemo(() => {
@@ -1177,11 +1245,18 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
 
   // Academic Subject Options (for Academic Mode)
   const academicSubjects = useMemo(() => {
+    const matchesBoard = (l: any) => {
+      if (battleBoard === 'ALL') return true;
+      const b = String(l.board || '').toUpperCase();
+      if (!b || b === 'ALL') return true;
+      if (battleBoard === 'CBSE') return b === 'CBSE' || b.startsWith('NCERT');
+      return b === 'BSEB';
+    };
     const classLessons = allRealLessons.filter(
-      (l) => l.classLevel && l.classLevel !== 'COMPETITION' && (battleClass === 'ALL' || l.classLevel === battleClass)
+      (l) => l.classLevel && l.classLevel !== 'COMPETITION' && (battleClass === 'ALL' || l.classLevel === battleClass) && matchesBoard(l)
     );
     return Array.from(new Set(classLessons.map((l) => l.subject))).filter(Boolean).sort();
-  }, [allRealLessons, battleClass]);
+  }, [allRealLessons, battleClass, battleBoard]);
 
   // ── Build Available Real MCQ Sets from Syllabus / Context / App Data (In-Room 3rd Screen) ─────
   const availableBattleSets = useMemo(() => {
@@ -1205,11 +1280,21 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
       return battleSubject === 'ALL' || subj === battleSubject;
     };
 
+    const matchesBattleBoard = (l: { board?: string; isDefaultBank?: boolean }) => {
+      if (battleBoard === 'ALL') return true;
+      const b = String(l.board || '').toUpperCase();
+      if (!b || b === 'ALL') return !l.isDefaultBank;
+      if (battleBoard === 'CBSE') return b === 'CBSE' || b.startsWith('NCERT');
+      return b === 'BSEB';
+    };
+
     const isRevisionHub = currentRoom?.mcqType === 'REVISION_HUB';
 
     if (isRevisionHub) {
-      // ⚡ MCQ + MODE: Revision Hub sets
-      let revLessons = allRealLessons.filter((l) => l.isRevisionHub || l.sourceType === 'REVISION_HUB');
+      // ⚡ MCQ + MODE: Revision Hub sets (also includes Default 6-12 CBSE/BSEB Bank in Academic mode)
+      let revLessons = allRealLessons.filter(
+        (l) => l.isRevisionHub || l.sourceType === 'REVISION_HUB' || (battleDomain === 'ACADEMIC' && l.isDefaultBank)
+      );
 
       if (battleDomain === 'ACADEMIC') {
         // Class 6th to 12th Board Syllabus
@@ -1217,6 +1302,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
         if (battleClass !== 'ALL') {
           revLessons = revLessons.filter((l) => l.classLevel === battleClass || l.classLevel === 'ALL');
         }
+        revLessons = revLessons.filter((l) => matchesBattleBoard(l));
         revLessons = revLessons.filter((l) => isSubjectAllowed(l.subject));
       } else {
         // 🏆 COMPETITION in MCQ+ Mode: STRICTLY ONLY LUCENT!
@@ -1272,7 +1358,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     } else {
       // 🎯 MCQ MODE:
       if (battleDomain === 'ACADEMIC') {
-        // Academic Syllabus (Class 6-12 Notes, Firebase MCQs & Homework)
+        // Academic Syllabus (Class 6-12 Notes, Firebase MCQs, Homework & Default CBSE/BSEB Bank)
         let academicLessons = allRealLessons.filter((l) => {
           return l.classLevel && l.classLevel !== 'COMPETITION';
         });
@@ -1280,6 +1366,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
         if (battleClass !== 'ALL') {
           academicLessons = academicLessons.filter((l) => l.classLevel === battleClass || l.classLevel === 'ALL');
         }
+        academicLessons = academicLessons.filter((l) => matchesBattleBoard(l));
         if (battleCategory === 'NOTES') {
           academicLessons = academicLessons.filter((l) => l.sourceType !== 'HOMEWORK');
         } else if (battleCategory === 'HOMEWORK') {
@@ -1409,6 +1496,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     currentRoom?.mcqType,
     user?.classLevel,
     battleDomain,
+    battleBoard,
     battleBook,
     battleClass,
     battleSubject,
@@ -1477,7 +1565,9 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const createModalBattleSets = useMemo(() => {
     const isRevision = newRoomMcqType === 'REVISION_HUB';
     if (isRevision) {
-      let revLessons = allRealLessons.filter((l) => l.isRevisionHub || l.sourceType === 'REVISION_HUB');
+      let revLessons = allRealLessons.filter(
+        (l) => l.isRevisionHub || l.sourceType === 'REVISION_HUB' || (createModeDomain === 'ACADEMIC' && l.isDefaultBank)
+      );
 
       if (createModeDomain === 'ACADEMIC') {
         // Academic Syllabus: Class 6 to 12
@@ -3266,7 +3356,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
     }
 
     // Free User Host Restriction: Free users cannot host MCQ+ sets
-    const isMcqPlusLesson = (lesson as any).isRevisionHub || (lesson as any).sourceType === 'REVISION_HUB' || targetMcqType === 'REVISION_HUB' || chooserMcqType === 'REVISION_HUB';
+    const isMcqPlusLesson =
+      ((lesson as any).isDefaultBank ? false : ((lesson as any).isRevisionHub || (lesson as any).sourceType === 'REVISION_HUB')) ||
+      targetMcqType === 'REVISION_HUB' ||
+      chooserMcqType === 'REVISION_HUB';
     if (isFreeUser && isMcqPlusLesson) {
       alert('🔒 MCQ+ Question Sets sirf Pro / Ultra members host kar sakte hain! Kripya standard MCQ sets chunein ya Store se plan upgrade karein.');
       return;
@@ -4994,9 +5087,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                   <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 block truncate">Class Chunein</span>
                                   <p className="text-xs font-black text-white truncate mt-0.5">
                                     {battleClass === 'ALL' ? 'Sabhi Classes' : `Class ${battleClass}`}
+                                    {battleBoard !== 'ALL' ? ` • ${battleBoard}` : ''}
                                   </p>
                                   <p className="text-[10px] text-purple-300 truncate mt-0.5">
-                                    {battleSubject === 'ALL' ? 'All Subjects' : battleSubject}
+                                    {battleSubject === 'ALL' ? (battleBoard === 'ALL' ? 'CBSE & BSEB • All Subjects' : `${battleBoard} • All Subjects`) : battleSubject}
                                   </p>
                                 </div>
                               </button>
@@ -8374,6 +8468,35 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               {/* 3. CLASS DRAWER CONTENT */}
               {activeSetupDrawer === 'CLASS' && (
                 <div className="space-y-4">
+                  {/* Board Filter Pills */}
+                  <div>
+                    <label className="text-xs font-bold text-slate-300 block mb-2">Board Chunein (CBSE / BSEB):</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {([
+                        { id: 'ALL' as const, label: '🌐 Dono Boards (CBSE + BSEB)' },
+                        { id: 'CBSE' as const, label: '📘 CBSE (English)' },
+                        { id: 'BSEB' as const, label: '🟠 BSEB (Hindi)' },
+                      ]).map((bOpt) => (
+                        <button
+                          key={`drawer_board_${bOpt.id}`}
+                          type="button"
+                          onClick={() => {
+                            setBattleBoard(bOpt.id);
+                            setBattleSubject('ALL');
+                            setBattleSubjects(['ALL']);
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
+                            battleBoard === bOpt.id
+                              ? 'bg-emerald-500 text-slate-950 shadow-md ring-2 ring-emerald-300'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {bOpt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   {/* Class Pills */}
                   <div>
                     <label className="text-xs font-bold text-slate-300 block mb-2">Class Chunein:</label>
@@ -8414,11 +8537,20 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
                   {/* Subject Pills */}
                   {(() => {
-                    const classLessons = allRealLessons.filter(
-                      (l) =>
-                        l.classLevel !== 'COMPETITION' &&
-                        (battleClass === 'ALL' || l.classLevel === battleClass)
-                    );
+                    const classLessons = allRealLessons.filter((l) => {
+                      if (l.classLevel === 'COMPETITION') return false;
+                      if (battleClass !== 'ALL' && l.classLevel !== battleClass) return false;
+                      if (battleBoard !== 'ALL') {
+                        const b = String(l.board || '').toUpperCase();
+                        if (b && b !== 'ALL') {
+                          if (battleBoard === 'CBSE' && b !== 'CBSE' && !b.startsWith('NCERT')) return false;
+                          if (battleBoard === 'BSEB' && b !== 'BSEB') return false;
+                        } else if ((l as any).isDefaultBank) {
+                          return false;
+                        }
+                      }
+                      return true;
+                    });
                     const subjects = Array.from(new Set(classLessons.map((l) => l.subject))).filter(Boolean).sort();
                     if (subjects.length === 0) return null;
                     return (

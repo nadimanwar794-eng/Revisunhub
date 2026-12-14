@@ -1,6 +1,7 @@
 import { ClassLevel, Board, Stream, MCQItem, SystemSettings } from '../types';
 import { getSubjectsList } from '../constants';
 import { sanitizeChallengeQuestions } from './challengeMcq';
+import { getCachedDefaultMcqsForClass, loadDefaultMcqsForClass } from '../services/defaultQuestionBank';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -210,8 +211,17 @@ export const buildAutoMixQuestions = (
   };
   addConfiguredQuestions(settings?.globalChallengeMcq, 'Challenge of the Day');
   addConfiguredQuestions(settings?.competitionMcqs, 'Competition');
+  const matchesEntryBoard = (entryBoard?: string | null): boolean => {
+    if (!board) return true;
+    const eb = String(entryBoard || '').trim().toUpperCase();
+    if (!eb || eb === 'ALL') return true;
+    const tb = String(board).trim().toUpperCase();
+    if (tb === 'BSEB') return eb === 'BSEB';
+    if (tb === 'CBSE' || tb.startsWith('NCERT')) return eb === 'CBSE' || eb.startsWith('NCERT');
+    return eb === tb;
+  };
   (settings?.homework || []).forEach((item: any) => {
-    if (isClassScopedQuestion(item, classLevel)) {
+    if (isClassScopedQuestion(item, classLevel) && matchesEntryBoard(item.board)) {
       addConfiguredQuestions(
         (item.parsedMcqs || []).map((q: any) => ({ ...q, classLevel })),
         item.title || 'Homework',
@@ -219,7 +229,7 @@ export const buildAutoMixQuestions = (
     }
   });
   (settings?.lucentNotes || []).forEach((entry: any) => {
-    if (matchesClassLevel(entry.classLevel, classLevel)) {
+    if (matchesClassLevel(entry.classLevel, classLevel) && matchesEntryBoard(entry.board)) {
       (entry.pages || []).forEach((page: any) => {
         addConfiguredQuestions(
           (page.mcqs || []).map((q: any) => ({ ...q, classLevel })),
@@ -243,6 +253,18 @@ export const buildAutoMixQuestions = (
         );
     }
   } catch { /* ignore corrupt bank */ }
+
+  // ── 5. Built-in Default CBSE/BSEB Bank (+ Admin ZIP Imports) ────────────
+  try {
+    const defaultQs = getCachedDefaultMcqsForClass(classLevel, board);
+    defaultQs.forEach((q: any) => {
+      if (!q?.question) return;
+      const qKey = q.question.trim().toLowerCase();
+      if (usedQuestions.has(qKey)) return;
+      pool.push(q);
+      usedQuestions.add(qKey);
+    });
+  } catch { /* ignore */ }
 
   return sanitizeChallengeQuestions(_shuffle(pool).slice(0, totalTarget));
 };
@@ -381,8 +403,17 @@ export const generateDailyChallengeQuestions = async (
             'Competition',
         );
     }
+    const matchesBoardEntry = (entryBoard?: string | null): boolean => {
+        if (!board) return true;
+        const eb = String(entryBoard || '').trim().toUpperCase();
+        if (!eb || eb === 'ALL') return true;
+        const tb = String(board).trim().toUpperCase();
+        if (tb === 'BSEB') return eb === 'BSEB';
+        if (tb === 'CBSE' || tb.startsWith('NCERT')) return eb === 'CBSE' || eb.startsWith('NCERT');
+        return eb === tb;
+    };
     (settings.homework || []).forEach((item: any) => {
-        if (isClassScopedQuestion(item, classLevel)) {
+        if (isClassScopedQuestion(item, classLevel) && matchesBoardEntry(item.board)) {
             addConfiguredBySubject(
                 (item.parsedMcqs || []).map((q: any) => ({ ...q, classLevel })),
                 item.targetSubject || item.title || 'Homework',
@@ -390,7 +421,7 @@ export const generateDailyChallengeQuestions = async (
         }
     });
     (settings.lucentNotes || []).forEach((entry: any) => {
-        if (!matchesClassLevel(entry.classLevel, classLevel)) return;
+        if (!matchesClassLevel(entry.classLevel, classLevel) || !matchesBoardEntry(entry.board)) return;
         (entry.pages || []).forEach((page: any) =>
             addConfiguredBySubject(
                 (page.mcqs || []).map((q: any) => ({ ...q, classLevel })),
@@ -411,6 +442,19 @@ export const generateDailyChallengeQuestions = async (
                 );
         }
     } catch { /* ignore corrupt bank */ }
+
+    // ── Source 3: Default Class 6-12 CBSE & BSEB Question Bank (+ Custom ZIP) ──
+    try {
+        const defaultQs = await loadDefaultMcqsForClass(classLevel, board, undefined, settings);
+        sanitizeChallengeQuestions(defaultQs).forEach((q: any) => {
+            const rawSub = String(q.subject || 'General').trim();
+            let normSub = rawSub;
+            if (rawSub === 'Mathematics') normSub = 'Math';
+            addQ(q, normSub);
+        });
+    } catch (e) {
+        console.warn('[DailyChallenge] Failed loading default bank:', e);
+    }
 
     // 3. Selection Logic
     let finalQuestions: MCQItem[] = [];

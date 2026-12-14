@@ -5,6 +5,10 @@ import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
 import { saveMcqLesson, deleteMcqLesson, subscribeMcqLessons } from '../firebase';
 import { getLucentSubjectOptions, LUCENT_SUBJECT_OPTIONS_BASE, getClassSubjectOptions, isSubjectMatch } from '../constants';
 import { saveTopicNotes } from '../utils/revisionTrackerV2';
+import {
+  AdminQuestionBankZipImporter,
+  type CustomQuestionBankBundleMeta,
+} from './admin/AdminQuestionBankZipImporter';
 
 const CLASSES = ['6', '7', '8', '9', '10', '11', '12', 'COMPETITION'];
 
@@ -30,6 +34,8 @@ function subjectsForClass(cls: string, settings?: any): string[] {
 interface Props {
   settings: any;
   onSave: (key: string, mcqs: any[]) => void;
+  onSaveBundleMeta?: (bundle: CustomQuestionBankBundleMeta) => void;
+  onClearBundles?: () => void;
 }
 
 type Screen = 'CLASS' | 'SUBJECT' | 'LESSON_LIST' | 'ADD_LESSON';
@@ -41,7 +47,12 @@ const BOARD_OPTIONS = [
   { id: 'BSEB' as const,     label: '🟠 BSEB',      desc: 'Bihar board' },
 ];
 
-export const AdminClassMcqManager: React.FC<Props> = ({ settings, onSave }) => {
+export const AdminClassMcqManager: React.FC<Props> = ({
+  settings,
+  onSave,
+  onSaveBundleMeta,
+  onClearBundles,
+}) => {
   const [screen, setScreen]               = useState<Screen>('CLASS');
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
   const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
@@ -407,6 +418,11 @@ export const AdminClassMcqManager: React.FC<Props> = ({ settings, onSave }) => {
   if (screen === 'CLASS') return (
     <div className="space-y-3 p-4">
       {BoardBar}
+      <AdminQuestionBankZipImporter
+        settings={settings}
+        onBundleUploaded={onSaveBundleMeta}
+        onClearBundles={onClearBundles}
+      />
       <p className="text-xs font-bold text-slate-500 uppercase mb-3">Class Choose Karein</p>
       <div className="grid grid-cols-4 gap-2">
         {CLASSES.filter(c => c !== 'COMPETITION').map(c => {

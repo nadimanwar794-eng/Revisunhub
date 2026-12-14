@@ -1,5 +1,6 @@
 import type { MCQItem } from '../types';
 import { buildMatchStatements } from './questionTypeDetector';
+import { extractStatementsStructure } from './mcqRender';
 
 export type McqQuestionNumber = string;
 
@@ -14,8 +15,6 @@ export interface TrackedMcq {
 }
 
 const QUESTION_NUMBER_RE = /^\s*(?:Q(?:uestion)?|प्रश्न)\s*([0-9]+)\s*[:.)-]?\s*/i;
-const STATEMENT_LINE_RE =
-  /^\s*(?:(?:Statement|कथन|Assertion|Reason)\s*(?:[0-9]+|[IVX]+)?\s*[:.)-]\s*|[0-9]+[.)]\s+|[IVX]+[.)]\s+).+/i;
 
 function asText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -55,37 +54,13 @@ export function getMcqStatements(q: Partial<MCQItem> | null | undefined): string
     return buildMatchStatements(q.matchColumns);
   }
 
-  const raw = asText(q?.question).replace(/<br\s*\/?>/gi, '\n');
-  const statements: string[] = [];
-  let collecting = false;
-  for (const rawLine of raw.split('\n')) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (STATEMENT_LINE_RE.test(line)) {
-      collecting = true;
-      statements.push(line);
-    } else if (collecting) {
-      break;
-    }
-  }
-  return statements;
+  return extractStatementsStructure(asText(q?.question)).stmtLines;
 }
 
 function removeAutoExtractedStatements(question: string): string {
-  const lines = question.replace(/<br\s*\/?>/gi, '\n').split('\n');
-  const result: string[] = [];
-  let inStatementBlock = false;
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (STATEMENT_LINE_RE.test(line)) {
-      inStatementBlock = true;
-      continue;
-    }
-    result.push(line);
-    if (inStatementBlock) inStatementBlock = false;
-  }
-  return result.join('<br/>');
+  const { preLines, stmtLines, suffixLines } = extractStatementsStructure(question);
+  if (stmtLines.length === 0) return question;
+  return [...preLines, ...suffixLines].filter(Boolean).join('<br/>') || question;
 }
 
 export function getMcqOptions(q: Partial<MCQItem> | null | undefined): string[] {

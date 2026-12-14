@@ -1,5 +1,5 @@
 
-import { isNativeAndroid } from './nativeAndroid';
+import { isNativeAndroid, getApiUrl } from './nativeAndroid';
 
 export const getAvailableVoices = (): Promise<SpeechSynthesisVoice[]> => {
     if (!('speechSynthesis' in window)) {
@@ -323,20 +323,40 @@ export const replaceNumbersWithHindiWords = (text: string): string => {
 // Track the active TTS session so chunked playback can be cancelled cleanly.
 let activeTtsSessionId = 0;
 
-// Watchdog timer: if an utterance hasn't ended in 20 seconds, force-advance.
-// This replaces the old pause()/resume() keepAlive which was causing premature onend fires.
+// Watchdog timer: if an utterance hasn't ended in MAX_CHUNK_SECS, force-advance.
 let watchdogTimer: any = null;
+let startGuardTimer: any = null;
+let webKeepAliveTimer: any = null;
+let activeFallbackAudio: HTMLAudioElement | null = null;
 
 const clearWatchdog = () => {
     if (watchdogTimer) { clearTimeout(watchdogTimer); watchdogTimer = null; }
 };
 
+const clearWebTimers = () => {
+    if (startGuardTimer) { clearTimeout(startGuardTimer); startGuardTimer = null; }
+    if (webKeepAliveTimer) { clearInterval(webKeepAliveTimer); webKeepAliveTimer = null; }
+};
+
+const stopFallbackAudio = () => {
+    if (activeFallbackAudio) {
+        try {
+            activeFallbackAudio.onplaying = null;
+            activeFallbackAudio.onended = null;
+            activeFallbackAudio.onerror = null;
+            activeFallbackAudio.pause();
+            activeFallbackAudio.removeAttribute('src');
+            activeFallbackAudio.load();
+        } catch (_) {}
+        activeFallbackAudio = null;
+    }
+};
+
 // Each chunk may take up to MAX_CHUNK_SECS seconds to speak before we force-advance.
 const MAX_CHUNK_SECS = 60;
 
-// 40000 chars per chunk — effectively "read entire notes as one utterance".
-// Topics from notesSplitter are typically 100–400 chars, well within browser limits.
-// For very long blocks, the watchdog (60s) will force-advance if the engine stalls.
+// Web Chrome silently stalls/drops utterances > ~300 chars; 210 chars also fits /api/tts fallback cleanly.
+const MAX_WEB_CHUNK_LENGTH = 210;
 const MAX_CHUNK_LENGTH = 40000;
 
 /**
@@ -348,6 +368,7 @@ export const chunkTextForTts = (raw: string, maxLen: number = MAX_CHUNK_LENGTH):
     if (!text) return [];
     if (text.length <= maxLen) return [text];
 
+    const minSplit = maxLen <= 400 ? 15 : 40;
     const chunks: string[] = [];
     let remaining = text;
 
@@ -357,7 +378,7 @@ export const chunkTextForTts = (raw: string, maxLen: number = MAX_CHUNK_LENGTH):
         const sentenceMatch = win.match(/[।.!?][^।.!?]*$/);
         if (sentenceMatch && sentenceMatch.index !== undefined) {
             const idx = sentenceMatch.index + 1;
-            if (idx >= 40) return idx;
+            if (idx >= minSplit) return idx;
         }
         // 2. Mid-sentence punctuation / newlines
         const midPunct = Math.max(
@@ -366,10 +387,10 @@ export const chunkTextForTts = (raw: string, maxLen: number = MAX_CHUNK_LENGTH):
             win.lastIndexOf(','),
             win.lastIndexOf(':'),
         );
-        if (midPunct >= 40) return midPunct + 1;
+        if (midPunct >= minSplit) return midPunct + 1;
         // 3. Word boundary
         const space = win.lastIndexOf(' ');
-        if (space >= 40) return space + 1;
+        if (space >= minSplit) return space + 1;
         // 4. Hard cut
         return maxLen;
     };
@@ -384,6 +405,49 @@ export const chunkTextForTts = (raw: string, maxLen: number = MAX_CHUNK_LENGTH):
     return chunks;
 };
 
+const pickBestWebVoice = (
+    voices: SpeechSynthesisVoice[],
+    lang: string
+): SpeechSynthesisVoice | null => {
+    if (!voices || voices.length === 0) return null;
+    try {
+        const uri = localStorage.getItem('nst_preferred_voice_uri');
+        if (uri) {
+            const found = voices.find(v => v.voiceURI === uri);
+            if (found) return found;
+        }
+    } catch (_) {}
+
+    const lowerLang = (lang || '').toLowerCase();
+    if (lowerLang.startsWith('hi')) {
+        const hindiVoices = voices.filter(
+            v => v.lang.toLowerCase().startsWith('hi') || v.name.toLowerCase().includes('hindi')
+        );
+        if (hindiVoices.length > 0) {
+            return (
+                hindiVoices.find(v => /google/i.test(v.name) && v.lang.toLowerCase() === 'hi-in') ||
+                hindiVoices.find(v => /google/i.test(v.name) && v.lang.toLowerCase().startsWith('hi')) ||
+                hindiVoices.find(v => v.lang.toLowerCase() === 'hi-in') ||
+                hindiVoices.find(v => v.lang.toLowerCase().startsWith('hi')) ||
+                hindiVoices[0] ||
+                null
+            );
+        }
+    } else if (lowerLang.startsWith('en')) {
+        const enVoices = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
+        if (enVoices.length > 0) {
+            return (
+                enVoices.find(v => /google/i.test(v.name) && v.lang.toLowerCase() === 'en-in') ||
+                enVoices.find(v => v.lang.toLowerCase() === 'en-in') ||
+                enVoices.find(v => /google/i.test(v.name)) ||
+                enVoices[0] ||
+                null
+            );
+        }
+    }
+    return null;
+};
+
 export const speakText = async (
     text: string,
     voice?: SpeechSynthesisVoice | null,
@@ -393,18 +457,34 @@ export const speakText = async (
     onEnd?: () => void,
     onProgress?: (percent: number) => void
 ): Promise<SpeechSynthesisUtterance | null> => {
-    if (!('speechSynthesis' in window)) {
+    const isNative = isNativeAndroid();
+    const hasSpeechApi =
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        typeof SpeechSynthesisUtterance !== 'undefined';
+
+    // Stop any previous playback cleanly (only cancel speechSynthesis when active to avoid Chrome queue wedges)
+    activeTtsSessionId += 1;
+    const mySessionId = activeTtsSessionId;
+    clearWatchdog();
+    clearWebTimers();
+    stopFallbackAudio();
+
+    if (hasSpeechApi) {
+        try {
+            if (window.speechSynthesis.speaking || window.speechSynthesis.pending || isNative) {
+                window.speechSynthesis.cancel();
+            }
+            if (!isNative && window.speechSynthesis.paused) {
+                window.speechSynthesis.resume();
+            }
+        } catch (e) {
+            console.error("Error canceling speech:", e);
+        }
+    } else if (isNative) {
         console.warn('Text-to-speech not supported.');
         if (onEnd) onEnd();
         return null;
-    }
-
-    // Cancel any existing speech and clear watchdog
-    clearWatchdog();
-    try {
-        window.speechSynthesis.cancel();
-    } catch (e) {
-        console.error("Error canceling speech:", e);
     }
 
     let cleanText = stripHtml(text);
@@ -413,22 +493,12 @@ export const speakText = async (
         return null;
     }
 
-    // For Hindi reading, convert digit sequences to spoken Hindi words so the
-    // engine pronounces "2019" as "unnees sau unnees" (or "बीस सौ उन्नीस") instead
-    // of spelling it out letter-by-letter which sounds robotic.
-    //
-    // CRITICAL: If the text is primarily Devanagari script, we must use Devanagari
-    // number words (एक, दो, सौ, हजार…) — NOT Roman phonetics (ek, do, sau…).
-    // Mixing Roman words into Devanagari text causes the TTS engine to switch
-    // between Hindi and English pronunciation modes mid-sentence, producing the
-    // choppy "harsau / yebsab" artefact users reported.
+    // For Hindi reading, convert digit sequences to spoken Hindi words
     if ((lang || '').toLowerCase().startsWith('hi')) {
         try {
             if (isDevanagariText(cleanText)) {
-                // Pure/mostly Devanagari text → use Devanagari number words
                 cleanText = replaceNumbersWithDevanagariWords(cleanText);
             } else {
-                // Hinglish / Roman script → use phonetic Roman words
                 cleanText = replaceNumbersWithHindiWords(cleanText);
             }
         } catch (e) {
@@ -436,42 +506,16 @@ export const speakText = async (
         }
     }
 
-    // Resolve preferred voice
     let selectedVoice = voice || null;
-    if (!selectedVoice) {
+    if (!selectedVoice && hasSpeechApi) {
         try {
-             const voices = window.speechSynthesis.getVoices();
-             if (voices.length > 0) {
-                 const uri = localStorage.getItem('nst_preferred_voice_uri');
-                 if (uri) selectedVoice = voices.find(v => v.voiceURI === uri) || null;
-
-                 // Auto-select best Hindi voice when no preference is stored and lang is Hindi.
-                 // Priority: Google hi-IN > Google hi-* > Samsung/Microsoft hi-IN > any hi-IN > any Hindi
-                 if (!selectedVoice && (lang || '').toLowerCase().startsWith('hi')) {
-                     const hindiVoices = voices.filter(v =>
-                         v.lang.startsWith('hi') || v.name.toLowerCase().includes('hindi')
-                     );
-                     if (hindiVoices.length > 0) {
-                         selectedVoice =
-                             hindiVoices.find(v => /google/i.test(v.name) && v.lang === 'hi-IN') ||
-                             hindiVoices.find(v => /google/i.test(v.name) && v.lang.startsWith('hi')) ||
-                             hindiVoices.find(v => v.lang === 'hi-IN') ||
-                             hindiVoices.find(v => v.lang.startsWith('hi')) ||
-                             hindiVoices[0] ||
-                             null;
-                     }
-                 }
-             }
+            selectedVoice = pickBestWebVoice(window.speechSynthesis.getVoices(), lang);
         } catch (e) {
             console.warn("Failed to retrieve voices synchronously:", e);
         }
     }
 
-    // Bump session id — old chunk callbacks become no-ops
-    activeTtsSessionId += 1;
-    const mySessionId = activeTtsSessionId;
-
-    const effectiveMaxChunk = isNativeAndroid() ? 1600 : MAX_CHUNK_LENGTH;
+    const effectiveMaxChunk = isNative ? 1600 : MAX_WEB_CHUNK_LENGTH;
     const chunks = chunkTextForTts(cleanText, effectiveMaxChunk);
     if (chunks.length === 0) {
         if (onEnd) onEnd();
@@ -480,13 +524,111 @@ export const speakText = async (
 
     let firstStartFired = false;
     let lastUtterance: SpeechSynthesisUtterance | null = null;
+    let usingAudioFallback = false;
 
-    const speakChunk = (idx: number) => {
-        if (mySessionId !== activeTtsSessionId) { clearWatchdog(); return; }
+    const notifyStartOnce = () => {
+        if (!firstStartFired) {
+            firstStartFired = true;
+            if (onStart) onStart();
+        }
+    };
+
+    const speakAudioFallbackChunk = (idx: number) => {
+        if (mySessionId !== activeTtsSessionId) {
+            clearWatchdog();
+            clearWebTimers();
+            stopFallbackAudio();
+            return;
+        }
         if (idx >= chunks.length) {
             clearWatchdog();
+            clearWebTimers();
+            stopFallbackAudio();
             if (onEnd) onEnd();
             return;
+        }
+
+        stopFallbackAudio();
+        const shortLang = (lang || '').toLowerCase().startsWith('hi') ? 'hi' : 'en';
+        const ttsUrl = getApiUrl(
+            `/api/tts?lang=${encodeURIComponent(shortLang)}&q=${encodeURIComponent(chunks[idx])}`
+        );
+        const audio = new Audio(ttsUrl);
+        audio.playbackRate = Math.min(2.0, Math.max(0.6, Number.isFinite(rate) ? rate : 1.0));
+        activeFallbackAudio = audio;
+
+        let advanced = false;
+        const advanceNext = () => {
+            if (advanced || mySessionId !== activeTtsSessionId) return;
+            advanced = true;
+            clearWatchdog();
+            if (onProgress) {
+                const pct = Math.round(((idx + 1) / chunks.length) * 100);
+                try { onProgress(pct); } catch (_) {}
+            }
+            speakAudioFallbackChunk(idx + 1);
+        };
+
+        audio.onplaying = () => {
+            if (mySessionId !== activeTtsSessionId) return;
+            notifyStartOnce();
+        };
+        audio.onended = advanceNext;
+        audio.onerror = () => {
+            if (mySessionId !== activeTtsSessionId) return;
+            console.warn('[WebTTS Fallback] Audio chunk failed, skipping:', idx);
+            setTimeout(advanceNext, 120);
+        };
+
+        clearWatchdog();
+        watchdogTimer = setTimeout(advanceNext, 30000);
+
+        audio.play().catch((err) => {
+            if (mySessionId !== activeTtsSessionId) return;
+            console.warn('[WebTTS Fallback] Audio play blocked/failed:', err?.message || err);
+            clearWatchdog();
+            stopFallbackAudio();
+            if (!firstStartFired && onEnd) {
+                onEnd();
+            } else {
+                setTimeout(advanceNext, 150);
+            }
+        });
+    };
+
+    const switchToAudioFallback = (idx: number) => {
+        if (usingAudioFallback || mySessionId !== activeTtsSessionId || isNative) return;
+        usingAudioFallback = true;
+        clearWatchdog();
+        clearWebTimers();
+        if (hasSpeechApi) {
+            try { window.speechSynthesis.cancel(); } catch (_) {}
+        }
+        speakAudioFallbackChunk(idx);
+    };
+
+    const speakChunk = (idx: number) => {
+        if (mySessionId !== activeTtsSessionId) { clearWatchdog(); clearWebTimers(); return; }
+        if (usingAudioFallback) {
+            speakAudioFallbackChunk(idx);
+            return;
+        }
+        if (!hasSpeechApi) {
+            switchToAudioFallback(idx);
+            return;
+        }
+        if (idx >= chunks.length) {
+            clearWatchdog();
+            clearWebTimers();
+            if (onEnd) onEnd();
+            return;
+        }
+
+        // Re-check voices in case voiceschanged fired asynchronously after chunk 0
+        if (!selectedVoice) {
+            try {
+                selectedVoice = pickBestWebVoice(window.speechSynthesis.getVoices(), lang);
+            } catch (_) {}
         }
 
         const u = new SpeechSynthesisUtterance(chunks[idx]);
@@ -499,97 +641,140 @@ export const speakText = async (
         u.rate = rate;
         u.pitch = 1.0;
 
-        // Set a watchdog: if onend/onerror don't fire within MAX_CHUNK_SECS, force-advance.
         const armWatchdog = () => {
             clearWatchdog();
             watchdogTimer = setTimeout(() => {
-                if (mySessionId !== activeTtsSessionId) return;
+                if (mySessionId !== activeTtsSessionId || usingAudioFallback) return;
                 console.warn(`TTS watchdog fired for chunk ${idx} — forcing advance`);
                 try { window.speechSynthesis.cancel(); } catch (_) {}
-                // Small delay to let cancel flush, then go to next chunk
-                setTimeout(() => speakChunk(idx + 1), 200);
+                setTimeout(() => speakChunk(idx + 1), 150);
             }, MAX_CHUNK_SECS * 1000);
         };
 
         u.onstart = () => {
-            if (mySessionId !== activeTtsSessionId) return;
-            armWatchdog(); // reset watchdog on each chunk start
-            if (!firstStartFired) {
-                firstStartFired = true;
-                if (onStart) onStart();
+            if (mySessionId !== activeTtsSessionId || usingAudioFallback) return;
+            if (startGuardTimer) { clearTimeout(startGuardTimer); startGuardTimer = null; }
+            armWatchdog();
+            notifyStartOnce();
+
+            // Chrome Desktop/Android Web Speech workaround: keep engine alive past 15s
+            if (!isNative && !webKeepAliveTimer) {
+                webKeepAliveTimer = setInterval(() => {
+                    if (mySessionId !== activeTtsSessionId || usingAudioFallback) {
+                        clearWebTimers();
+                        return;
+                    }
+                    try {
+                        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+                            window.speechSynthesis.pause();
+                            window.speechSynthesis.resume();
+                        }
+                    } catch (_) {}
+                }, 10000);
             }
         };
 
         u.onend = () => {
-            if (mySessionId !== activeTtsSessionId) { clearWatchdog(); return; }
+            if (mySessionId !== activeTtsSessionId || usingAudioFallback) { clearWatchdog(); return; }
             clearWatchdog();
-            // Report progress after each chunk
             if (onProgress) {
                 const pct = Math.round(((idx + 1) / chunks.length) * 100);
                 try { onProgress(pct); } catch (_) {}
             }
-            // Small gap (50ms) between chunks — enough for the engine to reset without losing state
-            setTimeout(() => speakChunk(idx + 1), 50);
+            setTimeout(() => speakChunk(idx + 1), isNative ? 50 : 25);
         };
 
         u.onerror = (e: any) => {
             const err = (e?.error || '') as string;
-            // Always clear watchdog on any error event
             clearWatchdog();
-
-            if (mySessionId !== activeTtsSessionId) return;
+            if (mySessionId !== activeTtsSessionId || usingAudioFallback) return;
 
             if (err === 'interrupted' || err === 'canceled') {
-                // This chunk was cancelled by our own stopSpeech — just stop cleanly.
-                // Do NOT advance to next chunk; new session will handle it.
+                return;
+            }
+
+            if (
+                !isNative &&
+                (err === 'synthesis-unavailable' ||
+                    err === 'voice-unavailable' ||
+                    err === 'language-unavailable' ||
+                    err === 'audio-busy' ||
+                    err === 'not-allowed' ||
+                    err === 'synthesis-failed' ||
+                    err === 'network')
+            ) {
+                console.warn(`Web speechSynthesis error (${err}) — switching to audio fallback`);
+                switchToAudioFallback(idx);
                 return;
             }
 
             if (err === 'network') {
-                // Temporary network issue — retry same chunk once after a short delay
                 console.warn(`TTS network error on chunk ${idx}, retrying...`);
                 setTimeout(() => speakChunk(idx), 300);
                 return;
             }
 
-            // Any other real error: skip to next chunk so one bad segment doesn't kill the whole read
             console.error('Speech Error (TTS):', err || e);
             setTimeout(() => speakChunk(idx + 1), 100);
         };
 
         lastUtterance = u;
         try {
-            // Chrome Android bug: after cancel(), synthesis can stay in a paused/stuck
-            // state where speak() silently enqueues but never fires onstart.
-            // Calling resume() immediately before speak() un-sticks it.
             try { window.speechSynthesis.resume(); } catch (_) {}
             window.speechSynthesis.speak(u);
-            // On some Android WebViews the utterance can silently queue but not start.
-            // If onstart hasn't fired within 3s, try resume() again as a fallback.
-            setTimeout(() => {
-                if (mySessionId !== activeTtsSessionId) return;
-                if (!firstStartFired) {
-                    try { window.speechSynthesis.resume(); } catch (_) {}
-                }
-            }, 3000);
+
+            // On Web/In-App browsers, if speechSynthesis never fires onstart within 1.6s, switch to /api/tts MP3 fallback
+            if (!isNative && !firstStartFired && !startGuardTimer) {
+                startGuardTimer = setTimeout(() => {
+                    startGuardTimer = null;
+                    if (mySessionId !== activeTtsSessionId || firstStartFired || usingAudioFallback) return;
+                    const actuallySpeaking = (() => {
+                        try { return window.speechSynthesis.speaking; } catch { return false; }
+                    })();
+                    if (!actuallySpeaking) {
+                        console.warn('Web speechSynthesis silent/stuck — activating audio TTS fallback');
+                        switchToAudioFallback(idx);
+                    }
+                }, 1600);
+            } else if (isNative) {
+                setTimeout(() => {
+                    if (mySessionId !== activeTtsSessionId) return;
+                    if (!firstStartFired) {
+                        try { window.speechSynthesis.resume(); } catch (_) {}
+                    }
+                }, 3000);
+            }
         } catch (e) {
             console.error('Speech Synthesis Failed:', e);
             clearWatchdog();
             if (mySessionId !== activeTtsSessionId) return;
-            setTimeout(() => speakChunk(idx + 1), 100);
+            if (!isNative) {
+                switchToAudioFallback(idx);
+            } else {
+                setTimeout(() => speakChunk(idx + 1), 100);
+            }
         }
     };
 
-    // Longer initial delay (120ms) to ensure cancel() fully flushes before first chunk
-    setTimeout(() => speakChunk(0), 120);
+    if (!hasSpeechApi) {
+        switchToAudioFallback(0);
+    } else if (isNative) {
+        // Keep brief native flush delay for Android NstaTts plugin
+        setTimeout(() => speakChunk(0), 120);
+    } else {
+        // Call synchronously on web so mobile browsers keep the user-tap activation token!
+        speakChunk(0);
+    }
 
     return lastUtterance;
 };
 
 export const stopSpeech = () => {
-    if ('speechSynthesis' in window) {
-        activeTtsSessionId += 1;
-        clearWatchdog();
+    activeTtsSessionId += 1;
+    clearWatchdog();
+    clearWebTimers();
+    stopFallbackAudio();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
     }
 };

@@ -312,7 +312,7 @@ export default defineConfig({
         ],
       },
       injectManifest: {
-        globIgnores: ['**/*.map'],
+        globIgnores: ['**/*.map', 'data/mcq-bank/**'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
       },
     }),

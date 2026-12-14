@@ -123,6 +123,39 @@ function showExitToast(message: string): void {
   }, 1800);
 }
 
+export type NativeBackResult = boolean | 'AT_ROOT';
+export type NativeBackHandler = () => NativeBackResult;
+
+interface RegisteredBackEntry {
+  handler: NativeBackHandler;
+  priority: number;
+  seq: number;
+}
+
+const _nativeBackHandlers: RegisteredBackEntry[] = [];
+let _backHandlerSeq = 0;
+
+/**
+ * Registers a synchronous back-navigation handler for the Android hardware Back button.
+ * Higher priority runs first; among equal priorities, most-recently mounted runs first.
+ * Return `true` when 1 navigation step was popped, or `'AT_ROOT'` / `false` when at root.
+ */
+export function registerNativeBackHandler(
+  handler: NativeBackHandler,
+  priority = 0
+): () => void {
+  const entry: RegisteredBackEntry = {
+    handler,
+    priority,
+    seq: ++_backHandlerSeq,
+  };
+  _nativeBackHandlers.push(entry);
+  return () => {
+    const idx = _nativeBackHandlers.indexOf(entry);
+    if (idx >= 0) _nativeBackHandlers.splice(idx, 1);
+  };
+}
+
 let _initialized = false;
 
 async function enforceNonOverlappingStatusBar(color: string): Promise<void> {
@@ -141,7 +174,8 @@ async function enforceNonOverlappingStatusBar(color: string): Promise<void> {
  * - Forces StatusBar non-overlapping so app headers never collide with system clock/battery
  * - Syncs Android StatusBar color dynamically with <meta name="theme-color">
  * - Hides native splash screen smoothly after web app mounts
- * - Handles Android hardware Back button with history back + double-tap to exit
+ * - Handles Android hardware Back button step-by-step via registered app handlers,
+ *   showing double-tap exit prompt ONLY when at the root screen.
  */
 export function initNativeAndroid(): void {
   if (_initialized || !isNativeApp()) return;
@@ -177,23 +211,58 @@ export function initNativeAndroid(): void {
       });
   }, 350);
 
-  // 3. Handle Android hardware Back button cleanly
+  // 3. Handle Android hardware Back button deterministically without relying on
+  //    Chromium WebView history.back() (which skips non-user-gestured pushState entries).
   let lastBackPressedAt = 0;
   void CapApp.addListener('backButton', ({ canGoBack }) => {
-    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    document.dispatchEvent(escEvent);
-
-    if (canGoBack || window.history.length > 1) {
-      window.history.back();
+    // Consume full-screen media/HTML5 player first
+    if (document.fullscreenElement) {
+      lastBackPressedAt = 0;
+      void document.exitFullscreen().catch(() => {});
       return;
     }
 
+    // Run registered app back handlers in descending priority, newest-first on ties
+    const sorted = [..._nativeBackHandlers].sort((a, b) => {
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      return b.seq - a.seq;
+    });
+
+    let sawAtRoot = false;
+    for (const entry of sorted) {
+      try {
+        const res = entry.handler();
+        if (res === true) {
+          lastBackPressedAt = 0;
+          return;
+        }
+        if (res === 'AT_ROOT') {
+          sawAtRoot = true;
+          break;
+        }
+      } catch (err) {
+        console.warn('[NSTA NativeBack] handler error:', err);
+      }
+    }
+
+    // Fallback only if no React back handler is registered yet
+    if (!sawAtRoot && sorted.length === 0) {
+      const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      document.dispatchEvent(escEvent);
+      if (canGoBack) {
+        lastBackPressedAt = 0;
+        window.history.back();
+        return;
+      }
+    }
+
+    // Reached true root screen: require double-back within 2s to exit APK
     const now = Date.now();
     if (now - lastBackPressedAt < 2000) {
       void CapApp.exitApp();
     } else {
       lastBackPressedAt = now;
-      showExitToast('Press back again to exit NSTA');
+      showExitToast('App से बाहर निकलने के लिए एक बार और Back दबाएं');
     }
   });
 }

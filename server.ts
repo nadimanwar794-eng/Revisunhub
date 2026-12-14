@@ -3,9 +3,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   getOtpServiceStatus,
+  handleMobileOrIdLogin,
   handleSendGmailOtp,
+  handleVerifyAndResetPassword,
   handleVerifyGmailOtp,
 } from './server/gmailOtp.ts';
+import {
+  getCallServiceStatus,
+  handleCreateLiveKitToken,
+} from './server/livekitCall.ts';
+import { fetchTtsAudioChunk } from './server/ttsProxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,38 +43,43 @@ function getClientIp(req: express.Request): string {
   return req.socket?.remoteAddress || 'unknown';
 }
 
+function applyScopedCors(req: express.Request, res: express.Response): boolean {
+  const origin = req.headers.origin;
+  let allowed = false;
+  if (origin) {
+    if (ALLOWED_ORIGINS.has(origin)) {
+      allowed = true;
+    } else {
+      try {
+        const parsed = new URL(origin);
+        allowed =
+          parsed.protocol === 'https:' &&
+          (parsed.hostname.endsWith('.run.app') || parsed.hostname.endsWith('.vercel.app'));
+      } catch {
+        allowed = false;
+      }
+    }
+  }
+  if (allowed && origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return true;
+  }
+  return false;
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
   // Scoped CORS for /api/auth/* (supports web app, Vercel backend, and Capacitor Android APK)
   app.use('/api/auth', (req, res, next) => {
-    const origin = req.headers.origin;
-    let allowed = false;
-    if (origin) {
-      if (ALLOWED_ORIGINS.has(origin)) {
-        allowed = true;
-      } else {
-        try {
-          const parsed = new URL(origin);
-          allowed =
-            parsed.protocol === 'https:' &&
-            (parsed.hostname.endsWith('.run.app') || parsed.hostname.endsWith('.vercel.app'));
-        } catch {
-          allowed = false;
-        }
-      }
-    }
-    if (allowed && origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-    }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    if (req.method === 'OPTIONS') {
-      res.status(204).end();
-      return;
-    }
+    if (applyScopedCors(req, res)) return;
     next();
   });
 
@@ -85,6 +97,54 @@ async function startServer() {
   app.post('/api/auth/verify-otp', (req, res) => {
     const result = handleVerifyGmailOtp(req.body || {});
     res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/reset-password', async (req, res) => {
+    const result = await handleVerifyAndResetPassword(req.body || {});
+    res.status(result.status).json(result.body);
+  });
+
+  app.post('/api/auth/mobile-login', async (req, res) => {
+    const result = await handleMobileOrIdLogin(req.body || {}, getClientIp(req));
+    res.status(result.status).json(result.body);
+  });
+
+  // Scoped CORS & token endpoints for /api/call/* (LiveKit audio/video calls)
+  app.use('/api/call', (req, res, next) => {
+    if (applyScopedCors(req, res)) return;
+    next();
+  });
+
+  app.use('/api/call', express.json({ limit: '16kb' }));
+
+  app.get('/api/call/status', (_req, res) => {
+    res.json(getCallServiceStatus());
+  });
+
+  app.post('/api/call/token', async (req, res) => {
+    const result = await handleCreateLiveKitToken(
+      req.body || {},
+      req.headers.authorization,
+      getClientIp(req)
+    );
+    res.status(result.status).json(result.body);
+  });
+
+  // Web & in-app browser TTS audio fallback endpoint
+  app.use('/api/tts', (req, res, next) => {
+    if (applyScopedCors(req, res)) return;
+    next();
+  });
+
+  app.get('/api/tts', async (req, res) => {
+    const result = await fetchTtsAudioChunk(req.query?.q, req.query?.lang);
+    if (result.status !== 200 || !result.buffer) {
+      res.status(result.status).json({ ok: false, error: result.error || 'TTS failed' });
+      return;
+    }
+    res.setHeader('Content-Type', result.contentType || 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.status(200).send(result.buffer);
   });
 
   if (!IS_PROD) {

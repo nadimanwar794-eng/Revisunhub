@@ -111,7 +111,7 @@ export async function optimizeAndCompressVideo(
       } catch {}
     };
 
-    // Safety timeout: if compression takes more than 40 seconds, fall back safely
+    // Safety timeout: if compression takes more than 25 seconds, fall back safely
     const timeoutTimer = setTimeout(() => {
       console.warn('[Video Compressor] Compression timed out, using original file');
       cleanup();
@@ -122,7 +122,7 @@ export async function optimizeAndCompressVideo(
         reductionPercentage: 0,
         isCompressed: false,
       });
-    }, 45000);
+    }, 25000);
 
     video.onloadedmetadata = async () => {
       try {
@@ -260,7 +260,7 @@ export async function optimizeAndCompressVideo(
         };
 
         recorder.start(1000); // 1-second chunks
-        video.playbackRate = 2.0; // Play 2x speed in background to compress twice as fast!
+        video.playbackRate = 4.0; // Play 4x speed in background to compress much faster!
         video.play().then(() => {
           drawFrame();
         }).catch(() => {

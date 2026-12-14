@@ -1,4 +1,7 @@
 
+import { speakText, stopSpeech } from './textToSpeech';
+import { isNativeAndroid } from './nativeAndroid';
+
 interface TokenMap {
     start: number;
     end: number;
@@ -7,11 +10,14 @@ interface TokenMap {
 
 let currentUtterance: SpeechSynthesisUtterance | null = null;
 let currentMap: TokenMap[] = [];
+let highlighterGuardTimer: any = null;
 
 export const stopSpeaking = () => {
-    if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
+    if (highlighterGuardTimer) {
+        clearTimeout(highlighterGuardTimer);
+        highlighterGuardTimer = null;
     }
+    stopSpeech();
     clearHighlights();
     currentUtterance = null;
 };
@@ -131,52 +137,100 @@ export const speakWithHighlight = (
         return;
     }
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = rate;
-    utterance.lang = lang;
+    const detectedLang = /[\u0900-\u097F]/.test(text) ? 'hi-IN' : lang;
+    const hasSpeechApi =
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        typeof SpeechSynthesisUtterance !== 'undefined';
 
-    // Smart Language Detection
-    if (/[\u0900-\u097F]/.test(text)) {
-        utterance.lang = 'hi-IN';
+    if (!hasSpeechApi) {
+        void speakText(text, null, rate, detectedLang, undefined, () => {
+            clearHighlights();
+            if (onEnd) onEnd();
+        });
+        return;
     }
 
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = rate;
+    utterance.lang = detectedLang;
+
+    let started = false;
+    let fellBack = false;
+
+    const triggerFallback = () => {
+        if (fellBack || started) return;
+        fellBack = true;
+        if (highlighterGuardTimer) {
+            clearTimeout(highlighterGuardTimer);
+            highlighterGuardTimer = null;
+        }
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+        currentUtterance = null;
+        void speakText(text, null, rate, detectedLang, undefined, () => {
+            clearHighlights();
+            if (onEnd) onEnd();
+        });
+    };
+
+    utterance.onstart = () => {
+        started = true;
+        if (highlighterGuardTimer) {
+            clearTimeout(highlighterGuardTimer);
+            highlighterGuardTimer = null;
+        }
+    };
+
     utterance.onboundary = (event) => {
+        started = true;
         if (event.name === 'word') {
             const charIndex = event.charIndex;
-
-            // Find mapping that covers this charIndex
-            // Since map is sorted by start, we can optimize, but find is fast enough for page-level text
-            // We look for a token that *contains* the charIndex or is *nearest* after it.
-            // onboundary often points to the start of the word.
 
             const token = map.find(m => charIndex >= m.start && charIndex < m.end);
 
             if (token) {
-                // Clear previous
                 clearHighlights();
-
-                // Highlight current
                 token.span.classList.add('bg-yellow-300', 'text-black');
-                token.span.style.backgroundColor = '#fde047'; // yellow-300
+                token.span.style.backgroundColor = '#fde047';
                 token.span.style.color = 'black';
-
-                // Scroll into view if needed (throttled)
                 token.span.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
             }
         }
     };
 
     utterance.onend = () => {
+        if (fellBack) return;
+        if (highlighterGuardTimer) {
+            clearTimeout(highlighterGuardTimer);
+            highlighterGuardTimer = null;
+        }
         clearHighlights();
         currentUtterance = null;
         if (onEnd) onEnd();
     };
 
-    utterance.onerror = (e) => {
+    utterance.onerror = (e: any) => {
+        const err = (e?.error || '') as string;
+        if (err === 'interrupted' || err === 'canceled') return;
+        if (!started && !isNativeAndroid()) {
+            triggerFallback();
+            return;
+        }
         console.error("TTS Error:", e);
         stopSpeaking();
     };
 
     currentUtterance = utterance;
-    window.speechSynthesis.speak(utterance);
+    try {
+        window.speechSynthesis.speak(utterance);
+        if (!isNativeAndroid()) {
+            highlighterGuardTimer = setTimeout(() => {
+                if (!started && !window.speechSynthesis.speaking) {
+                    triggerFallback();
+                }
+            }, 1500);
+        }
+    } catch (e) {
+        triggerFallback();
+    }
 };

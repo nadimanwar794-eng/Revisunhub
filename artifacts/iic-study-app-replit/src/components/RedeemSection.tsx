@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Gift, ArrowRight, AlertCircle, CheckCircle, Map, ExternalLink, X } from 'lucide-react';
 import { User, SystemSettings, SubscriptionHistoryEntry } from '../types';
 import { SUBSCRIPTION_BONUS } from '../utils/levelSystem';
@@ -15,11 +15,39 @@ interface Props {
 }
 
 export const RedeemSection: React.FC<Props> = ({ user, onSuccess }) => {
-  const [code, setCode] = useState('');
+  const draftKey = `nst_redeem_draft_${user?.id || 'guest'}`;
+  const prevUserIdRef = useRef<string | undefined>(user?.id);
+  const [code, setCodeState] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(draftKey) || '';
+    } catch {
+      return '';
+    }
+  });
   const [status, setStatus] = useState<'IDLE' | 'LOADING' | 'SUCCESS' | 'ERROR'>('IDLE');
   const [msg, setMsg] = useState('');
   const [showUnlockPopup, setShowUnlockPopup] = useState(false);
   const [unlockedDetails, setUnlockedDetails] = useState<any>(null);
+
+  const setCode = (nextValue: string) => {
+    setCodeState(nextValue);
+    try {
+      if (nextValue) {
+        sessionStorage.setItem(draftKey, nextValue);
+      } else {
+        sessionStorage.removeItem(draftKey);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (prevUserIdRef.current !== user?.id) {
+      prevUserIdRef.current = user?.id;
+      try {
+        setCodeState(sessionStorage.getItem(`nst_redeem_draft_${user?.id || 'guest'}`) || '');
+      } catch {}
+    }
+  }, [user?.id]);
 
   const handleRedeem = async () => {
     const cleanCode = code.trim();
@@ -485,16 +513,38 @@ export const RedeemSection: React.FC<Props> = ({ user, onSuccess }) => {
             
             <div className="relative">
                 <input 
-                    type="text" 
-                    placeholder="Enter 20-digit Code..." 
+                    type="text"
+                    name="redeem_gift_code"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="go"
+                    data-no-longpress="true"
+                    style={{ userSelect: 'text', WebkitUserSelect: 'text' }}
+                    placeholder="Enter Gift / Redeem Code..." 
                     value={code}
-                    onChange={e => setCode(e.target.value)}
-                    className="w-full pl-4 pr-12 py-3 border-2 border-slate-100 rounded-xl font-mono text-slate-700 focus:outline-none focus:border-purple-500 transition-colors"
+                    onChange={e => {
+                        setCode(e.target.value);
+                        if (status === 'ERROR') {
+                            setStatus('IDLE');
+                            setMsg('');
+                        }
+                    }}
+                    onKeyDown={e => {
+                        if (e.key === 'Enter' && code.trim() && status !== 'LOADING') {
+                            e.preventDefault();
+                            handleRedeem();
+                        }
+                    }}
+                    className="w-full pl-4 pr-14 py-3 bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 rounded-xl font-mono text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-purple-500 transition-colors"
                 />
                 <button 
+                    type="button"
+                    aria-label="Redeem Code"
                     onClick={handleRedeem}
-                    disabled={status === 'LOADING' || !code}
-                    className="absolute right-2 top-2 bottom-2 bg-purple-600 text-white p-2 rounded-lg hover:bg-purple-700 disabled:opacity-50 transition-colors"
+                    disabled={status === 'LOADING' || !code.trim()}
+                    className="absolute right-2 top-2 bottom-2 bg-purple-600 text-white px-2.5 rounded-lg hover:bg-purple-700 disabled:opacity-50 transition-colors flex items-center justify-center"
                 >
                     <ArrowRight size={20} />
                 </button>

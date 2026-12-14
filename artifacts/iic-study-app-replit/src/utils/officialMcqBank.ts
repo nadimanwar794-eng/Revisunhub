@@ -1,6 +1,7 @@
 import { MCQItem, ClassLevel, SystemSettings } from '../types';
 import { parseMCQText, extractStatements } from './mcqParser';
 import { detectQuestionType } from './questionTypeDetector';
+import { getCachedDefaultMcqsForClass } from '../services/defaultQuestionBank';
 
 export interface SkipEntry {
   skipCount: number; // 1 = first skip, 2 = second skip, etc.
@@ -164,12 +165,25 @@ export function getOfficial100Mcqs(
   classLevel: string,
   dateStr = getTodayDateKey(),
   settings?: SystemSettings | null,
-  firebaseLessons?: any[]
+  firebaseLessons?: any[],
+  board?: string | null
 ): MCQItem[] {
   const normTarget = String(classLevel || '').trim().toLowerCase();
   const isCompetition = normTarget === 'competition' || normTarget === 'comp';
   const existingPool: MCQItem[] = [];
   const seenQuestions = new Set<string>();
+
+  const reqBoard = String(board || '').trim().toUpperCase();
+  const matchesBoardFilter = (itemBoard?: string | null): boolean => {
+    if (!reqBoard || reqBoard === 'ALL' || isCompetition) return true;
+    const b = String(itemBoard || '').trim().toUpperCase();
+    if (!b || b === 'ALL') return true;
+    if (reqBoard === 'BSEB') return b === 'BSEB';
+    if (reqBoard === 'CBSE' || reqBoard === 'NCERT_EN' || reqBoard === 'NCERT_HI' || reqBoard === 'NCERT') {
+      return b === 'CBSE' || b.startsWith('NCERT');
+    }
+    return true;
+  };
 
   // Ensure active settings (fallback to local cached nst_system_settings if props not yet loaded)
   let activeSettings: any = settings;
@@ -321,9 +335,9 @@ export function getOfficial100Mcqs(
         (Array.isArray(activeSettings?.customBooks) &&
           activeSettings.customBooks.some((b: any) => String(b.id).toLowerCase() === targetSub));
 
-      const isMatch = isCompetition
+      const isMatch = (isCompetition
         ? classTarget === 'competition' || classTarget === 'comp' || classTarget === 'all' || !classTarget || isCompetitionSubject
-        : classTarget === normTarget || classTarget === 'all';
+        : classTarget === normTarget || classTarget === 'all') && matchesBoardFilter(hw.board);
 
       if (isMatch) {
         let foundAny = false;
@@ -359,9 +373,9 @@ export function getOfficial100Mcqs(
     for (const entry of activeSettings.lucentNotes) {
       if (!entry) continue;
       const entryCls = String(entry.classLevel || 'COMPETITION').trim().toLowerCase();
-      const isMatch = isCompetition
+      const isMatch = (isCompetition
         ? entryCls === 'competition' || entryCls === 'comp' || !entry.classLevel
-        : entryCls === normTarget;
+        : entryCls === normTarget) && matchesBoardFilter(entry.board);
 
       if (isMatch && Array.isArray(entry.pages)) {
         for (const page of entry.pages) {
@@ -397,9 +411,9 @@ export function getOfficial100Mcqs(
     for (const l of firebaseLessons) {
       if (!l) continue;
       const lCls = String(l.classLevel || '').trim().toLowerCase();
-      const isMatch = isCompetition
+      const isMatch = (isCompetition
         ? lCls === 'competition' || lCls === 'comp' || !lCls
-        : lCls === normTarget;
+        : lCls === normTarget) && matchesBoardFilter(l.board);
       if (isMatch) {
         const qs = Array.isArray(l.mcqs)
           ? l.mcqs
@@ -455,7 +469,13 @@ export function getOfficial100Mcqs(
         const isMatch = isCompetition
           ? kLower.includes('competition') || kLower.includes('comp') || kLower.includes('lucent') || kLower.includes('sangrah') || kLower.includes('speedy')
           : kLower.includes(`_${normTarget}_`) || kLower.includes(`_${normTarget}-`) || kLower.endsWith(`_${normTarget}`) || kLower.includes(normTarget);
-        if (isMatch || isCompetition) {
+        const matchesKeyBoard = (() => {
+          if (!reqBoard || reqBoard === 'ALL' || isCompetition) return true;
+          if (kLower.includes('_bseb_')) return reqBoard === 'BSEB';
+          if (kLower.includes('_cbse_') || kLower.includes('_ncert_')) return reqBoard !== 'BSEB';
+          return true;
+        })();
+        if ((isMatch || isCompetition) && matchesKeyBoard) {
           const raw = localStorage.getItem(k);
           if (raw) {
             try {
@@ -605,6 +625,19 @@ export function getOfficial100Mcqs(
     }
   } catch {}
 
+  // 12. Default CBSE & BSEB Class 6-12 Question Bank (+ Admin ZIP Imports)
+  // Always combines with newly added MCQs above (deduplicated by question text)
+  if (!isCompetition) {
+    try {
+      const defaultBankQs = getCachedDefaultMcqsForClass(classLevel, board);
+      if (defaultBankQs.length > 0) {
+        defaultBankQs.forEach(addUnique);
+      }
+    } catch (e) {
+      console.warn('Error loading cached default MCQ bank:', e);
+    }
+  }
+
   // Strictly only real MCQs from the app (no dummy or procedural questions)
   if (existingPool.length === 0) {
     return [];
@@ -619,8 +652,9 @@ export function getOfficial100Mcqs(
   // - Only after all questions in the master pool have been served does the cycle repeat
   //   for spaced repetition and revision.
 
-  // Stable master shuffle of the pool for this class
-  const masterSeed = `nst_master_pool_order_v4_${normTarget}`;
+  // Stable master shuffle of the pool for this class (+ optional board)
+  const boardSeedTag = board ? `_${String(board).trim().toLowerCase()}` : '';
+  const masterSeed = `nst_master_pool_order_v5_${normTarget}${boardSeedTag}`;
   const masterRand = createMulberry32(masterSeed);
   const masterPool = seededShuffle(existingPool, masterRand);
 

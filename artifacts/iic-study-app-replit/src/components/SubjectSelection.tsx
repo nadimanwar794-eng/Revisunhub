@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { ClassLevel, Subject, Stream, Board, SystemSettings, LucentNoteEntry, HomeworkItem } from '../types';
 import { getSubjectsList } from '../constants';
 import { Calculator, FlaskConical, Languages, Globe2, BookMarked, History, TrendingUp, Briefcase, Landmark, Feather, Home, HeartPulse, Activity, Cpu, ChevronRight } from 'lucide-react';
@@ -6,6 +6,14 @@ import type { ContentIndexMap } from '../firebase';
 import { useAppTheme } from '../utils/themeContext';
 import { computeSubjectStats, computeHwSubjectStats, type SubjectLessonStats } from '../utils/subjectProgressStore';
 import { formatDuration } from '../utils/routineAutoTrack';
+import {
+  getCachedDefaultLessons,
+  defaultLessonsToLucentEntries,
+  getManifestStatsForClass,
+  rawSubjectAliasesForAppSubject,
+  normalizeRawSubjectToAppId,
+  DEFAULT_BANK_UPDATED_EVENT,
+} from '../services/defaultQuestionBank';
 
 interface Props {
   classLevel: ClassLevel;
@@ -190,6 +198,18 @@ export const SubjectSelection: React.FC<Props> = ({
   const isCompetition = classLevel === 'COMPETITION';
   const isSchoolClass = !isCompetition && ['6','7','8','9','10','11','12'].includes(String(classLevel));
 
+  const [bankVer, setBankVer] = useState(0);
+  useEffect(() => {
+    const onUpdate = () => setBankVer((v) => v + 1);
+    window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onUpdate);
+    return () => window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onUpdate);
+  }, []);
+
+  const manifestClassStats = useMemo(() => {
+    if (!isSchoolClass) return null;
+    return getManifestStatsForClass(String(classLevel), currentBoard);
+  }, [isSchoolClass, classLevel, currentBoard, bankVer]);
+
   const tier = isPremium && subscriptionLevel === 'ULTRA'
     ? 'ultra'
     : isPremium && subscriptionLevel === 'BASIC'
@@ -202,15 +222,27 @@ export const SubjectSelection: React.FC<Props> = ({
   const subjectProgressMap = useMemo(() => {
     const map: Record<string, SubjectLessonStats> = {};
 
-    if (isSchoolClass && lucentNotes.length > 0) {
+    if (isSchoolClass) {
       subjects.forEach(subject => {
-        const lessons = lucentNotes.filter(n =>
+        const adminLessons = (lucentNotes || []).filter(n =>
           String((n as any).classLevel) === String(classLevel) &&
           (n.subject || '').toLowerCase().trim() === subject.id.toLowerCase().trim() &&
           (!(n as any).board || (n as any).board === currentBoard)
         ) as LucentNoteEntry[];
-        if (lessons.length > 0) {
-          map[subject.id] = computeSubjectStats(lessons);
+
+        const defaultEntries = defaultLessonsToLucentEntries(
+          getCachedDefaultLessons(String(classLevel), currentBoard, subject.id),
+          currentBoard
+        ).map(e => ({ ...e, subject: subject.id }));
+
+        const seenIds = new Set(adminLessons.map(l => l.id));
+        const mergedLessons = [
+          ...adminLessons,
+          ...defaultEntries.filter(d => !seenIds.has(d.id)),
+        ];
+
+        if (mergedLessons.length > 0) {
+          map[subject.id] = computeSubjectStats(mergedLessons);
         }
       });
     } else if (isCompetition) {
@@ -236,7 +268,7 @@ export const SubjectSelection: React.FC<Props> = ({
     }
 
     return map;
-  }, [subjects, lucentNotes, classLevel, currentBoard, isSchoolClass, isCompetition, settings]);
+  }, [subjects, lucentNotes, classLevel, currentBoard, isSchoolClass, isCompetition, settings, bankVer]);
 
   return (
     <div className="animate-in fade-in slide-in-from-right-8 duration-500 mt-0 pt-0">
@@ -324,6 +356,21 @@ export const SubjectSelection: React.FC<Props> = ({
             borderStyle: listCardBorder ? 'solid' : undefined,
           } : undefined;
 
+          const defaultMcqTotal = (() => {
+            if (!isSchoolClass || !manifestClassStats?.bySubject) return 0;
+            const aliases = rawSubjectAliasesForAppSubject(subject.id, String(classLevel));
+            let sum = 0;
+            const seenSubKeys = new Set<string>();
+            aliases.forEach((raw) => {
+              const appKey = normalizeRawSubjectToAppId(raw);
+              if (!seenSubKeys.has(appKey) && manifestClassStats.bySubject[appKey]) {
+                seenSubKeys.add(appKey);
+                sum += manifestClassStats.bySubject[appKey].mcqs || 0;
+              }
+            });
+            return sum;
+          })();
+
           return (
             <button
               key={subject.id}
@@ -338,7 +385,14 @@ export const SubjectSelection: React.FC<Props> = ({
                   <SubjectIcon icon={subject.icon} className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="nst-card-title font-black text-base truncate">{subject.name}</h3>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h3 className="nst-card-title font-black text-base truncate">{subject.name}</h3>
+                    {defaultMcqTotal > 0 && (
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 border border-emerald-500/30 shrink-0">
+                        🎯 {defaultMcqTotal.toLocaleString()} MCQs
+                      </span>
+                    )}
+                  </div>
 
                   {/* Lesson progress bar (school subjects + competition books) */}
                   {lessonProgress ? (

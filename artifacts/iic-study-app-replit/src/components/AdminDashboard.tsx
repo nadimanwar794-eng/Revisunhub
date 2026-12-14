@@ -58,6 +58,7 @@ import { AdminLucentMediaModal } from './AdminLucentMediaModal';
 import { getLocalErrors } from '../utils/errorLogger';
 import { uploadImageToImgBB } from '../services/imgbbService';
 import { resolveTelegramUrl } from '../services/telegramStorageService';
+import { BottomNavAnimationControl } from './admin/BottomNavAnimationControl';
 // @ts-ignore
 import JSZip from 'jszip';
 import { Document, Page, pdfjs } from 'react-pdf';
@@ -1087,6 +1088,10 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
       aiInstruction: '',
       marqueeLines: ["Welcome to Leon karo ONLINE CLASSES"],
       liveMessage1: '', liveMessage2: '',
+      bannerConfig: {
+          top: { text: 'Experience the power of AI-driven education.', enabled: false, autoHideSeconds: 0, bgColor: '#dc2626', textColor: '#ffffff' },
+          bottom: { text: 'Start learning today!', enabled: false, autoHideSeconds: 0, bgColor: '#2563eb', textColor: '#ffffff' }
+      },
       wheelRewards: [0,1,2,5],
       chatCost: 1, dailyReward: 3, signupBonus: 50,
       isChatEnabled: true, isGameEnabled: true, allowSignup: true, showGoogleLogin: true, loginMessage: '',
@@ -2671,10 +2676,17 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
               try {
                   await saveSystemSettings(settingsToSave);
 
-                  // SAVE TO GLOBAL RTDB (Secure Recovery Path)
+                  // SAVE TO FIRESTORE SECURE BACKUP + OPTIONAL RTDB MIRROR
+                  saveSecureKeys(settingsToUse.groqApiKeys || []).catch(() => {});
                   set(ref(rtdb, 'secure_keys/list'), settingsToUse.groqApiKeys || [])
-                    .then(() => console.log("✅ Keys secured in Global Recovery Path"))
-                    .catch(e => console.error("Key Backup Error:", e));
+                    .catch(e => {
+                      const msg = String(e?.code || e?.message || e || '');
+                      if (msg.includes('PERMISSION_DENIED') || msg.includes('permission_denied')) {
+                        console.warn('[AdminDashboard] RTDB secure_keys backup skipped (PERMISSION_DENIED) — saved in Firestore.');
+                      } else {
+                        console.warn('Key Backup Notice:', msg);
+                      }
+                    });
 
                   adminToast.success("✅ Settings cloud pe save ho gaye!");
                   logAdminAction('SETTINGS_UPDATE', 'System settings updated', currentUser);
@@ -7101,9 +7113,19 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
               <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200 shrink-0"><ArrowLeft size={20} /></button>
               <div className="flex-1">
                 <h3 className="text-xl font-black text-slate-800">Animations & Effects</h3>
-                <p className="text-xs text-slate-500">Level Animation Speed + Top Bar & Profile Card — 80+ animations, 100+ colors</p>
+                <p className="text-xs text-slate-500">Bottom Navigation Active Effects, Level Animation Speed + Top Bar & Profile Card</p>
               </div>
             </div>
+
+            {/* ── BOTTOM NAVIGATION ACTIVE BUTTON ANIMATION (3 MODES + SWITCH LIGHTING) ── */}
+            <BottomNavAnimationControl
+              activeStyle={localSettings.bottomNavAnimStyle || 'PILL_GLOW'}
+              lightColor={localSettings.bottomNavLightColor || ''}
+              onChangeStyle={(style) => setLocalSettings({ ...localSettings, bottomNavAnimStyle: style })}
+              onChangeLightColor={(color) => setLocalSettings({ ...localSettings, bottomNavLightColor: color })}
+              onSave={() => handleSaveSettings(localSettings)}
+              isSaving={isSettingsSaving}
+            />
 
             {/* ── LEVEL ANIMATION SPEED CONTROLLER ── */}
             {(() => {
@@ -7733,7 +7755,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                   <span className="text-[10px] font-bold text-red-600">{localSettings.bannerConfig?.top?.enabled ? 'VISIBLE' : 'HIDDEN'}</span>
                                   <input
                                       type="checkbox"
-                                      checked={localSettings.bannerConfig?.top?.enabled ?? true}
+                                      checked={localSettings.bannerConfig?.top?.enabled ?? false}
                                       onChange={e => setLocalSettings({ ...localSettings, bannerConfig: { ...(localSettings.bannerConfig || {} as any), top: { ...(localSettings.bannerConfig?.top || {} as any), enabled: e.target.checked } } })}
                                       className="w-5 h-5 accent-red-600"
                                   />
@@ -7782,7 +7804,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                   <span className="text-[10px] font-bold text-blue-600">{localSettings.bannerConfig?.bottom?.enabled ? 'VISIBLE' : 'HIDDEN'}</span>
                                   <input
                                       type="checkbox"
-                                      checked={localSettings.bannerConfig?.bottom?.enabled ?? true}
+                                      checked={localSettings.bannerConfig?.bottom?.enabled ?? false}
                                       onChange={e => setLocalSettings({ ...localSettings, bannerConfig: { ...(localSettings.bannerConfig || {} as any), bottom: { ...(localSettings.bannerConfig?.bottom || {} as any), enabled: e.target.checked } } })}
                                       className="w-5 h-5 accent-blue-600"
                                   />
@@ -8120,6 +8142,88 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           <div className="grid grid-cols-2 gap-3">
                               <div><label className="text-xs font-bold uppercase text-slate-600">App Short Name</label><input type="text" value={localSettings.appShortName || 'IIC'} onChange={e => setLocalSettings({...localSettings, appShortName: e.target.value})} className="w-full p-3 border rounded-xl" placeholder="IIC" /></div>
                               <div><label className="text-xs font-bold uppercase text-slate-600">AI Assistant Name</label><input type="text" value={localSettings.aiName || 'IIC AI'} onChange={e => setLocalSettings({...localSettings, aiName: e.target.value})} className="w-full p-3 border rounded-xl" placeholder="IIC AI" /></div>
+                          </div>
+
+                          {/* APK DOWNLOAD POPUP FOR WEB / LINK USERS */}
+                          <div className="bg-gradient-to-br from-indigo-50 to-violet-50 border border-indigo-200 rounded-2xl p-4 space-y-3">
+                              <div className="flex items-center justify-between gap-3">
+                                  <div>
+                                      <h4 className="text-xs font-black uppercase text-indigo-800">📲 APK Download Popup (Link Users)</h4>
+                                      <p className="text-[10px] text-indigo-700 mt-0.5">
+                                          Jab koi browser/link se app kholega (APK me nahi), to ek baar APK download popup dikhega.
+                                      </p>
+                                  </div>
+                                  <button
+                                      type="button"
+                                      onClick={() =>
+                                          setLocalSettings({
+                                              ...localSettings,
+                                              apkDownloadPopupEnabled: localSettings.apkDownloadPopupEnabled === false ? true : false,
+                                          })
+                                      }
+                                      className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-colors shrink-0 ${
+                                          localSettings.apkDownloadPopupEnabled !== false
+                                              ? 'bg-emerald-600 text-white border-emerald-700'
+                                              : 'bg-white text-slate-500 border-slate-300'
+                                      }`}
+                                  >
+                                      {localSettings.apkDownloadPopupEnabled !== false ? 'Popup ON' : 'Popup OFF'}
+                                  </button>
+                              </div>
+
+                              <div>
+                                  <label className="text-[11px] font-bold uppercase text-indigo-800 block mb-1">
+                                      APK Download Link (Direct .apk URL / Drive / GitHub)
+                                  </label>
+                                  <input
+                                      type="url"
+                                      value={localSettings.apkDownloadUrl || ''}
+                                      onChange={e => setLocalSettings({ ...localSettings, apkDownloadUrl: e.target.value })}
+                                      placeholder="https://github.com/.../NSTA.apk"
+                                      className="w-full p-3 bg-white border border-indigo-200 rounded-xl text-sm text-slate-800 outline-none focus:border-indigo-500"
+                                  />
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div>
+                                      <label className="text-[11px] font-bold uppercase text-indigo-800 block mb-1">
+                                          Popup Heading
+                                      </label>
+                                      <input
+                                          type="text"
+                                          value={localSettings.apkDownloadTitle || ''}
+                                          onChange={e => setLocalSettings({ ...localSettings, apkDownloadTitle: e.target.value })}
+                                          placeholder="Install & Unlock Full Potential"
+                                          className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl text-xs text-slate-800 outline-none focus:border-indigo-500"
+                                      />
+                                  </div>
+                                  <div>
+                                      <label className="text-[11px] font-bold uppercase text-indigo-800 block mb-1">
+                                          Popup Message (Optional)
+                                      </label>
+                                      <input
+                                          type="text"
+                                          value={localSettings.apkDownloadSubtitle || ''}
+                                          onChange={e => setLocalSettings({ ...localSettings, apkDownloadSubtitle: e.target.value })}
+                                          placeholder="Download official Android APK for fast & full features."
+                                          className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl text-xs text-slate-800 outline-none focus:border-indigo-500"
+                                      />
+                                  </div>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-1">
+                                  <span className="text-[10px] text-indigo-700 font-medium">
+                                      Link khali rakhne par popup nahi dikhega.
+                                  </span>
+                                  <button
+                                      type="button"
+                                      onClick={() => handleSaveSettings(localSettings)}
+                                      disabled={isSettingsSaving}
+                                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition-colors disabled:opacity-60"
+                                  >
+                                      {isSettingsSaving ? 'Saving...' : 'Save APK Link'}
+                                  </button>
+                              </div>
                           </div>
 
                           {/* === Custom Books — admin can add new "Sar Sangrah / Speedy" jaisi books ===
@@ -8962,8 +9066,8 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                   const newSettings = { ...localSettings, geminiApiKeys: newKeys };
                                   setLocalSettings(newSettings);
                                   await saveSystemSettings(newSettings);
-                                  // Sync to secure_keys/gemini for persistence
-                                  set(ref(rtdb, 'secure_keys/gemini'), newKeys);
+                                  // Optional RTDB mirror (ignore PERMISSION_DENIED safely since Firestore already saved)
+                                  set(ref(rtdb, 'secure_keys/gemini'), newKeys).catch(() => {});
                                   setNewGeminiKey('');
                                 }}
                                 className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700"
@@ -8985,7 +9089,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                       const newSettings = { ...localSettings, geminiApiKeys: newKeys };
                                       setLocalSettings(newSettings);
                                       await saveSystemSettings(newSettings);
-                                      set(ref(rtdb, 'secure_keys/gemini'), newKeys);
+                                      set(ref(rtdb, 'secure_keys/gemini'), newKeys).catch(() => {});
                                     }}
                                     className="text-red-500 hover:text-red-700"
                                   >
@@ -12810,6 +12914,27 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                           ...(localSettings.classMcqs || {}),
                                           [key]: mcqs,
                                       },
+                                  };
+                                  setLocalSettings(newSettings);
+                                  handleSaveSettings(newSettings);
+                              }}
+                              onSaveBundleMeta={(bundle) => {
+                                  const existing = localSettings.customQuestionBankBundles || [];
+                                  const nextBundles =
+                                      bundle.mode === 'REPLACE_CUSTOM'
+                                          ? [bundle]
+                                          : [...existing, bundle];
+                                  const newSettings = {
+                                      ...localSettings,
+                                      customQuestionBankBundles: nextBundles,
+                                  };
+                                  setLocalSettings(newSettings);
+                                  handleSaveSettings(newSettings);
+                              }}
+                              onClearBundles={() => {
+                                  const newSettings = {
+                                      ...localSettings,
+                                      customQuestionBankBundles: [],
                                   };
                                   setLocalSettings(newSettings);
                                   handleSaveSettings(newSettings);
@@ -23545,6 +23670,27 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                   ...(localSettings.classMcqs || {}),
                   [key]: mcqs,
                 },
+              };
+              setLocalSettings(newSettings);
+              handleSaveSettings(newSettings);
+            }}
+            onSaveBundleMeta={(bundle) => {
+              const existing = localSettings.customQuestionBankBundles || [];
+              const nextBundles =
+                bundle.mode === 'REPLACE_CUSTOM'
+                  ? [bundle]
+                  : [...existing, bundle];
+              const newSettings = {
+                ...localSettings,
+                customQuestionBankBundles: nextBundles,
+              };
+              setLocalSettings(newSettings);
+              handleSaveSettings(newSettings);
+            }}
+            onClearBundles={() => {
+              const newSettings = {
+                ...localSettings,
+                customQuestionBankBundles: [],
               };
               setLocalSettings(newSettings);
               handleSaveSettings(newSettings);

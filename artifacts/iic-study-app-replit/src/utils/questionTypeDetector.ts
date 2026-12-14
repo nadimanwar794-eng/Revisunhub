@@ -526,7 +526,11 @@ export function extractMatchColumns(questionText: string, statements?: string[])
  */
 export function extractChronology(questionText: string, options?: string[]): { isChronology: boolean; steps?: string[] } {
   const isChronoTrigger = /(?:कालानुक्रम|कालक्रम|सही\s+क्रम|कालक्रमानुसार|chronological|chronology|chronological\s+order|घटनाओं\s+का\s+क्रम|आरोही\s+क्रम|अवरोही\s+क्रम|पहले\s+से\s+बाद)/i.test(questionText);
-  const optionsHaveArrows = options?.some(opt => /→|\\rightarrow|->|>|\b[1-4]\s*,\s*[1-4]\s*,\s*[1-4]\b/i.test(opt));
+  // Require real multi-step sequence arrows (2+ arrows) or 3+ numbered items, never single math ">" like "D > 0" or "a > 0"
+  const optionsHaveArrows = options?.some(opt =>
+    /(?:→|\\rightarrow|->).*?(?:→|\\rightarrow|->)/.test(opt) ||
+    /\b[1-4]\s*(?:,|→|->|>)\s*[1-4]\s*(?:,|→|->|>)\s*[1-4]\b/.test(opt)
+  );
 
   return {
     isChronology: isChronoTrigger || Boolean(optionsHaveArrows),
@@ -536,13 +540,14 @@ export function extractChronology(questionText: string, options?: string[]): { i
 /**
  * Detects Data Sufficiency questions
  */
-export function extractDataSufficiency(questionText: string, options?: string[]): boolean {
-  const isDsTrigger = /(?:आंकड़ों\s+की\s+पर्याप्तता|डेटा\s+पर्याप्तता|data\s+sufficiency|पर्याप्त\s+है|पर्याप्त\s+हैं)/i.test(questionText);
+export function extractDataSufficiency(questionText: string, options?: string[], stmtsCount = 0): boolean {
+  const hasExplicitDsPhrase = /(?:आंकड़ों\s+की\s+पर्याप्तता|डेटा\s+पर्याप्तता|data\s+sufficiency)/i.test(questionText);
   const optionsHaveSufficiency = options?.some(opt =>
     /(?:कथन\s*[I1]\s*(?:अकेले|उत्तर\s+देने\s+के\s+लिए)?\s*पर्याप्त|statement\s*[1I]\s*(?:alone)?\s*is\s*sufficient|दोनों\s+कथन\s+मिलकर\s+पर्याप्त|कथन\s*II\s*पर्याप्त)/i.test(opt)
   );
+  const hasStatementSufficiencyPrompt = stmtsCount >= 2 && /(?:पर्याप्त\s+है|पर्याप्त\s+हैं|is\s+sufficient|are\s+sufficient)/i.test(questionText);
 
-  return isDsTrigger || Boolean(optionsHaveSufficiency);
+  return hasExplicitDsPhrase || Boolean(optionsHaveSufficiency) || hasStatementSufficiencyPrompt;
 }
 
 export function extractCaseStudy(questionText: string, explicitCaseStudy = false): { passage?: string; cleanedQuestion: string } | null {
@@ -552,7 +557,9 @@ export function extractCaseStudy(questionText: string, explicitCaseStudy = false
     .replace(/\r\n?/g, '\n')
     .trim();
   const passageQuestionLead = /(?:प्रश्न\s*[:：.]?|Q(?:uestion)?\s*[:.]?|(?:उपर्युक्त|उपरोक्त|इस|दिए गए)\s+गद्यांश|गद्यांश\s+(?:के\s+(?:अनुसार|आधार)|को\s*पढ़कर)|(?:based on|according to)\s+(?:the\s+)?passage)/i;
-  const marker = /<PASSAGE>|\[गद्यांश\]|\[CASE_STUDY\]|\[पैसेज\]|गद्यांश\s*[:：.\-]?|पैसेज\s*[:：.\-]?|अपठित\s+गद्यांश\s*[:：.\-]?|निर्देश[^\n]*(?:गद्यांश|पैसेज|Passage)|Passage\s*[:：.\-]?|Comprehension\s*[:：.\-]?|Case\s*Study\s*[:：.\-]?/i.exec(normalized);
+  // Explicit tags anywhere, OR line-start Passage/Case Study/गद्यांश headings with a mandatory delimiter (: / - / newline)
+  // Never match ordinary mid-sentence words like "air passages", "Passage cells", "water passage", "passage by both Houses".
+  const marker = /<PASSAGE>|\[गद्यांश\]|\[CASE_STUDY\]|\[पैसेज\]|(?:^|\n)\s*(?:गद्यांश|पैसेज|अपठित\s+गद्यांश|Passage|Comprehension|Case\s*Study)\s*[:：\-–—]\s+|(?:^|\n)\s*निर्देश[^\n]*(?:गद्यांश|पैसेज|Passage)\s*[:：\-–—]?/i.exec(normalized);
 
   if (marker) {
     const passageStart = marker.index + marker[0].length;
@@ -696,21 +703,24 @@ export function detectQuestionType(q: Partial<MCQItem>): {
   const isChrono = explicitType === 'CHRONOLOGICAL' || chrono.isChronology;
 
   // Check Data Sufficiency
-  const isDS = explicitType === 'DATA_SUFFICIENCY' || extractDataSufficiency(qText, options);
+  const isDS = explicitType === 'DATA_SUFFICIENCY' || extractDataSufficiency(qText, options, stmts.length);
 
   // Check Case Study
   const caseData = extractCaseStudy(qText, explicitType === 'CASE_STUDY');
   const isCase = explicitType === 'CASE_STUDY' || Boolean(q.passage) || caseData !== null || (
-    /(?:गद्यांश\s*(?:को\s*पढ़कर|के\s*आधार\s*पर)|read\s+the\s+passage|case\s+study)/i.test(qText)
+    /(?:गद्यांश\s*(?:को\s*पढ़कर|के\s*आधार\s*पर)|read\s+the\s+(?:following\s+)?passage|based\s+on\s+the\s+case\s*study)/i.test(qText)
   );
 
   // Check Negative / NOT trap
   const isNegative = hasNegativeTrap(qText);
 
-  // Check Multi-Statement
+  // Check Multi-Statement (require >= 2 selector options so math options like "केवल 1", "केवल 20 सेमी" never trigger)
+  const stmtSelectorOptCount = options.filter(opt =>
+    /^(?:\([a-dA-D]\)\s*)?(?:केवल\s*(?:कथन\s*)?[1-4](?:\s*(?:,|और|तथा|व)\s*[1-4])*|Only\s*(?:statement\s*)?(?:[1-4]|I{1,3})\b(?![\d/])(?:\s*(?:,|and)\s*(?:[1-4]|I{1,3})\b)*|[1-4]\s*(?:और|व|तथा|and)\s*[1-4]\s*(?:दोनों|both)|Both\s*(?:1|I)\s*and\s*(?:2|II)|न\s*तो\s*[1I]\s*(?:और\s*)?न\s*(?:ही\s*)?[2II]|Neither\s*(?:1|I)\s*nor\s*(?:2|II))$/i.test((opt || '').trim())
+  ).length;
   const hasMultipleStatements = stmts.length >= 2 || (
     /(?:निम्नलिखित\s+कथनों\s+पर\s+विचार|consider\s+the\s+following\s+statements)/i.test(qText)
-  ) || options.some(opt => /(?:केवल\s*[12]|1\s*और\s*2\s*दोनों|Only\s*[12]|Neither\s*1\s*nor\s*2)/i.test(opt));
+  ) || stmtSelectorOptCount >= 2;
 
   let finalType: MCQQuestionType = 'DIRECT_MCQ';
 

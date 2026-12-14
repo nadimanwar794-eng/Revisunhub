@@ -1532,6 +1532,12 @@ export interface SystemSettings {
   };
   latestVersion?: string; // NEW: Force Update Version
   updateUrl?: string; // NEW: Update Link
+  apkDownloadUrl?: string; // Direct APK download link shown once per open to web/link users
+  apkDownloadPopupEnabled?: boolean; // Toggle web APK download prompt (default true when URL set)
+  apkDownloadTitle?: string; // Custom popup title (default: "Install & Unlock Full Potential")
+  apkDownloadSubtitle?: string; // Custom popup subtitle
+  bottomNavAnimStyle?: 'PILL_GLOW' | 'TOP_SPOTLIGHT' | 'FLOATING_POP'; // Admin-selectable bottom nav active button animation
+  bottomNavLightColor?: string; // Optional custom lighting color on bottom nav tab switch
   launchDate?: string; // NEW: Timer for App Launch (ISO)
   updateGracePeriodDays?: number; // Days before update becomes forced (Default 7)
   updatePopupDurationSeconds?: number; // Seconds to show popup (Default 0 = Infinite)
@@ -1575,6 +1581,17 @@ export interface SystemSettings {
   isLogoutEnabled?: boolean; // NEW: Global Logout Toggle
   isGroupStudyEnabled?: boolean; // Master toggle to enable/disable Group Study & Live Classroom
   groupStudyConfig?: GroupStudyConfig; // Tier permissions and daily usage limits for Group Study
+  customQuestionBankBundles?: Array<{
+    id: string;
+    fileName: string;
+    url?: string;
+    uploadedAt: string;
+    totalQuestions: number;
+    totalFiles: number;
+    boards: string[];
+    classes: string[];
+    mode?: 'MERGE' | 'REPLACE_CUSTOM';
+  }>;
 }
 
 export interface GroupStudyConfig {

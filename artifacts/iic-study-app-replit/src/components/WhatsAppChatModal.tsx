@@ -73,7 +73,13 @@ import {
   Disc,
   Headphones,
   Palette,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
+  PhoneCall,
 } from 'lucide-react';
+import { useNstaCallManager } from '../hooks/useNstaCallManager';
+import { NstaCallOverlay } from './NstaCallOverlay';
 import JSZip from 'jszip';
 import { User } from '../types';
 import { applyDeduction, getTotalCredits } from '../utils/creditSystem';
@@ -645,6 +651,7 @@ interface Props {
   isTopBarHidden?: boolean;
   onToggleTopBar?: () => void;
   isBottomNavHidden?: boolean;
+  callManager?: ReturnType<typeof useNstaCallManager>;
 }
 
 export const WhatsAppChatModal: React.FC<Props> = ({
@@ -659,9 +666,13 @@ export const WhatsAppChatModal: React.FC<Props> = ({
   isTopBarHidden = false,
   onToggleTopBar,
   isBottomNavHidden = false,
+  callManager: externalCallManager,
 }) => {
-  // Navigation State: CHATS, FIND_FRIENDS, REQUESTS, GROUPS, BLOCKED, PROFILE
-  const [activeTab, setActiveTab] = useState<'CHATS' | 'FIND_FRIENDS' | 'REQUESTS' | 'GROUPS' | 'BLOCKED' | 'PROFILE'>(
+  const internalCallManager = useNstaCallManager(externalCallManager ? null : user);
+  const activeCallManager = externalCallManager || internalCallManager;
+
+  // Navigation State: CHATS, FIND_FRIENDS, REQUESTS, GROUPS, CALLS, BLOCKED, PROFILE
+  const [activeTab, setActiveTab] = useState<'CHATS' | 'FIND_FRIENDS' | 'REQUESTS' | 'GROUPS' | 'CALLS' | 'BLOCKED' | 'PROFILE'>(
     (initialTab as any) || (targetPeer ? 'CHATS' : 'CHATS')
   );
   const [requestsSubTab, setRequestsSubTab] = useState<'RECEIVED' | 'SENT' | 'FIND_FRIENDS'>('RECEIVED');
@@ -4789,6 +4800,22 @@ export const WhatsAppChatModal: React.FC<Props> = ({
 
               <button
                 type="button"
+                onClick={() => {
+                  setActiveTab('CALLS');
+                  void activeCallManager.refreshCallHistory();
+                }}
+                className={`flex-1 py-1 px-1 rounded-lg text-[10px] font-black tracking-wider transition-all duration-200 relative flex items-center justify-center gap-1 cursor-pointer ${
+                  activeTab === 'CALLS'
+                    ? 'bg-gradient-to-r from-purple-950/90 via-indigo-950/90 to-purple-900/90 text-white border border-purple-400/50 shadow-[0_1px_8px_rgba(168,85,247,0.25)]'
+                    : 'text-purple-300/70 hover:text-white hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <PhoneCall size={11} className={activeTab === 'CALLS' ? 'text-emerald-400' : ''} />
+                <span>CALLS</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveTab('REQUESTS')}
                 className={`flex-1 py-1 px-1 rounded-lg text-[10px] font-black tracking-wider transition-all duration-200 relative flex items-center justify-center gap-1 cursor-pointer ${
                   activeTab === 'REQUESTS'
@@ -4797,7 +4824,7 @@ export const WhatsAppChatModal: React.FC<Props> = ({
                 }`}
               >
                 <UserCheck size={11} className={activeTab === 'REQUESTS' ? 'text-amber-400' : ''} />
-                <span>REQUESTS</span>
+                <span>REQ</span>
                 {visibleReceivedRequests.length > 0 && (
                   <span className="bg-amber-400 text-slate-950 text-[8px] px-1 py-0 rounded-full font-black animate-pulse leading-tight">
                     {visibleReceivedRequests.length}
@@ -5031,6 +5058,89 @@ export const WhatsAppChatModal: React.FC<Props> = ({
 
             {/* Quick action buttons on chat header */}
             <div className="flex items-center gap-0.5">
+              {/* Audio & Video Call Buttons */}
+              {(selectedContact || selectedGroup) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (selectedContact) {
+                        const check = canSendPrivateMessageToContact(selectedContact);
+                        if (!check.allowed) {
+                          showToast(check.reason || 'Sirf Accepted Friends ko hi call kar sakte hain.');
+                          return;
+                        }
+                        const res = await activeCallManager.startDirectCall(
+                          {
+                            id: selectedContact.id,
+                            uid: selectedContact.uid,
+                            displayId: selectedContact.displayId,
+                            mobile: selectedContact.mobile,
+                            name: selectedContact.name,
+                            photoURL: selectedContact.photoURL,
+                          },
+                          'audio'
+                        );
+                        if (!res.ok && res.error) showToast(res.error);
+                      } else if (selectedGroup) {
+                        const res = await activeCallManager.startGroupCall(
+                          {
+                            id: selectedGroup.id,
+                            name: selectedGroup.name,
+                            members: selectedGroup.members,
+                          },
+                          'audio'
+                        );
+                        if (!res.ok && res.error) showToast(res.error);
+                      }
+                    }}
+                    className="p-1.5 rounded-full text-emerald-300 hover:text-white hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                    title="Voice Call (Audio)"
+                  >
+                    <Phone size={15} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (selectedContact) {
+                        const check = canSendPrivateMessageToContact(selectedContact);
+                        if (!check.allowed) {
+                          showToast(check.reason || 'Sirf Accepted Friends ko hi video call kar sakte hain.');
+                          return;
+                        }
+                        const res = await activeCallManager.startDirectCall(
+                          {
+                            id: selectedContact.id,
+                            uid: selectedContact.uid,
+                            displayId: selectedContact.displayId,
+                            mobile: selectedContact.mobile,
+                            name: selectedContact.name,
+                            photoURL: selectedContact.photoURL,
+                          },
+                          'video'
+                        );
+                        if (!res.ok && res.error) showToast(res.error);
+                      } else if (selectedGroup) {
+                        const res = await activeCallManager.startGroupCall(
+                          {
+                            id: selectedGroup.id,
+                            name: selectedGroup.name,
+                            members: selectedGroup.members,
+                          },
+                          'video'
+                        );
+                        if (!res.ok && res.error) showToast(res.error);
+                      }
+                    }}
+                    className="p-1.5 rounded-full text-sky-300 hover:text-white hover:bg-sky-500/25 transition-colors cursor-pointer"
+                    title="Video Call"
+                  >
+                    <Video size={15} />
+                  </button>
+                </>
+              )}
+
               {/* Star / Special Category Button */}
               {activeChatContextId && (
                 <button
@@ -6460,6 +6570,186 @@ export const WhatsAppChatModal: React.FC<Props> = ({
                   })}
                 </div>
 
+              </div>
+            )}
+
+            {/* TAB 4B: CALLS HISTORY (Audio & Video Calls via Supabase + LiveKit) */}
+            {activeTab === 'CALLS' && (
+              <div className="p-4 space-y-3 pb-24 overflow-y-auto">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <PhoneCall size={15} className="text-emerald-500" />
+                      <span>Call History (Audio &amp; Video)</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Accepted friends aur study groups me direct voice/video call karein
+                    </p>
+                  </div>
+                  {activeCallManager.callHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        activeCallManager.clearHistory();
+                        showToast('Call history clear kar di gayi.');
+                      }}
+                      className="px-2.5 py-1 bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-[11px] font-semibold cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {activeCallManager.callHistory.length === 0 ? (
+                  <div className="py-10 text-center space-y-2.5 bg-white/70 dark:bg-slate-900/60 rounded-2xl border border-slate-200/70 dark:border-slate-800 px-4">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center mx-auto">
+                      <PhoneCall size={22} />
+                    </div>
+                    <h4 className="font-bold text-sm text-slate-800 dark:text-slate-100">Abhi koi Call History nahi hai</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+                      Kisi friend ya group chat ko kholein aur upar 📞 Voice ya 📹 Video call icon par click karein!
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {activeCallManager.callHistory.map((entry) => {
+                      const isOutgoing =
+                        entry.callerId === effectiveUserId || entry.callerId === (user as any)?.uid;
+                      const isMissed = entry.status === 'missed' || entry.status === 'rejected';
+                      const isGroupEntry = Boolean(entry.groupId);
+                      const displayTitle = isGroupEntry
+                        ? entry.groupName || 'Study Group'
+                        : isOutgoing
+                        ? entry.calleeName || 'Friend'
+                        : entry.callerName || 'Friend';
+                      const peerId = isOutgoing ? entry.calleeId : entry.callerId;
+                      const matchedFriend = peerId
+                        ? friends.find((f) => f.id === peerId || f.uid === peerId || f.displayId === peerId)
+                        : undefined;
+                      const matchedGroup = entry.groupId
+                        ? groups.find((g) => g.id === entry.groupId)
+                        : undefined;
+                      const durationLabel =
+                        entry.durationSec > 0
+                          ? ` · ${Math.floor(entry.durationSec / 60)}m ${entry.durationSec % 60}s`
+                          : '';
+
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 shadow-xs"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                                isMissed
+                                  ? 'bg-rose-500/15 text-rose-500'
+                                  : 'bg-emerald-500/15 text-emerald-500'
+                              }`}
+                            >
+                              {isMissed ? (
+                                <PhoneMissed size={17} />
+                              ) : isOutgoing ? (
+                                <PhoneOutgoing size={17} />
+                              ) : (
+                                <PhoneIncoming size={17} />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                {displayTitle}
+                              </p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {isOutgoing ? 'Outgoing' : isMissed ? 'Missed' : 'Incoming'}{' '}
+                                {entry.callType === 'video' ? 'Video' : 'Voice'}
+                                {durationLabel} ·{' '}
+                                {new Date(entry.createdAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {(matchedFriend || matchedGroup) && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (matchedGroup) {
+                                      const res = await activeCallManager.startGroupCall(
+                                        { id: matchedGroup.id, name: matchedGroup.name, members: matchedGroup.members },
+                                        'audio'
+                                      );
+                                      if (!res.ok && res.error) showToast(res.error);
+                                    } else if (matchedFriend) {
+                                      const check = canSendPrivateMessageToContact(matchedFriend);
+                                      if (!check.allowed) {
+                                        showToast(check.reason || 'Sirf Accepted Friends ko hi call kar sakte hain.');
+                                        return;
+                                      }
+                                      const res = await activeCallManager.startDirectCall(
+                                        {
+                                          id: matchedFriend.id,
+                                          uid: matchedFriend.uid,
+                                          displayId: matchedFriend.displayId,
+                                          mobile: matchedFriend.mobile,
+                                          name: matchedFriend.name,
+                                          photoURL: matchedFriend.photoURL,
+                                        },
+                                        'audio'
+                                      );
+                                      if (!res.ok && res.error) showToast(res.error);
+                                    }
+                                  }}
+                                  className="w-8 h-8 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 flex items-center justify-center cursor-pointer"
+                                  title="Voice Call"
+                                >
+                                  <Phone size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (matchedGroup) {
+                                      const res = await activeCallManager.startGroupCall(
+                                        { id: matchedGroup.id, name: matchedGroup.name, members: matchedGroup.members },
+                                        'video'
+                                      );
+                                      if (!res.ok && res.error) showToast(res.error);
+                                    } else if (matchedFriend) {
+                                      const check = canSendPrivateMessageToContact(matchedFriend);
+                                      if (!check.allowed) {
+                                        showToast(check.reason || 'Sirf Accepted Friends ko hi video call kar sakte hain.');
+                                        return;
+                                      }
+                                      const res = await activeCallManager.startDirectCall(
+                                        {
+                                          id: matchedFriend.id,
+                                          uid: matchedFriend.uid,
+                                          displayId: matchedFriend.displayId,
+                                          mobile: matchedFriend.mobile,
+                                          name: matchedFriend.name,
+                                          photoURL: matchedFriend.photoURL,
+                                        },
+                                        'video'
+                                      );
+                                      if (!res.ok && res.error) showToast(res.error);
+                                    }
+                                  }}
+                                  className="w-8 h-8 rounded-full bg-sky-500/15 hover:bg-sky-500/25 text-sky-600 dark:text-sky-400 flex items-center justify-center cursor-pointer"
+                                  title="Video Call"
+                                >
+                                  <Video size={14} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -11045,6 +11335,21 @@ export const WhatsAppChatModal: React.FC<Props> = ({
         })()}
 
       </div>
+      {!externalCallManager && (
+        <NstaCallOverlay
+          user={user}
+          phase={internalCallManager.phase}
+          call={internalCallManager.activeCall}
+          liveKitSession={internalCallManager.liveKitSession}
+          transportMode={internalCallManager.transportMode}
+          callError={internalCallManager.callError}
+          isMinimized={internalCallManager.isMinimized}
+          onToggleMinimize={internalCallManager.toggleMinimize}
+          onAcceptIncoming={internalCallManager.acceptIncomingCall}
+          onRejectIncoming={internalCallManager.rejectIncomingCall}
+          onEndCall={internalCallManager.endCurrentCall}
+        />
+      )}
     </div>
   );
 };
