@@ -8,13 +8,16 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { registerSW } from 'virtual:pwa-register';
 import { installStorageQuotaProtection } from './utils/safeUtils';
 import { logErrorToFirebase } from './utils/errorLogger';
-import { initNativeAndroid, isNativeApp } from './utils/nativeAndroid';
+import { initNativeAndroid, installWebScreenCaptureGuard, isNativeApp } from './utils/nativeAndroid';
 
 // Intercept and protect localStorage against QuotaExceededError crashes
 installStorageQuotaProtection();
 
-// Bootstrap Capacitor native Android features (status bar, splash screen, hardware back button)
+// Bootstrap Capacitor native Android features (status bar, splash screen, hardware back button, FLAG_SECURE)
 initNativeAndroid();
+
+// Install anti-capture / print / screenshot-shortcut privacy shield guards on web & PWA
+installWebScreenCaptureGuard();
 
 if (!isNativeApp()) {
   registerSW({

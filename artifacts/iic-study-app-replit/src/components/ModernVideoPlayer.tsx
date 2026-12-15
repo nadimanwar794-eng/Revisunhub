@@ -982,6 +982,10 @@ export const ModernVideoPlayer: React.FC<ModernVideoPlayerProps> = ({
               playsInline
               preload="metadata"
               autoPlay={autoPlay}
+              controlsList="nodownload noremoteplayback"
+              disablePictureInPicture
+              disableRemotePlayback
+              onContextMenu={(e) => e.preventDefault()}
               onDoubleClick={(e) => e.preventDefault()}
               className="w-full h-full max-h-full object-contain bg-black pointer-events-none"
               onError={handleVideoError}

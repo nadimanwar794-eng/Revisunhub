@@ -26,12 +26,15 @@ import java.util.Locale;
 import java.util.Set;
 
 public class MainActivity extends BridgeActivity {
+    private volatile boolean isScreenSecurityEnabled = true;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Register native TextToSpeech Capacitor plugin BEFORE super.onCreate so it is
+        // Register native plugins BEFORE super.onCreate so they are
         // guaranteed to be available to the WebView on the very first page load.
         registerPlugin(NstaTtsPlugin.class);
         registerPlugin(NstaCallAudioPlugin.class);
+        registerPlugin(NstaScreenSecurityPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
@@ -41,7 +44,30 @@ public class MainActivity extends BridgeActivity {
             window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             window.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            // Block screenshots, screen recording, and recent-apps preview thumbnails
+            if (isScreenSecurityEnabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
         }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyScreenSecurityFlag(isScreenSecurityEnabled);
+    }
+
+    public void applyScreenSecurityFlag(boolean enabled) {
+        isScreenSecurityEnabled = enabled;
+        runOnUiThread(() -> {
+            Window window = getWindow();
+            if (window == null) return;
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        });
     }
 
     /**
@@ -568,6 +594,35 @@ public class MainActivity extends BridgeActivity {
                 }
             } catch (Exception ignored) {}
             call.resolve();
+        }
+    }
+
+    /**
+     * Controls Android FLAG_SECURE dynamically from WebView JS to block
+     * screenshots, screen recording, and recent-apps preview thumbnails.
+     */
+    @CapacitorPlugin(name = "NstaScreenSecurity")
+    public static class NstaScreenSecurityPlugin extends Plugin {
+        @PluginMethod
+        public void setSecure(PluginCall call) {
+            boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).applyScreenSecurityFlag(enabled);
+            }
+            JSObject res = new JSObject();
+            res.put("enabled", enabled);
+            call.resolve(res);
+        }
+
+        @PluginMethod
+        public void isSecure(PluginCall call) {
+            boolean enabled = false;
+            if (getActivity() instanceof MainActivity) {
+                enabled = ((MainActivity) getActivity()).isScreenSecurityEnabled;
+            }
+            JSObject res = new JSObject();
+            res.put("enabled", enabled);
+            call.resolve(res);
         }
     }
 }

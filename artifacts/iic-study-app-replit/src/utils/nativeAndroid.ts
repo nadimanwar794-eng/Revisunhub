@@ -1,9 +1,16 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { Browser } from '@capacitor/browser';
 import { installNativeAndroidTtsPolyfill } from './nativeAndroidTts';
+
+interface NstaScreenSecurityPlugin {
+  setSecure(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
+  isSecure(): Promise<{ enabled: boolean }>;
+}
+
+const NstaScreenSecurity = registerPlugin<NstaScreenSecurityPlugin>('NstaScreenSecurity');
 
 const DEFAULT_NATIVE_API_BASE = 'https://nsta20-xi.vercel.app';
 
@@ -157,6 +164,116 @@ export function registerNativeBackHandler(
 }
 
 let _initialized = false;
+let _webGuardInitialized = false;
+
+/**
+ * Toggles Android FLAG_SECURE (blocks screenshots & screen recording in the APK).
+ */
+export async function setNativeScreenSecurity(enabled = true): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await NstaScreenSecurity.setSecure({ enabled });
+  } catch {
+    // Ignore if plugin is unavailable on older native wrappers
+  }
+}
+
+/**
+ * Installs browser/PWA anti-capture & privacy-shield guards:
+ * - Blocks right-click context menu & media dragging
+ * - Blocks PrintScreen, Print (Ctrl/Cmd+P), Save (Ctrl/Cmd+S), View Source & DevTools shortcuts
+ * - Blurs app content when tab is hidden or a screenshot shortcut is pressed
+ */
+export function installWebScreenCaptureGuard(): void {
+  if (_webGuardInitialized || typeof window === 'undefined' || typeof document === 'undefined') return;
+  _webGuardInitialized = true;
+
+  let shieldTimer: number | null = null;
+  const triggerPrivacyShield = (durationMs = 1800) => {
+    document.documentElement.classList.add('nsta-privacy-shield');
+    if (shieldTimer !== null) {
+      window.clearTimeout(shieldTimer);
+      shieldTimer = null;
+    }
+    if (durationMs > 0) {
+      shieldTimer = window.setTimeout(() => {
+        if (!document.hidden) {
+          document.documentElement.classList.remove('nsta-privacy-shield');
+        }
+        shieldTimer = null;
+      }, durationMs);
+    }
+  };
+
+  document.addEventListener(
+    'contextmenu',
+    (e) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      e.preventDefault();
+    },
+    { capture: true }
+  );
+
+  document.addEventListener(
+    'dragstart',
+    (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.tagName === 'IMG' || target.tagName === 'VIDEO' || target.tagName === 'CANVAS') {
+        e.preventDefault();
+      }
+    },
+    { capture: true }
+  );
+
+  const handleCaptureKeys = (e: KeyboardEvent) => {
+    const key = (e.key || '').toLowerCase();
+    const ctrlOrMeta = e.ctrlKey || e.metaKey;
+
+    if (e.key === 'PrintScreen' || e.code === 'PrintScreen') {
+      e.preventDefault();
+      triggerPrivacyShield(2000);
+      try {
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText('').catch(() => {});
+        }
+      } catch {}
+      return;
+    }
+
+    // macOS screenshot shortcuts (Cmd+Shift+3/4/5) or Windows Snipping Tool (Ctrl/Meta+Shift+S)
+    if (ctrlOrMeta && e.shiftKey && ['3', '4', '5', 's'].includes(key)) {
+      e.preventDefault();
+      triggerPrivacyShield(2000);
+      return;
+    }
+
+    // Block Print (Ctrl/Cmd+P), Save (Ctrl/Cmd+S), View Source (Ctrl/Cmd+U)
+    if (ctrlOrMeta && !e.shiftKey && ['p', 's', 'u'].includes(key)) {
+      e.preventDefault();
+      if (key === 'p') triggerPrivacyShield(1500);
+      return;
+    }
+
+    // Block DevTools shortcuts (F12, Ctrl/Cmd+Shift+I/J/C)
+    if (e.key === 'F12' || (ctrlOrMeta && e.shiftKey && ['i', 'j', 'c'].includes(key))) {
+      e.preventDefault();
+    }
+  };
+
+  window.addEventListener('keydown', handleCaptureKeys, { capture: true });
+  window.addEventListener('keyup', handleCaptureKeys, { capture: true });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      document.documentElement.classList.add('nsta-privacy-shield');
+    } else if (shieldTimer === null) {
+      document.documentElement.classList.remove('nsta-privacy-shield');
+    }
+  });
+}
 
 async function enforceNonOverlappingStatusBar(color: string): Promise<void> {
   if (!isNativeApp()) return;
@@ -180,6 +297,9 @@ async function enforceNonOverlappingStatusBar(color: string): Promise<void> {
 export function initNativeAndroid(): void {
   if (_initialized || !isNativeApp()) return;
   _initialized = true;
+
+  // Enforce FLAG_SECURE on Android APK to block screenshots and screen recording
+  void setNativeScreenSecurity(true);
 
   // 0. Bridge window.speechSynthesis to Android's native TextToSpeech engine
   //    so Notes, Audio Studio, MCQ, and Pedro voice reading work inside the APK.

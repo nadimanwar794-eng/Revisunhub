@@ -574,4 +574,43 @@ html.nsta-video-fullscreen-active #nsta-floating-trigger {
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
+/* ── Anti-Screenshot / Anti-Print / Anti-Drag Content Protection ── */
+img,
+video {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
 
+html.nsta-privacy-shield #root {
+  filter: blur(22px) brightness(0.15) !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  transition: filter 0.12s ease;
+}
+
+html.nsta-privacy-shield::after {
+  content: "Screen capture is disabled for NSTA content protection";
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  text-align: center;
+  color: #f8fafc;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  background: rgba(3, 7, 23, 0.72);
+  pointer-events: none;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}
