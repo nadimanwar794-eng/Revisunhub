@@ -1,0 +1,20 @@
+{
+  "app": "NSTA School ERP",
+  "version": "3.0.0",
+  "format": "nsta_enterprise_full_backup",
+  "schoolId": "MySyHGP5AguNdisdPKRu",
+  "schoolName": "LIFE MAKER PUBLIC SCHOOL",
+  "sessionName": "Academic Session 2027-28",
+  "exportedAt": "2026-12-16T07:49:18.681Z",
+  "isEncrypted": false,
+  "recordCounts": {
+    "students": 9,
+    "teachers": 0,
+    "classes": 39,
+    "feeRecords": 19,
+    "attendanceDays": 13,
+    "examMarks": 5,
+    "expenses": 0,
+    "notices": 0
+  }
+}

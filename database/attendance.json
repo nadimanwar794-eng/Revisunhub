@@ -1,0 +1,314 @@
+[
+  {
+    "markedBy": "rxJ0mchopseP8G5ljfHdvEm5zag1",
+    "updatedAt": "2026-12-14T05:33:51.451Z",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "classId": "44ea8aa2aab542c0a5dd",
+    "createdAt": "2026-12-14T05:33:50.571Z",
+    "students": {
+      "47d2581d17fa4758ae1c": {
+        "note": "Entry (Late) at 11:03:50 am",
+        "scanType": "in",
+        "rollNo": "1",
+        "inTimestamp": 1797226430571,
+        "status": "late",
+        "inTime": "11:03:50 am",
+        "present": true,
+        "name": "NAZEEM ANSARI"
+      }
+    },
+    "sessionId": "",
+    "date": "2026-12-14"
+  },
+  {
+    "date": "2026-11-13",
+    "createdAt": "2026-11-13T14:38:18.206Z",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "markedBy": "teacher",
+    "classId": "0tEg0SrR1FQGb7hFupxi",
+    "students": {
+      "UKh15hUqokJ9bDuzOwHC": {
+        "name": "Samma parveen",
+        "status": "late",
+        "inTime": "08:08:18 pm",
+        "note": "Entry (Late) at 08:08:18 pm",
+        "scanType": "in",
+        "rollNo": "1",
+        "inTimestamp": 1794580698206,
+        "present": true
+      }
+    },
+    "sessionId": ""
+  },
+  {
+    "students": {
+      "UKh15hUqokJ9bDuzOwHC": {
+        "inTime": "08:54:23 am",
+        "status": "present",
+        "present": true,
+        "inTimestamp": 1794626663128,
+        "rollNo": "1",
+        "note": "Entry at 08:54:23 am",
+        "scanType": "in",
+        "name": "Samma parveen"
+      }
+    },
+    "sessionId": "",
+    "date": "2026-11-14",
+    "classId": "0tEg0SrR1FQGb7hFupxi",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "markedBy": "teacher",
+    "createdAt": "2026-11-14T03:24:23.128Z"
+  },
+  {
+    "classId": "IaKLltUdmpTfMpJsfsL9",
+    "students": {
+      "6ed6fbfd71164a808085": {
+        "present": true,
+        "inTimestamp": 1796389137517,
+        "rollNo": "4",
+        "name": "ZOHAN  AHMAD",
+        "scanType": "in",
+        "inTime": "06:28:57 pm",
+        "status": "late",
+        "note": "Entry (Late) at 06:28:57 pm"
+      }
+    },
+    "sessionId": "",
+    "date": "2026-12-04",
+    "markedBy": "rxJ0mchopseP8G5ljfHdvEm5zag1",
+    "createdAt": "2026-12-04T12:58:57.517Z",
+    "schoolId": "MySyHGP5AguNdisdPKRu"
+  },
+  {
+    "students": {
+      "x8pdOIPpoqrZPkociJaF": {
+        "name": "Nadim",
+        "stayDuration": "0m",
+        "scanType": "out",
+        "present": true,
+        "note": "Exit at 06:51:52 am (Stay: 0m)",
+        "outTime": "06:51:52 am",
+        "rollNo": "1",
+        "status": "present",
+        "inTime": "06:51:23 am"
+      }
+    },
+    "sessionId": "",
+    "classId": "ON418thQU9Fi6lFrvIhj",
+    "markedBy": "TEACHER_MEDIA_QR_SCAN",
+    "createdAt": "2026-11-05T01:21:23.525Z",
+    "date": "2026-11-05",
+    "schoolId": "MySyHGP5AguNdisdPKRu"
+  },
+  {
+    "markedBy": "teacher",
+    "createdAt": "2026-11-10T04:40:39.532Z",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "date": "2026-11-10",
+    "classId": "ON418thQU9Fi6lFrvIhj",
+    "students": {
+      "x8pdOIPpoqrZPkociJaF": {
+        "scanType": "out",
+        "inTime": "10:10:39 am",
+        "status": "late",
+        "name": "Nadim",
+        "rollNo": "1",
+        "present": true,
+        "outTime": "05:16:16 pm",
+        "stayDuration": "7h 6m",
+        "note": "Exit at 05:16:16 pm (Stay: 7h 6m)"
+      }
+    },
+    "sessionId": ""
+  },
+  {
+    "createdAt": "2026-11-11T11:24:39.833Z",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "markedBy": "teacher",
+    "classId": "ON418thQU9Fi6lFrvIhj",
+    "sessionId": "",
+    "date": "2026-11-11",
+    "students": {
+      "x8pdOIPpoqrZPkociJaF": {
+        "status": "present",
+        "inTime": "08:00 AM",
+        "rollNo": "1",
+        "note": "Exit at 04:54:39 pm (Stay: 8h 54m)",
+        "scanType": "out",
+        "stayDuration": "8h 54m",
+        "outTime": "04:54:39 pm",
+        "name": "Nadim",
+        "present": true
+      }
+    }
+  },
+  {
+    "date": "2026-11-12",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "markedBy": "teacher",
+    "classId": "ON418thQU9Fi6lFrvIhj",
+    "sessionId": "",
+    "students": {
+      "x8pdOIPpoqrZPkociJaF": {
+        "outTime": "04:00:24 pm",
+        "present": true,
+        "note": "Exit at 04:00:24 pm (Stay: 8h 0m)",
+        "stayDuration": "8h 0m",
+        "rollNo": "1",
+        "name": "Nadim",
+        "status": "present",
+        "inTime": "08:00 AM",
+        "scanType": "out"
+      }
+    },
+    "createdAt": "2026-11-12T10:30:24.111Z"
+  },
+  {
+    "date": "2026-11-13",
+    "markedBy": "teacher",
+    "sessionId": "",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "classId": "ON418thQU9Fi6lFrvIhj",
+    "students": {
+      "x8pdOIPpoqrZPkociJaF": {
+        "rollNo": "1",
+        "present": true,
+        "status": "present",
+        "inTime": "07:21:40 am",
+        "name": "Nadim",
+        "note": "Entry at 07:21:40 am",
+        "scanType": "in"
+      }
+    },
+    "createdAt": "2026-11-13T01:51:40.941Z"
+  },
+  {
+    "sessionId": "",
+    "date": "2026-11-11",
+    "students": {
+      "3nNdSMzFTtfFZY3mnHuC": {
+        "stayDuration": "9h 27m",
+        "note": "Exit at 05:27:18 pm (Stay: 9h 27m)",
+        "outTime": "05:27:18 pm",
+        "name": "Rajnandni",
+        "present": true,
+        "rollNo": "",
+        "status": "present",
+        "inTime": "08:00 AM",
+        "scanType": "out"
+      },
+      "CBhyuXwVagUPPYvNf7rR": {
+        "name": "Aayushi",
+        "inTime": "08:00 AM",
+        "status": "present",
+        "present": true,
+        "outTime": "05:27:12 pm",
+        "rollNo": "",
+        "scanType": "out",
+        "note": "Exit at 05:27:12 pm (Stay: 9h 27m)",
+        "stayDuration": "9h 27m"
+      },
+      "1gxI2PsOB3IVngnHYVaY": {
+        "present": true,
+        "outTime": "08:04:43 pm",
+        "scanType": "out",
+        "name": "Zinnat parveen",
+        "inTime": "08:00 AM",
+        "status": "present",
+        "note": "Exit at 08:04:43 pm (Stay: 12h 4m)",
+        "rollNo": "",
+        "stayDuration": "12h 4m"
+      },
+      "KqurqKM1gbyWpMBEsDRJ": {
+        "outTime": "05:27:17 pm",
+        "present": true,
+        "note": "Exit at 05:27:17 pm (Stay: 9h 27m)",
+        "stayDuration": "9h 27m",
+        "rollNo": "",
+        "name": "Abdul rajak",
+        "status": "present",
+        "inTime": "08:00 AM",
+        "scanType": "out"
+      },
+      "OtxVR46CewhhOhsxeJHL": {
+        "scanType": "out",
+        "name": "Tamim equbal",
+        "stayDuration": "12h 4m",
+        "note": "Exit at 08:04:44 pm (Stay: 12h 4m)",
+        "present": true,
+        "inTime": "08:00 AM",
+        "status": "present",
+        "outTime": "08:04:44 pm",
+        "rollNo": ""
+      }
+    },
+    "createdAt": "2026-11-11T11:57:12.010Z",
+    "classId": "cls_default",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "markedBy": "teacher"
+  },
+  {
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "markedBy": "teacher",
+    "createdAt": "2026-11-10T05:16:57.190Z",
+    "classId": "cyQpTf85AZ9mnbrexf7Q",
+    "students": {
+      "AuhQdYjuXm6uaZOFhZnX": {
+        "inTime": "10:46:57 am",
+        "status": "late",
+        "name": "N",
+        "rollNo": "1",
+        "stayDuration": "6h 30m",
+        "scanType": "out",
+        "present": true,
+        "note": "Exit at 05:16:20 pm (Stay: 6h 30m)",
+        "outTime": "05:16:20 pm"
+      }
+    },
+    "sessionId": "",
+    "date": "2026-11-10"
+  },
+  {
+    "students": {
+      "AuhQdYjuXm6uaZOFhZnX": {
+        "note": "Exit at 08:10:22 pm (Stay: 12h 10m)",
+        "scanType": "out",
+        "stayDuration": "12h 10m",
+        "inTime": "08:00 AM",
+        "status": "present",
+        "outTime": "08:10:22 pm",
+        "name": "Samma parveen",
+        "present": true,
+        "rollNo": "1"
+      }
+    },
+    "classId": "cyQpTf85AZ9mnbrexf7Q",
+    "createdAt": "2026-11-11T14:40:22.037Z",
+    "date": "2026-11-11",
+    "sessionId": "",
+    "markedBy": "teacher",
+    "schoolId": "MySyHGP5AguNdisdPKRu"
+  },
+  {
+    "classId": "cyQpTf85AZ9mnbrexf7Q",
+    "createdAt": "2026-11-12T13:50:01.292Z",
+    "date": "2026-11-12",
+    "markedBy": "teacher",
+    "schoolId": "MySyHGP5AguNdisdPKRu",
+    "sessionId": "",
+    "students": {
+      "AuhQdYjuXm6uaZOFhZnX": {
+        "inTime": "08:00 AM",
+        "name": "Samma parveen",
+        "note": "Exit at 07:20:01 pm (Stay: 11h 20m)",
+        "outTime": "07:20:01 pm",
+        "present": true,
+        "rollNo": "1",
+        "scanType": "out",
+        "status": "present",
+        "stayDuration": "11h 20m"
+      }
+    }
+  }
+]
