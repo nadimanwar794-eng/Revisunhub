@@ -4,8 +4,10 @@ import { ref, set, onValue, off, push, remove, update } from 'firebase/database'
 import { rtdb } from '../firebase';
 import {
   ArrowLeft, Plus, Trash2, ChevronDown, ChevronUp, Save,
-  BookOpen, HelpCircle, FileText, Calendar, X, Edit3, Loader2, School, Layers
+  BookOpen, HelpCircle, FileText, Calendar, X, Edit3, Loader2, School, Layers,
+  Link2, Check
 } from 'lucide-react';
+import { buildCoachingJoinLink } from '../coaching-firebase';
 import { DirectUploadButton } from './DirectUploadButton';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
 import { extractMatchColumns, buildMatchStatements, MatchColumnData, MatchColumnRow } from '../utils/questionTypeDetector';
@@ -1072,6 +1074,7 @@ export function AdminCoachingHomework({ onBack }:{ onBack:()=>void }) {
   const [newEmoji, setNewEmoji]   = useState('🏫');
   const [saving, setSaving]       = useState(false);
   const [deleting, setDeleting]   = useState<string|null>(null);
+  const [copiedId, setCopiedId]   = useState<string|null>(null);
   const [alert, setAlert]         = useState('');
 
   useEffect(()=>{
@@ -1197,6 +1200,21 @@ export function AdminCoachingHomework({ onBack }:{ onBack:()=>void }) {
               <p className="text-[10px] text-slate-400">Entries manage karne ke liye tap karo</p>
             </div>
             <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(buildCoachingJoinLink(coaching.id, coaching.name));
+                    setCopiedId(coaching.id);
+                    setTimeout(() => setCopiedId(null), 2000);
+                  } catch {}
+                }}
+                className="px-2 py-1 text-[11px] font-bold rounded-lg bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100 flex items-center gap-1 active:scale-95 transition-all"
+                title="Copy Coaching Join Link"
+              >
+                {copiedId === coaching.id ? <Check size={12} /> : <Link2 size={12} />}
+                {copiedId === coaching.id ? 'Copied' : 'Link'}
+              </button>
               <Btn small onClick={()=>setSelected(coaching)}>Manage</Btn>
               <button onClick={()=>deleteCoaching(coaching)} disabled={deleting===coaching.id}
                 className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all">

@@ -194,6 +194,15 @@ const App: React.FC = () => {
   // TESTING OVERRIDE: Render component directly bypassing auth
   useEffect(() => {
       const urlParams = new URLSearchParams(window.location.search);
+      const deepCoaching =
+        urlParams.get('coaching') ||
+        urlParams.get('joinCoaching') ||
+        urlParams.get('coachingId');
+      if (deepCoaching) {
+        try {
+          localStorage.setItem('nsta_pending_coaching_link', window.location.href);
+        } catch {}
+      }
         if (urlParams.get('view') === 'login' || urlParams.get('view') === 'auth' || urlParams.get('auth') === '1' || urlParams.get('preview') === 'login') {
             setState(prev => ({
                 ...prev,
@@ -3883,6 +3892,10 @@ const App: React.FC = () => {
                         email={state.user.email || ''}
                         displayName={state.user.name || ''}
                         isSuperAdmin={state.user.role === 'ADMIN' || state.user.role === 'SUB_ADMIN'}
+                        userCoachingId={(state.user as any).coachingId}
+                        userCoachingName={(state.user as any).coachingName}
+                        userPhone={(state.user as any).mobile}
+                        userDisplayId={(state.user as any).displayId}
                         onBack={() => setState(prev => ({ ...prev, view: 'STUDENT_DASHBOARD' as any }))}
                       />
                     </Suspense>

@@ -4,6 +4,7 @@ import { getCoachingUserProfile } from "../../coaching-firebase";
 import type { CoachingUserProfile } from "../../coaching-types";
 import { CoachingSuperAdminPanel } from "./CoachingSuperAdminPanel";
 import { CoachingAdminPanel } from "./CoachingAdminPanel";
+import { StudentCoachingPanel } from "./StudentCoachingPanel";
 import { Loader2, AlertCircle } from "lucide-react";
 
 interface Props {
@@ -11,6 +12,10 @@ interface Props {
   email: string;
   displayName: string;
   isSuperAdmin: boolean;
+  userCoachingId?: string | null;
+  userCoachingName?: string | null;
+  userPhone?: string;
+  userDisplayId?: string;
   onBack?: () => void;
 }
 
@@ -19,6 +24,10 @@ export const CoachingEcosystem: React.FC<Props> = ({
   email,
   displayName,
   isSuperAdmin,
+  userCoachingId,
+  userCoachingName,
+  userPhone,
+  userDisplayId,
   onBack,
 }) => {
   const [profile, setProfile] = useState<CoachingUserProfile | null | undefined>(undefined);
@@ -82,15 +91,31 @@ export const CoachingEcosystem: React.FC<Props> = ({
     );
   }
 
-  // Not a coaching user
+  // Enrolled Student Portal
+  const resolvedCoachingId = userCoachingId || profile?.coachingId;
+  if (resolvedCoachingId) {
+    return (
+      <StudentCoachingPanel
+        coachingId={resolvedCoachingId}
+        coachingName={userCoachingName || undefined}
+        studentUid={uid}
+        studentName={displayName}
+        studentEmail={email}
+        studentPhone={userPhone}
+        studentDisplayId={userDisplayId}
+        onBack={onBack}
+      />
+    );
+  }
+
+  // Not enrolled in any coaching yet
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-violet-50 to-indigo-50 p-6">
       <div className="bg-white rounded-3xl shadow-lg p-8 max-w-sm w-full text-center space-y-4">
         <div className="text-5xl">🏫</div>
-        <h2 className="text-xl font-black text-slate-800">Coaching Access Nahi Mila</h2>
+        <h2 className="text-xl font-black text-slate-800">Koi Coaching Join Nahi Ki Hai</h2>
         <p className="text-sm text-slate-500">
-          Aapko kisi coaching ka admin nahi banaya gaya hai.<br />
-          Super admin se contact karo.
+          Apne Profile page ke Affiliations section se apni Coaching add/join karein, phir uska card Home page par dikhega.
         </p>
         <button
           onClick={onBack}

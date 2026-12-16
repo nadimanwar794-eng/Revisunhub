@@ -45,6 +45,22 @@ export const getUserTier = (user: User | null): UserTier => {
 };
 
 /**
+ * Revision Hub tier check:
+ * - PRO (full Revision Hub with Revision Notes + Spaced Repetition + MCQ): Admins, Sub-Admins, or active ULTRA / PRO / MAX_PLUS subscribers.
+ * - LITE (Weak Topic detection + Topic MCQ drill, NO Revision Notes): BASIC and FREE users.
+ */
+export const isRevisionHubPro = (user: User | null | undefined): boolean => {
+    if (!user) return false;
+    if (user.role === 'ADMIN' || user.role === 'SUB_ADMIN' || (user as any).isSubAdmin) return true;
+    const tier = getUserTier(user);
+    if (tier === 'ULTRA') return true;
+    if (tier !== 'FREE' && ((user.subscriptionLevel as any) === 'PRO' || user.vipPlusTier === 'MAX_PLUS')) {
+        return true;
+    }
+    return false;
+};
+
+/**
  * HTML se locked data-tier blocks hata deta hai — readable/chunked mode ke liye.
  * CSS gating sirf styled mode mein kaam karta hai; plain-text path ke liye yeh zaroor hai.
  * - FREE  → data-tier="basic" aur data-tier="ultra" dono remove

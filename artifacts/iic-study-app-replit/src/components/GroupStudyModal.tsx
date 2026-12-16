@@ -97,7 +97,6 @@ import {
   electAndPromoteHighestLevelHost,
   awardRoomStudyXp,
   syncMemberLiveStats,
-  formatDayHourMinSec,
   updateMemberDisplayName,
 } from '../services/groupStudyService';
 import { getLevelFromScore } from '../utils/levelSystem';
@@ -115,9 +114,31 @@ import { MarksheetCard } from './MarksheetCard';
 import {
   getCachedDefaultLessons,
   preloadDefaultBankForClass,
-  preloadAllDefaultBankClasses,
+  preloadDefaultBankForSubject,
+  clearDefaultBankMemoryCache,
   DEFAULT_BANK_UPDATED_EVENT,
 } from '../services/defaultQuestionBank';
+import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
+import {
+  getRemainingTestSeconds,
+  RoomExpiryWatcher,
+  ScheduledAutoStartWatcher,
+  ScheduledRoomCountdown,
+  SelfPacedTimeWatcher,
+  SelfPacedExamTimerBadge,
+  EarlySubmitRemainingBox,
+  SubmitConfirmRemainingText,
+  PaceTimerButton,
+  PerQuestionTimeoutWatcher,
+  PerQuestionTimerBadge,
+  PerQuestionProgressBar,
+  AnsweredQuestionTimerNotice,
+  RevealAutoAdvanceWatcher,
+  RevealCountdownBadge,
+  RevealProgressBar,
+  RevealInlineBadge,
+  RevealSyncNextLabel,
+} from './study-room/StudyRoomTimers';
 
 const FaWhatsapp = ({ size = 14, className = "" }: { size?: number; className?: string }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
@@ -516,9 +537,17 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     try { localStorage.setItem('nst_study_room_theme', newTheme); } catch {}
   };
 
+  const defaultInitialClass = useMemo(() => {
+    const raw = String(user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    return ['6', '7', '8', '9', '10', '11', '12'].includes(raw) ? raw : '10';
+  }, [user?.classLevel]);
+
   const [newRoomIsPrivate, setNewRoomIsPrivate] = useState<boolean>(false);
   const [selectedPreloadLesson, setSelectedPreloadLesson] = useState<any | null>(null);
-  const [createModeClass, setCreateModeClass] = useState<string>('ALL');
+  const [createModeClass, setCreateModeClass] = useState<string>(() => {
+    const raw = String(user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    return ['6', '7', '8', '9', '10', '11', '12'].includes(raw) ? raw : '10';
+  });
   const [createModeDomain, setCreateModeDomain] = useState<'ACADEMIC' | 'COMPETITION'>('ACADEMIC');
   const [createModeBook, setCreateModeBook] = useState<string>('ALL');
   const [createModeSubject, setCreateModeSubject] = useState<string>('ALL');
@@ -528,17 +557,6 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const [createdRoomIds, setCreatedRoomIds] = useState<Set<string>>(() => new Set());
   const [launchingLessonId, setLaunchingLessonId] = useState<string | null>(null);
 
-  // ── Room Time Expiry Countdown ────────────────────────────────────────────
-  const [roomSecondsLeft, setRoomSecondsLeft] = useState<number>(0);
-  const [liveClockNow, setLiveClockNow] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setLiveClockNow(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // ── Chat & Doubts State ───────────────────────────────────────────────────
   const [chatMessage, setChatMessage] = useState<string>('');
   const [chatFilter, setChatFilter] = useState<'ALL' | 'DOUBTS'>('ALL');
@@ -547,7 +565,6 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   // ── Live MCQ Battle State ─────────────────────────────────────────────────
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [hasAnsweredCurrentQ, setHasAnsweredCurrentQ] = useState<boolean>(false);
-  const [mcqSecondsLeft, setMcqSecondsLeft] = useState<number>(20);
   const questionTimerRef = useRef<{ key: string; startedAt: number; sourceStart: number }>({
     key: '',
     startedAt: 0,
@@ -557,7 +574,6 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const [lastXpOutcome, setLastXpOutcome] = useState<McqAnswerOutcome | null>(null);
   const [showXpBanner, setShowXpBanner] = useState<boolean>(false);
   const [selectedTimerDuration, setSelectedTimerDuration] = useState<number>(30);
-  const [revealSecondsLeft, setRevealSecondsLeft] = useState<number>(3);
   const [autoAdvanceEnabled, setAutoAdvanceEnabled] = useState<boolean>(true);
   const [showLiveAnswersSheet, setShowLiveAnswersSheet] = useState<boolean>(false);
 
@@ -568,8 +584,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const [mixPaceSeconds, setMixPaceSeconds] = useState<number>(20);
   const [mixVibrateAlert, setMixVibrateAlert] = useState<boolean>(true);
   const [studentActiveQIndex, setStudentActiveQIndex] = useState<number>(0);
-  const [totalTestSecondsLeft, setTotalTestSecondsLeft] = useState<number>(0);
-  const [paceSecondsLeft, setPaceSecondsLeft] = useState<number>(20);
+  const [paceResetCounter, setPaceResetCounter] = useState<number>(0);
   const [hasPaceAlertTriggered, setHasPaceAlertTriggered] = useState<boolean>(false);
   const [showQuestionPalette, setShowQuestionPalette] = useState<boolean>(false);
   const [hasStudentSubmittedEarly, setHasStudentSubmittedEarly] = useState<boolean>(false);
@@ -700,6 +715,8 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     setSelectedOption(null);
     setHasAnsweredCurrentQ(false);
     setShowQuestionPalette(false);
+    setHasPaceAlertTriggered(false);
+    setPaceResetCounter((c) => c + 1);
   }, [battleSessionKey]);
 
   // Is an MCQ actively being answered or revealed right now?
@@ -708,11 +725,23 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     (currentRoom.liveMcq.status === 'QUESTION' || currentRoom.liveMcq.status === 'REVEAL')
   );
 
+  // Acquire PWA update lock while live exam is active so app never reloads mid-test
+  useEffect(() => {
+    if (isOpen && isMcqRunning) {
+      acquireExamLock('group_study_exam');
+      return () => releaseExamLock('group_study_exam');
+    }
+    releaseExamLock('group_study_exam');
+  }, [isOpen, isMcqRunning]);
+
   // ── In-Room Lobby Lesson & Subject Chooser Filters (3rd Pic Screen) ──────
   const [battleDomain, setBattleDomain] = useState<'ACADEMIC' | 'COMPETITION'>('ACADEMIC');
   const [battleBoard, setBattleBoard] = useState<'ALL' | 'CBSE' | 'BSEB'>('ALL');
   const [battleBook, setBattleBook] = useState<string>('ALL');
-  const [battleClass, setBattleClass] = useState<string>('ALL');
+  const [battleClass, setBattleClass] = useState<string>(() => {
+    const raw = String(user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    return ['6', '7', '8', '9', '10', '11', '12'].includes(raw) ? raw : '10';
+  });
   const [battleSubject, setBattleSubject] = useState<string>('ALL');
   const [battleSubjects, setBattleSubjects] = useState<string[]>(['ALL']);
   const [defaultBankVer, setDefaultBankVer] = useState<number>(0);
@@ -737,46 +766,107 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const [battleSearch, setBattleSearch] = useState<string>('');
   const [showChapterChooser, setShowChapterChooser] = useState<boolean>(false);
   const [chooserMcqType, setChooserMcqType] = useState<StudyRoomMcqType>('PROJECTOR_MODE');
-  const [chooserClass, setChooserClass] = useState<string>('ALL');
+  const [chooserClass, setChooserClass] = useState<string>(() => {
+    const raw = String(user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    return ['6', '7', '8', '9', '10', '11', '12'].includes(raw) ? raw : '10';
+  });
   const [chooserSubject, setChooserSubject] = useState<string>('ALL');
   const [chooserSearch, setChooserSearch] = useState<string>('');
   const [chooserSource, setChooserSource] = useState<'ALL' | 'REVISION_HUB' | 'NOTES' | 'HOMEWORK'>('ALL');
   const [isLoadingChapterMcq, setIsLoadingChapterMcq] = useState<boolean>(false);
   const [firebaseMcqLessons, setFirebaseMcqLessons] = useState<any[]>([]);
 
-  // Subscribe to default question bank updates (static + admin ZIP uploads) & preload classes
+  const isHostQuickCheck = Boolean(
+    currentRoom && (
+      (user?.id && currentRoom.hostId === user.id) ||
+      (auth.currentUser?.uid && currentRoom.hostId === auth.currentUser.uid) ||
+      (lastCreatedRoomId && currentRoom.id === lastCreatedRoomId) ||
+      createdRoomIds.has(currentRoom.id) ||
+      isRoomCreatedByMe(currentRoom.id, currentRoom.hostId, user?.id) ||
+      Boolean(user?.id && currentRoom.members?.[user.id]?.isHost) ||
+      Boolean(auth.currentUser?.uid && currentRoom.members?.[auth.currentUser.uid]?.isHost) ||
+      isAdmin
+    )
+  );
+  const needsLessonBankBrowser = Boolean(
+    isOpen && !isMcqRunning && (showCreateModal || showChapterChooser || (currentRoom && isHostQuickCheck))
+  );
+
+  // Subscribe to default question bank updates (static + admin ZIP uploads) & lazy-load ONLY selected class/subject
   useEffect(() => {
-    if (!isOpen) return;
+    if (!needsLessonBankBrowser) return;
     const onBankUpdate = () => setDefaultBankVer((v) => v + 1);
     window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdate);
     return () => window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdate);
-  }, [isOpen]);
+  }, [needsLessonBankBrowser]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const uCls = String(user?.classLevel || '10').replace(/class[_ ]/i, '').trim();
+    if (!needsLessonBankBrowser) return;
+    if (battleDomain === 'COMPETITION' && !showCreateModal && !showChapterChooser) return;
+
+    const rawCls = showCreateModal
+      ? createModeClass
+      : showChapterChooser
+      ? chooserClass
+      : battleClass;
     const targetClass =
-      battleClass && battleClass !== 'ALL' && battleClass !== 'COMPETITION'
-        ? battleClass
-        : ['6', '7', '8', '9', '10', '11', '12'].includes(uCls)
-        ? uCls
-        : '10';
-    void preloadDefaultBankForClass(targetClass, battleBoard === 'ALL' ? null : battleBoard, settings);
-    if (battleClass === 'ALL' || chooserClass === 'ALL') {
-      void preloadAllDefaultBankClasses(settings);
-    }
-  }, [isOpen, battleClass, battleBoard, chooserClass, user?.classLevel, settings]);
+      rawCls && rawCls !== 'ALL' && rawCls !== 'COMPETITION'
+        ? rawCls
+        : defaultInitialClass;
 
-  // Subscribe to real-time mcq_lessons from Firebase / cache
+    const rawSub = showCreateModal
+      ? createModeSubject
+      : showChapterChooser
+      ? chooserSubject
+      : battleSubject;
+    const boardParam = battleBoard === 'ALL' ? null : battleBoard;
+
+    if (rawSub && rawSub !== 'ALL') {
+      void preloadDefaultBankForSubject(targetClass, rawSub, boardParam, settings);
+    } else {
+      void preloadDefaultBankForClass(targetClass, boardParam, settings);
+    }
+  }, [
+    needsLessonBankBrowser,
+    battleDomain,
+    showCreateModal,
+    showChapterChooser,
+    createModeClass,
+    createModeSubject,
+    chooserClass,
+    chooserSubject,
+    battleClass,
+    battleSubject,
+    battleBoard,
+    defaultInitialClass,
+    settings,
+  ]);
+
+  // Subscribe to real-time mcq_lessons ONLY when browsing/creating tests (released immediately when exam starts or modal closes)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!needsLessonBankBrowser) {
+      setFirebaseMcqLessons([]);
+      return;
+    }
     const unsub = subscribeMcqLessons((lessons) => {
       setFirebaseMcqLessons(lessons || []);
     });
     return () => {
       if (unsub) unsub();
     };
-  }, [isOpen]);
+  }, [needsLessonBankBrowser]);
+
+  // Explicit RAM cleanup when Study Room closes or live exam starts
+  useEffect(() => {
+    if (!isOpen) {
+      setFirebaseMcqLessons([]);
+      if (!currentRoom) setActiveRooms([]);
+      clearDefaultBankMemoryCache();
+    } else if (isMcqRunning) {
+      setFirebaseMcqLessons([]);
+      clearDefaultBankMemoryCache();
+    }
+  }, [isOpen, isMcqRunning]);
 
   // Keep ref to onActiveRoomChange
   const onActiveRoomChangeRef = useRef(onActiveRoomChange);
@@ -1113,44 +1203,78 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
       }
     }
 
-    // 6. Built-in Default Class 6-12 CBSE & BSEB Objective Bank (+ Admin ZIP Imports)
-    try {
-      const defLessons = getCachedDefaultLessons('ALL', null);
-      defLessons.forEach((dl) => {
-        const cleanQs: GroupStudyMcqQuestion[] = [];
-        for (const q of dl.questions || []) {
-          const parsed = parseQuestionToGroupMcq(q);
-          if (parsed) {
-            cleanQs.push({
-              ...parsed,
-              topic: parsed.topic || dl.lessonTitle,
-              chapterTitle: parsed.chapterTitle || dl.lessonTitle,
-              subject: parsed.subject || dl.subjectLabel,
-            });
+    // 6. Built-in Default Objective Bank (ONLY loaded class + optional board/subject; NEVER 32MB ALL classes or during live exam)
+    if (needsLessonBankBrowser) {
+      try {
+        const rawCls = showCreateModal
+          ? createModeClass
+          : showChapterChooser
+          ? chooserClass
+          : battleClass;
+        const activeClassForBank =
+          rawCls && rawCls !== 'ALL' && rawCls !== 'COMPETITION' ? rawCls : defaultInitialClass;
+        const activeBoardForBank = battleBoard === 'ALL' ? null : battleBoard;
+        const rawSub = showCreateModal
+          ? createModeSubject
+          : showChapterChooser
+          ? chooserSubject
+          : battleSubject;
+        const activeSubForBank = rawSub && rawSub !== 'ALL' ? rawSub : undefined;
+        const defLessons = getCachedDefaultLessons(activeClassForBank, activeBoardForBank, activeSubForBank);
+        defLessons.forEach((dl) => {
+          const cleanQs: GroupStudyMcqQuestion[] = [];
+          for (const q of dl.questions || []) {
+            const parsed = parseQuestionToGroupMcq(q);
+            if (parsed) {
+              cleanQs.push({
+                ...parsed,
+                topic: parsed.topic || dl.lessonTitle,
+                chapterTitle: parsed.chapterTitle || dl.lessonTitle,
+                subject: parsed.subject || dl.subjectLabel,
+              });
+            }
           }
-        }
-        if (cleanQs.length === 0) return;
-        const prefixedTitle = `[${dl.board}] ${dl.lessonTitle}`;
-        const key = `${dl.classLevel}__${dl.board.toLowerCase()}__${dl.lessonTitle.toLowerCase()}`;
-        if (lessonsMap.has(key)) return;
-        lessonsMap.set(key, {
-          id: dl.id,
-          lessonTitle: prefixedTitle,
-          classLevel: dl.classLevel,
-          subject: dl.subjectLabel,
-          board: dl.board,
-          bookName: `${dl.board} Default Question Bank`,
-          questions: cleanQs,
-          mcqCount: cleanQs.length,
-          sourceType: 'NOTES',
-          isRevisionHub: false,
-          isDefaultBank: true,
+          if (cleanQs.length === 0) return;
+          const prefixedTitle = `[${dl.board}] ${dl.lessonTitle}`;
+          const key = `${dl.classLevel}__${dl.board.toLowerCase()}__${dl.lessonTitle.toLowerCase()}`;
+          if (lessonsMap.has(key)) return;
+          lessonsMap.set(key, {
+            id: dl.id,
+            lessonTitle: prefixedTitle,
+            classLevel: dl.classLevel,
+            subject: dl.subjectLabel,
+            board: dl.board,
+            bookName: `${dl.board} Default Question Bank`,
+            questions: cleanQs,
+            mcqCount: cleanQs.length,
+            sourceType: 'NOTES',
+            isRevisionHub: false,
+            isDefaultBank: true,
+          });
         });
-      });
-    } catch {}
+      } catch {}
+    }
 
     return Array.from(lessonsMap.values());
-  }, [firebaseMcqLessons, settings?.lucentNotes, settings?.homework, prefilledContext, user.classLevel, defaultBankVer]);
+  }, [
+    needsLessonBankBrowser,
+    firebaseMcqLessons,
+    settings?.lucentNotes,
+    settings?.homework,
+    prefilledContext,
+    user.classLevel,
+    defaultBankVer,
+    showCreateModal,
+    showChapterChooser,
+    createModeClass,
+    createModeSubject,
+    chooserClass,
+    chooserSubject,
+    battleClass,
+    battleSubject,
+    battleBoard,
+    defaultInitialClass,
+  ]);
 
   // Available classes in sorted order
   const availableClasses = useMemo(() => {
@@ -1790,33 +1914,6 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     return () => clearInterval(studyXpTimer);
   }, [currentRoom?.id, user?.id, onUserUpdate]);
 
-  // ── 3. Synchronized Room Expiry Countdown & Auto-Submit ──────────────────
-  useEffect(() => {
-    if (!currentRoom) return;
-
-    const calculateRemaining = () => {
-      const createdTime = typeof currentRoom.createdAt === 'number'
-        ? currentRoom.createdAt
-        : (currentRoom.createdAt ? new Date(currentRoom.createdAt).getTime() : Date.now());
-      const expiresTime = typeof currentRoom.expiresAt === 'number'
-        ? currentRoom.expiresAt
-        : (currentRoom.expiresAt ? new Date(currentRoom.expiresAt).getTime() : 0);
-      const expiry = expiresTime > 0 ? expiresTime : (createdTime + (currentRoom.durationMinutes || 30) * 60 * 1000);
-      const diffMs = expiry - Date.now();
-      const remainingSec = Math.max(0, Math.floor(diffMs / 1000));
-      setRoomSecondsLeft(isNaN(remainingSec) ? 0 : remainingSec);
-
-      // Auto-submit when time expires!
-      if (!isNaN(remainingSec) && remainingSec <= 0 && !currentRoom.isExpired && expiry > 0) {
-        handleTimeExpiredAutoSubmit();
-      }
-    };
-
-    calculateRemaining();
-    const interval = setInterval(calculateRemaining, 1000);
-    return () => clearInterval(interval);
-  }, [currentRoom?.id, currentRoom?.expiresAt, currentRoom?.isExpired]);
-
   const handleTimeExpiredAutoSubmit = async () => {
     if (!currentRoom) return;
     try {
@@ -1843,212 +1940,35 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     }
   };
 
-  // ── 4. Synchronized Live MCQ Question Countdown & Auto-Advance ─────────
-  useEffect(() => {
-    if (!currentRoom || !currentRoom.liveMcq?.isActive) return;
-    const { liveMcq } = currentRoom;
-
-    let interval: any = null;
-    if (liveMcq.status === 'QUESTION') {
-      const isSelfPaced = liveMcq.timerMode === 'TOTAL_TEST' || liveMcq.timerMode === 'MIX';
-
-      const updateMcqTick = () => {
-        const now = Date.now();
-
-        if (isSelfPaced) {
-          // Total exam timer countdown
-          const totalEnd = liveMcq.testEndTime || (liveMcq.testStartTime ? liveMcq.testStartTime + (liveMcq.totalTestDurationMinutes || 15) * 60000 : now + 600000);
-          const totalRem = Math.max(0, Math.floor((totalEnd - now) / 1000));
-          setTotalTestSecondsLeft(totalRem);
-
-          if (totalRem <= 0) {
-            // Auto submit immediately when time runs out!
-            if (isElectedRunner) {
-              endLiveMcqBattle(currentRoom.id).catch(console.warn);
-            }
-            if (!hasBatchSubmitted && currentRoom?.id && user?.id) {
-              submitFinalBatchScore(currentRoom.id, user.id, user.name || 'Student', {
-                score: localBattleStats.score,
-                correctCount: localBattleStats.correctCount,
-                wrongCount: localBattleStats.wrongCount,
-                totalAnswered: localBattleStats.totalAnswered,
-                maxStreak: localBattleStats.maxStreak,
-                userXp: localBattleStats.userXp,
-                streakBonusXp: localBattleStats.streakBonusXp,
-                userPhotoURL: user.photoURL || '',
-                answers: localBattleStats.answers,
-              }).catch(console.warn);
-              setHasBatchSubmitted(true);
-            }
-            return;
-          }
-
-          // If MIX mode: question pace countdown & mobile vibration
-          if (liveMcq.timerMode === 'MIX') {
-            setPaceSecondsLeft((prev) => {
-              const next = Math.max(0, prev - 1);
-              if (next === 0 && !hasPaceAlertTriggered) {
-                setHasPaceAlertTriggered(true);
-                if (userVibrateAlert && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-                  try {
-                    navigator.vibrate([150, 70, 150]);
-                  } catch {}
-                }
-              }
-              return next;
-            });
-          }
-        } else {
-          // Standard Per-Question countdown
-          const rawStart = liveMcq.questionStartTime as unknown;
-          const sourceStart = typeof rawStart === 'number'
-            ? rawStart
-            : typeof rawStart === 'string'
-              ? (Number.isFinite(Number(rawStart)) ? Number(rawStart) : Date.parse(rawStart))
-              : 0;
-          const validSourceStart = Number.isFinite(sourceStart) && sourceStart > 0 ? sourceStart : 0;
-          const questionKey = `${currentRoom.id}:${liveMcq.currentQuestionIndex ?? 0}`;
-          const previousTimer = questionTimerRef.current;
-
-          if (previousTimer.key !== questionKey) {
-            // Prefer the room's synchronized start time, but don't carry an old
-            // question's timestamp forward if a room snapshot arrives out of order.
-            const sourceWasRefreshed = validSourceStart > 0 && validSourceStart !== previousTimer.sourceStart;
-            questionTimerRef.current = {
-              key: questionKey,
-              startedAt: sourceWasRefreshed || !previousTimer.key ? (validSourceStart || now) : now,
-              sourceStart: validSourceStart,
-            };
-            setMcqSecondsLeft(liveMcq.durationPerQuestion || 20);
-          } else if (validSourceStart > questionTimerRef.current.startedAt) {
-            // A later synchronized timestamp for this same question wins.
-            questionTimerRef.current = {
-              ...questionTimerRef.current,
-              startedAt: validSourceStart,
-              sourceStart: validSourceStart,
-            };
-          }
-
-          const duration = liveMcq.durationPerQuestion || 20;
-          const elapsedSec = Math.floor((now - questionTimerRef.current.startedAt) / 1000);
-          const remaining = Math.max(0, duration - elapsedSec);
-          setMcqSecondsLeft(remaining);
-
-          // Auto-reveal exactly when selected timer expires (0s) - Host or Elected Runner
-          if (isElectedRunner && remaining <= 0 && liveMcq.status === 'QUESTION') {
-            handleRevealAnswer();
-            return;
-          }
-        }
-      };
-
-      updateMcqTick();
-      interval = setInterval(updateMcqTick, 1000);
+  // Derive synchronized per-question start timestamp without any 1-second state interval in parent
+  const currentQuestionKey = `${currentRoom?.id || ''}:${currentRoom?.liveMcq?.currentQuestionIndex ?? 0}`;
+  const currentQuestionStartedAt = useMemo(() => {
+    const liveMcq = currentRoom?.liveMcq;
+    if (!currentRoom?.id || !liveMcq) return 0;
+    const rawStart = liveMcq.questionStartTime as unknown;
+    const sourceStart =
+      typeof rawStart === 'number'
+        ? rawStart
+        : typeof rawStart === 'string'
+        ? Number.isFinite(Number(rawStart))
+          ? Number(rawStart)
+          : Date.parse(rawStart)
+        : 0;
+    const validSourceStart = Number.isFinite(sourceStart) && sourceStart > 0 ? sourceStart : 0;
+    const now = Date.now();
+    const prev = questionTimerRef.current;
+    if (prev.key !== currentQuestionKey) {
+      const sourceWasRefreshed = validSourceStart > 0 && validSourceStart !== prev.sourceStart;
+      const startedAt = sourceWasRefreshed || !prev.key ? validSourceStart || now : now;
+      questionTimerRef.current = { key: currentQuestionKey, startedAt, sourceStart: validSourceStart };
+      return startedAt;
     }
-
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [
-    currentRoom?.liveMcq?.status,
-    currentRoom?.id,
-    currentRoom?.liveMcq?.currentQuestionIndex,
-    currentRoom?.liveMcq?.questionStartTime,
-    currentRoom?.liveMcq?.durationPerQuestion,
-    currentRoom?.liveMcq?.timerMode,
-    currentRoom?.liveMcq?.testEndTime,
-    currentRoom?.liveMcq?.testStartTime,
-    isElectedRunner,
-    hasPaceAlertTriggered,
-    userVibrateAlert,
-  ]);
-
-  // ── Auto-advance Countdown during REVEAL ──
-  useEffect(() => {
-    if (!currentRoom || !currentRoom.liveMcq?.isActive) return;
-    const { liveMcq } = currentRoom;
-
-    // Never auto-advance in Total Test or Mix modes (free navigation self-paced exam)
-    if (liveMcq.timerMode === 'TOTAL_TEST' || liveMcq.timerMode === 'MIX') {
-      return;
+    if (validSourceStart > prev.startedAt) {
+      questionTimerRef.current = { ...prev, startedAt: validSourceStart, sourceStart: validSourceStart };
+      return validSourceStart;
     }
-
-    if (liveMcq.status !== 'REVEAL') {
-      setRevealSecondsLeft(2);
-      return;
-    }
-
-    const shouldAutoAdvance = liveMcq.autoAdvance !== false && autoAdvanceEnabled !== false;
-    if (!shouldAutoAdvance) return;
-
-    setRevealSecondsLeft(2);
-    const revealTimer = setInterval(() => {
-      setRevealSecondsLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(revealTimer);
-          if (isElectedRunner && liveMcq.status === 'REVEAL') {
-            handleNextMcqQuestion();
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(revealTimer);
-  }, [
-    currentRoom?.liveMcq?.status,
-    currentRoom?.liveMcq?.currentQuestionIndex,
-    currentRoom?.liveMcq?.autoAdvance,
-    autoAdvanceEnabled,
-    isElectedRunner,
-  ]);
-
-  // ── Scheduled Room Auto-Start Effect (Bina Host Ke Bhi Time Par Shuru Hoga) ──
-  useEffect(() => {
-    if (!currentRoom || !currentRoom.isScheduled || !currentRoom.scheduledStartTime) return;
-    if (currentRoom.liveMcq?.status !== 'WAITING') return;
-    if (!currentRoom.liveMcq?.questions || currentRoom.liveMcq.questions.length === 0) return;
-
-    const checkScheduledStart = () => {
-      const now = Date.now();
-      if (now >= currentRoom.scheduledStartTime!) {
-        if (isElectedRunner && currentRoom.liveMcq?.status === 'WAITING') {
-          startLiveMcqBattle(
-            currentRoom.id,
-            currentRoom.liveMcq.title,
-            currentRoom.liveMcq.questions,
-            currentRoom.liveMcq.durationPerQuestion || 20,
-            currentRoom.liveMcq.timerMode === 'PER_QUESTION' ? (currentRoom.liveMcq.autoAdvance ?? true) : false,
-            currentRoom.liveMcq.timerMode || 'PER_QUESTION',
-            currentRoom.liveMcq.totalTestDurationMinutes || 15,
-            currentRoom.liveMcq.targetPaceSeconds || 20,
-            currentRoom.liveMcq.vibrateOnPaceAlert ?? true,
-            currentRoom.liveMcq.antiCheatEnabled ?? true
-          ).catch((e) => console.warn('[GroupStudy] Scheduled auto-start notice:', e));
-        }
-      }
-    };
-
-    checkScheduledStart();
-    const interval = setInterval(checkScheduledStart, 1000);
-    return () => clearInterval(interval);
-  }, [
-    currentRoom?.id,
-    currentRoom?.isScheduled,
-    currentRoom?.scheduledStartTime,
-    currentRoom?.liveMcq?.status,
-    currentRoom?.liveMcq?.title,
-    currentRoom?.liveMcq?.questions,
-    currentRoom?.liveMcq?.durationPerQuestion,
-    currentRoom?.liveMcq?.autoAdvance,
-    currentRoom?.liveMcq?.timerMode,
-    currentRoom?.liveMcq?.totalTestDurationMinutes,
-    currentRoom?.liveMcq?.targetPaceSeconds,
-    currentRoom?.liveMcq?.vibrateOnPaceAlert,
-    currentRoom?.liveMcq?.antiCheatEnabled,
-    isElectedRunner,
-  ]);
+    return prev.startedAt || now;
+  }, [currentQuestionKey, currentRoom?.id, currentRoom?.liveMcq?.questionStartTime]);
 
   // Reset local answer selection on new question or new battle session
   useEffect(() => {
@@ -3619,7 +3539,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
     const isCorrect = optIdx === q.correctIndex;
     const durationLimit = currentRoom.liveMcq.durationPerQuestion || 20;
-    const timeTaken = isSelfPaced ? 5 : Math.max(0.5, durationLimit - mcqSecondsLeft);
+    const elapsedSec = questionTimerRef.current.startedAt > 0
+      ? (Date.now() - questionTimerRef.current.startedAt) / 1000
+      : 5;
+    const timeTaken = isSelfPaced ? 5 : Math.max(0.5, Math.min(durationLimit, elapsedSec));
 
     // Optimistically record the answer in currentRoom.liveMcq.questionAnswers immediately
     setCurrentRoom((prev) => {
@@ -3848,9 +3771,109 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-0 md:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 font-sans"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-0 md:p-4 bg-black/90 animate-in fade-in duration-200 font-sans"
       id="group-study-modal-overlay"
     >
+      {/* Isolated background timer/scheduler watchers (zero parent 1s ticks) */}
+      <RoomExpiryWatcher
+        roomId={currentRoom?.id}
+        createdAt={currentRoom?.createdAt}
+        expiresAt={currentRoom?.expiresAt}
+        durationMinutes={currentRoom?.durationMinutes}
+        isExpired={currentRoom?.isExpired}
+        onExpire={() => {
+          void handleTimeExpiredAutoSubmit();
+        }}
+      />
+      <ScheduledAutoStartWatcher
+        roomId={currentRoom?.id}
+        scheduledStartTime={currentRoom?.scheduledStartTime}
+        enabled={Boolean(
+          currentRoom?.isScheduled &&
+            currentRoom?.scheduledStartTime &&
+            currentRoom?.liveMcq?.status === 'WAITING' &&
+            currentRoom?.liveMcq?.questions &&
+            currentRoom.liveMcq.questions.length > 0
+        )}
+        isElectedRunner={isElectedRunner}
+        onTriggerStart={() => {
+          if (!currentRoom?.liveMcq || currentRoom.liveMcq.status !== 'WAITING') return;
+          startLiveMcqBattle(
+            currentRoom.id,
+            currentRoom.liveMcq.title,
+            currentRoom.liveMcq.questions,
+            currentRoom.liveMcq.durationPerQuestion || 20,
+            currentRoom.liveMcq.timerMode === 'PER_QUESTION' ? (currentRoom.liveMcq.autoAdvance ?? true) : false,
+            currentRoom.liveMcq.timerMode || 'PER_QUESTION',
+            currentRoom.liveMcq.totalTestDurationMinutes || 15,
+            currentRoom.liveMcq.targetPaceSeconds || 20,
+            currentRoom.liveMcq.vibrateOnPaceAlert ?? true,
+            currentRoom.liveMcq.antiCheatEnabled ?? true
+          ).catch((e) => console.warn('[GroupStudy] Scheduled auto-start notice:', e));
+        }}
+      />
+      <SelfPacedTimeWatcher
+        active={Boolean(
+          currentRoom?.liveMcq?.isActive &&
+            currentRoom.liveMcq.status === 'QUESTION' &&
+            (currentRoom.liveMcq.timerMode === 'TOTAL_TEST' || currentRoom.liveMcq.timerMode === 'MIX')
+        )}
+        liveMcq={currentRoom?.liveMcq}
+        onTimeUp={() => {
+          if (isElectedRunner && currentRoom?.id) {
+            endLiveMcqBattle(currentRoom.id).catch(console.warn);
+          }
+          if (!hasBatchSubmitted && currentRoom?.id && user?.id) {
+            submitFinalBatchScore(currentRoom.id, user.id, user.name || 'Student', {
+              score: localBattleStats.score,
+              correctCount: localBattleStats.correctCount,
+              wrongCount: localBattleStats.wrongCount,
+              totalAnswered: localBattleStats.totalAnswered,
+              maxStreak: localBattleStats.maxStreak,
+              userXp: localBattleStats.userXp,
+              streakBonusXp: localBattleStats.streakBonusXp,
+              userPhotoURL: user.photoURL || '',
+              answers: localBattleStats.answers,
+            }).catch(console.warn);
+            setHasBatchSubmitted(true);
+          }
+        }}
+      />
+      <PerQuestionTimeoutWatcher
+        active={Boolean(
+          currentRoom?.liveMcq?.isActive &&
+            currentRoom.liveMcq.status === 'QUESTION' &&
+            currentRoom.liveMcq.timerMode !== 'TOTAL_TEST' &&
+            currentRoom.liveMcq.timerMode !== 'MIX'
+        )}
+        questionKey={currentQuestionKey}
+        startedAt={currentQuestionStartedAt}
+        duration={currentRoom?.liveMcq?.durationPerQuestion || 20}
+        isElectedRunner={isElectedRunner}
+        onTimeout={() => {
+          if (currentRoom?.liveMcq?.status === 'QUESTION') {
+            void handleRevealAnswer();
+          }
+        }}
+      />
+      <RevealAutoAdvanceWatcher
+        active={Boolean(
+          currentRoom?.liveMcq?.isActive &&
+            currentRoom.liveMcq.status === 'REVEAL' &&
+            currentRoom.liveMcq.timerMode !== 'TOTAL_TEST' &&
+            currentRoom.liveMcq.timerMode !== 'MIX'
+        )}
+        questionKey={currentQuestionKey}
+        shouldAutoAdvance={
+          currentRoom?.liveMcq?.autoAdvance !== false && autoAdvanceEnabled !== false
+        }
+        isElectedRunner={isElectedRunner}
+        onAdvance={() => {
+          if (currentRoom?.liveMcq?.status === 'REVEAL') {
+            void handleNextMcqQuestion();
+          }
+        }}
+      />
       <div
         className={`w-full h-full ${
           isScreenRotated
@@ -4353,43 +4376,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           )}
 
                           {/* Live Day, Hour, Min, Sec Cooldown Banner */}
-                          {room.isScheduled && room.scheduledStartTime && (() => {
-                            const cd = formatDayHourMinSec(room.scheduledStartTime, liveClockNow);
-                            return (
-                              <div className="mb-3 p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 shadow-inner">
-                                <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1">
-                                    <Clock size={11} className="text-amber-400 shrink-0" />
-                                    <span>{cd.isStarted ? 'Test Time Active:' : '⏳ Room Cooldown (Starts In):'}</span>
-                                  </span>
-                                  {cd.isStarted && (
-                                    <span className="text-[10px] font-black text-emerald-400 animate-pulse">🟢 Active Now!</span>
-                                  )}
-                                </div>
-                                <div className="flex items-center justify-center gap-1 font-mono text-center">
-                                  <div className="flex-1 py-1 px-1 rounded-lg bg-slate-950/90 border border-amber-500/30">
-                                    <span className="block text-xs font-black text-amber-300">{cd.days}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Day</span>
-                                  </div>
-                                  <span className="text-amber-400 font-bold text-xs">:</span>
-                                  <div className="flex-1 py-1 px-1 rounded-lg bg-slate-950/90 border border-amber-500/30">
-                                    <span className="block text-xs font-black text-amber-300">{String(cd.hours).padStart(2, '0')}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Hour</span>
-                                  </div>
-                                  <span className="text-amber-400 font-bold text-xs">:</span>
-                                  <div className="flex-1 py-1 px-1 rounded-lg bg-slate-950/90 border border-amber-500/30">
-                                    <span className="block text-xs font-black text-amber-300">{String(cd.minutes).padStart(2, '0')}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Min</span>
-                                  </div>
-                                  <span className="text-amber-400 font-bold text-xs">:</span>
-                                  <div className="flex-1 py-1 px-1 rounded-lg bg-slate-950/90 border border-amber-500/30">
-                                    <span className="block text-xs font-black text-amber-300">{String(cd.seconds).padStart(2, '0')}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Sec</span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })()}
+                          {room.isScheduled && room.scheduledStartTime && (
+                            <ScheduledRoomCountdown scheduledStartTime={room.scheduledStartTime} variant="card" />
+                          )}
 
                           <div className="flex items-center justify-between gap-2 mb-4 text-xs text-slate-400 flex-wrap">
                             <div className="flex items-center gap-2">
@@ -4944,49 +4933,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       )}
 
                       {/* Scheduled Room Countdown Banner */}
-                      {currentRoom.isScheduled && currentRoom.scheduledStartTime && (() => {
-                        const cd = formatDayHourMinSec(currentRoom.scheduledStartTime, liveClockNow);
-                        return (
-                          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-purple-500/20 border border-amber-500/40 text-center space-y-3 max-w-md mx-auto shadow-xl">
-                            <div className="flex items-center justify-center gap-2 text-amber-300 font-black text-sm">
-                              <Clock size={16} className="text-amber-400" />
-                              <span>⏰ Scheduled MCQ Test Room</span>
-                            </div>
-                            <p className="text-xs text-slate-200">
-                              Test Start Samay: <b className="text-white">{new Date(currentRoom.scheduledStartTime).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</b>
-                            </p>
-
-                            {/* Live Day Hour Min Sec Cooldown Blocks */}
-                            <div className="flex items-center justify-center gap-2 py-1">
-                              <div className="flex items-center gap-1.5 font-mono">
-                                <div className="px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-500/40 text-center min-w-[50px] shadow-inner">
-                                  <span className="block text-base font-black text-amber-300">{cd.days}</span>
-                                  <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Day</span>
-                                </div>
-                                <span className="font-bold text-amber-400 text-sm">:</span>
-                                <div className="px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-500/40 text-center min-w-[50px] shadow-inner">
-                                  <span className="block text-base font-black text-amber-300">{String(cd.hours).padStart(2, '0')}</span>
-                                  <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Hour</span>
-                                </div>
-                                <span className="font-bold text-amber-400 text-sm">:</span>
-                                <div className="px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-500/40 text-center min-w-[50px] shadow-inner">
-                                  <span className="block text-base font-black text-amber-300">{String(cd.minutes).padStart(2, '0')}</span>
-                                  <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Min</span>
-                                </div>
-                                <span className="font-bold text-amber-400 text-sm">:</span>
-                                <div className="px-3 py-2 rounded-xl bg-slate-950/90 border border-amber-500/40 text-center min-w-[50px] shadow-inner">
-                                  <span className="block text-base font-black text-amber-300">{String(cd.seconds).padStart(2, '0')}</span>
-                                  <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Sec</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <p className="text-[11px] text-slate-300">
-                              ⚡ <b>Host ke bina bhi chalega:</b> Time aane par test <b>automatically start</b> ho jayega aur questions auto-advance honge!
-                            </p>
-                          </div>
-                        );
-                      })()}
+                      {currentRoom.isScheduled && currentRoom.scheduledStartTime && (
+                        <ScheduledRoomCountdown scheduledStartTime={currentRoom.scheduledStartTime} variant="host_banner" />
+                      )}
 
                       {isHost ? (
                         <div className="space-y-4 w-full max-w-3xl mx-auto pt-2 text-left">
@@ -5419,43 +5368,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       ) : (
                         <div className="py-4 space-y-4 max-w-lg mx-auto text-left">
                           {/* Waiting Status Banner */}
-                          {currentRoom.isScheduled && currentRoom.scheduledStartTime && currentRoom.scheduledStartTime > liveClockNow ? (() => {
-                            const cd = formatDayHourMinSec(currentRoom.scheduledStartTime, liveClockNow);
-                            return (
-                              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2.5">
-                                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-black animate-pulse">
-                                  <Clock size={15} /> ⏰ Scheduled Test Cooldown
-                                </div>
-                                <p className="text-xs text-slate-300 font-medium leading-relaxed">
-                                  Yeh room schedule kiya gaya hai. Niche diye gaye countdown ke mutabiq test auto-start hoga:
-                                </p>
-                                <div className="flex items-center justify-center gap-1 font-mono text-center py-1">
-                                  <div className="flex-1 max-w-[60px] py-1.5 px-1 rounded-xl bg-slate-950 border border-amber-500/30">
-                                    <span className="block text-sm font-black text-amber-300">{cd.days}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Day</span>
-                                  </div>
-                                  <span className="text-amber-400 font-bold text-sm">:</span>
-                                  <div className="flex-1 max-w-[60px] py-1.5 px-1 rounded-xl bg-slate-950 border border-amber-500/30">
-                                    <span className="block text-sm font-black text-amber-300">{String(cd.hours).padStart(2, '0')}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Hour</span>
-                                  </div>
-                                  <span className="text-amber-400 font-bold text-sm">:</span>
-                                  <div className="flex-1 max-w-[60px] py-1.5 px-1 rounded-xl bg-slate-950 border border-amber-500/30">
-                                    <span className="block text-sm font-black text-amber-300">{String(cd.minutes).padStart(2, '0')}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Min</span>
-                                  </div>
-                                  <span className="text-amber-400 font-bold text-sm">:</span>
-                                  <div className="flex-1 max-w-[60px] py-1.5 px-1 rounded-xl bg-slate-950 border border-amber-500/30">
-                                    <span className="block text-sm font-black text-amber-300">{String(cd.seconds).padStart(2, '0')}</span>
-                                    <span className="block text-[8px] font-bold uppercase tracking-wider text-slate-400">Sec</span>
-                                  </div>
-                                </div>
-                                <p className="text-[11px] text-slate-400">
-                                  ⚡ Test samay aane par bina kisi delay ke automatically shuru ho jayega!
-                                </p>
-                              </div>
-                            );
-                          })() : (!currentRoom.liveMcq?.questions || currentRoom.liveMcq.questions.length === 0) ? (
+                          {currentRoom.isScheduled && currentRoom.scheduledStartTime && currentRoom.scheduledStartTime > Date.now() ? (
+                            <ScheduledRoomCountdown scheduledStartTime={currentRoom.scheduledStartTime} variant="student_banner" />
+                          ) : (!currentRoom.liveMcq?.questions || currentRoom.liveMcq.questions.length === 0) ? (
                             <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-amber-500/15 via-slate-900 to-slate-900 border border-amber-500/40 text-center space-y-3 shadow-lg">
                               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-black animate-pulse">
                                 <Clock size={15} className="animate-spin text-amber-400" />
@@ -5608,11 +5523,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       const answeredCount = Object.keys(currentQAnswers).length;
                       const totalMembersCount = Math.max(roomMembers.length, 1);
 
-                      const totalMinutesRem = Math.floor(totalTestSecondsLeft / 60);
-                      const totalSecsRem = totalTestSecondsLeft % 60;
-                      const formattedExamTime = `${String(totalMinutesRem).padStart(2, '0')}:${String(totalSecsRem).padStart(2, '0')}`;
                       const answeredQuestionsCount = Object.keys(localBattleStats.answers).length;
                       const activeSelectedOption = localBattleStats.answers[qIdx]?.selectedOption ?? (qIdx === studentActiveQIndex ? selectedOption : null);
+                      const remainingExamSecsSnapshot = getRemainingTestSeconds(currentRoom.liveMcq);
 
                       const isAntiCheatActive = currentRoom.liveMcq!.antiCheatEnabled !== false && !isProjector;
                       const isCurrentQLockedSkip = Boolean(lockedSkippedQuestions[qIdx]);
@@ -5632,7 +5545,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           }`}
                         >
                           {/* ── EARLY SUBMITTED STATE: Waiting for Room Timer to Complete ── */}
-                          {hasSubmittedThisTest && !currentRoom.isExpired && totalTestSecondsLeft > 0 ? (
+                          {hasSubmittedThisTest && !currentRoom.isExpired && remainingExamSecsSnapshot > 0 ? (
                             <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-5 rounded-3xl bg-slate-900/95 border border-emerald-500/40 shadow-2xl animate-in zoom-in-95 duration-200">
                               <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center text-3xl shadow-lg">
                                 <CheckCircle2 size={36} className="text-emerald-400 animate-pulse" />
@@ -5688,12 +5601,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     {Math.max(0, totalQuestions - (savedMyScore?.totalAnswered ?? localBattleStats.totalAnswered))}
                                   </span>
                                 </div>
-                                <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-center col-span-2 sm:col-span-3">
-                                  <span className="block text-[10px] font-bold text-slate-400">Bacha Samay</span>
-                                  <span className="text-lg font-black text-cyan-300 font-mono">
-                                    {Math.floor(totalTestSecondsLeft / 60)}:{String(totalTestSecondsLeft % 60).padStart(2, '0')}
-                                  </span>
-                                </div>
+                                <EarlySubmitRemainingBox liveMcq={currentRoom.liveMcq} />
                               </div>
 
                               {/* Actions while waiting */}
@@ -5728,32 +5636,17 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     {isSelfPaced ? (
                                       <div className="flex items-center gap-1.5 flex-wrap justify-end">
                                         {/* Overall Exam Timer */}
-                                        <span
-                                          className={`font-mono font-black px-2.5 py-1 rounded-xl border flex items-center gap-1.5 text-xs shadow-sm ${
-                                            totalTestSecondsLeft <= 120
-                                              ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 animate-pulse'
-                                              : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                          }`}
-                                        >
-                                          <Timer size={14} className={totalTestSecondsLeft <= 120 ? 'text-rose-400' : 'text-emerald-400'} />
-                                          <span>Exam: {formattedExamTime}</span>
-                                        </span>
+                                        <SelfPacedExamTimerBadge liveMcq={currentRoom.liveMcq} />
 
                                         {/* Ideal Question Pace Badge (User controls their own pace) */}
-                                        <button
-                                          type="button"
+                                        <PaceTimerButton
+                                          paceSeconds={userPaceSeconds || 20}
+                                          resetToken={`${studentActiveQIndex}:${paceResetCounter}`}
+                                          vibrateEnabled={userVibrateAlert}
+                                          isMixMode={currentRoom.liveMcq?.timerMode === 'MIX'}
+                                          onPaceAlert={() => setHasPaceAlertTriggered(true)}
                                           onClick={() => setShowPaceSettingsModal(true)}
-                                          className={`font-mono font-black px-2 py-1 rounded-xl border text-[11px] flex items-center gap-1 transition cursor-pointer select-none active:scale-95 ${
-                                            paceSecondsLeft === 0
-                                              ? 'bg-purple-600 text-white border-purple-400 animate-bounce shadow-md shadow-purple-500/30'
-                                              : 'bg-slate-800/90 hover:bg-slate-700 text-purple-300 border-purple-500/40 hover:border-purple-300'
-                                          }`}
-                                          title="Ideal Question Pace: Click to change time & vibration alert"
-                                        >
-                                          <Smartphone size={12} className={paceSecondsLeft === 0 ? 'text-white' : 'text-purple-400'} />
-                                          <span>{paceSecondsLeft === 0 ? '📳 Pace Alert!' : `${paceSecondsLeft}s Pace`}</span>
-                                          <SlidersHorizontal size={11} className="text-purple-300 opacity-70 ml-0.5" />
-                                        </button>
+                                        />
 
                                         {/* Direct Phone Vibration Alert Toggle (In user's hands) */}
                                         <button
@@ -5793,21 +5686,16 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                           {answeredCount}/{totalMembersCount} Answered
                                         </span>
                                         {isReveal ? (
-                                          <span className="font-mono font-black px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 text-xs animate-pulse">
-                                            <FastForward size={14} /> Agla Sawal: {revealSecondsLeft}s
-                                          </span>
+                                          <RevealCountdownBadge
+                                            questionKey={currentQuestionKey}
+                                            autoAdvance={currentRoom.liveMcq?.autoAdvance !== false && autoAdvanceEnabled !== false}
+                                          />
                                         ) : (
-                                          <span
-                                            className={`font-mono font-black flex items-center gap-1 ${
-                                              isProjector
-                                                ? 'text-xl sm:text-2xl text-cyan-300'
-                                                : mcqSecondsLeft <= 5
-                                                ? 'text-rose-400 animate-pulse text-base'
-                                                : 'text-amber-400 text-sm'
-                                            }`}
-                                          >
-                                            <Timer size={14} /> {mcqSecondsLeft}s
-                                          </span>
+                                          <PerQuestionTimerBadge
+                                            startedAt={currentQuestionStartedAt}
+                                            duration={duration}
+                                            isProjector={isProjector}
+                                          />
                                         )}
                                       </>
                                     )}
@@ -5817,11 +5705,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 {/* Progress Bars */}
                                 <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
                                   {isReveal ? (
-                                    <div
-                                      className="h-full bg-emerald-400 transition-all duration-1000"
-                                      style={{
-                                        width: `${Math.max(10, ((2 - revealSecondsLeft) / 2) * 100)}%`,
-                                      }}
+                                    <RevealProgressBar
+                                      questionKey={currentQuestionKey}
+                                      autoAdvance={currentRoom.liveMcq?.autoAdvance !== false && autoAdvanceEnabled !== false}
                                     />
                                   ) : isSelfPaced ? (
                                     <div
@@ -5831,19 +5717,11 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       }}
                                     />
                                   ) : (
-                                    <div
-                                      className={`h-full transition-all duration-1000 ${
-                                        isProjector
-                                          ? 'bg-cyan-400'
-                                          : isRevision
-                                          ? 'bg-purple-500'
-                                          : mcqSecondsLeft <= 5
-                                          ? 'bg-rose-500 animate-pulse'
-                                          : 'bg-amber-400'
-                                      }`}
-                                      style={{
-                                        width: `${Math.max(0, Math.min(100, (mcqSecondsLeft / duration) * 100))}%`,
-                                      }}
+                                    <PerQuestionProgressBar
+                                      startedAt={currentQuestionStartedAt}
+                                      duration={duration}
+                                      isProjector={isProjector}
+                                      isRevision={isRevision}
                                     />
                                   )}
                                 </div>
@@ -5891,7 +5769,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                           type="button"
                                           onClick={() => {
                                             setStudentActiveQIndex(idx);
-                                            setPaceSecondsLeft(userPaceSeconds || 20);
+                                            setPaceResetCounter((c) => c + 1);
                                             setHasPaceAlertTriggered(false);
                                           }}
                                           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl text-xs font-black transition flex items-center justify-center cursor-pointer select-none ${
@@ -5942,7 +5820,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               )}
 
                               {/* Mix Mode Alert Banner if pace is reached */}
-                              {isSelfPaced && paceSecondsLeft === 0 && (
+                              {isSelfPaced && hasPaceAlertTriggered && (
                                 <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-200 animate-in fade-in duration-150">
                                   <span className="flex items-center gap-1.5 font-bold">
                                     <Smartphone size={14} className="text-purple-400 animate-pulse" />
@@ -5964,7 +5842,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         type="button"
                                         onClick={() => {
                                           setStudentActiveQIndex(qIdx + 1);
-                                          setPaceSecondsLeft(userPaceSeconds || 20);
+                                          setPaceResetCounter((c) => c + 1);
                                           setHasPaceAlertTriggered(false);
                                         }}
                                         className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-black shrink-0 transition cursor-pointer"
@@ -6114,9 +5992,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         <CheckCircle2 size={16} /> Sahi Uttar: Option {String.fromCharCode(65 + q.correctIndex)}
                                       </p>
                                       {autoAdvanceEnabled && (
-                                        <span className="text-[11px] font-black text-emerald-400 bg-emerald-900/50 px-2 py-0.5 rounded">
-                                          Agla Sawal {revealSecondsLeft}s me 🚀
-                                        </span>
+                                        <RevealInlineBadge
+                                          questionKey={currentQuestionKey}
+                                          autoAdvance={currentRoom.liveMcq?.autoAdvance !== false && autoAdvanceEnabled !== false}
+                                        />
                                       )}
                                     </div>
                                     {q.explanation && (
@@ -6124,11 +6003,11 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     )}
                                   </div>
                                 ) : !isSelfPaced && hasAnsweredCurrentQ ? (
-                                  <div className="text-center text-xs font-medium text-slate-400">
-                                    <span className="text-indigo-300 font-black flex items-center justify-center gap-1.5">
-                                      <CheckCircle2 size={15} /> Aapka Uttar Darj Ho Gaya! (Option {selectedOption !== null ? String.fromCharCode(65 + selectedOption) : ''} Chuna) • Timer khatam hote hi agla sawal aayega ({mcqSecondsLeft}s)...
-                                    </span>
-                                  </div>
+                                  <AnsweredQuestionTimerNotice
+                                    startedAt={currentQuestionStartedAt}
+                                    duration={duration}
+                                    selectedOption={selectedOption}
+                                  />
                                 ) : null}
                               </div>
 
@@ -6189,7 +6068,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               )}
 
                               {/* ── FIXED BOTTOM NAVIGATION & ACTION BAR (Never shifts or jumps with MCQ height!) ── */}
-                              <div className="sticky bottom-0 z-20 mt-auto pt-3 pb-1 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md flex items-center justify-between gap-2 shadow-2xl">
+                              <div className="sticky bottom-0 z-20 mt-auto pt-3 pb-1 border-t border-slate-800 bg-slate-950/98 flex items-center justify-between gap-2 shadow-2xl">
                                 <div className="flex items-center gap-1.5 sm:gap-2">
                                   {isSelfPaced && (
                                     <>
@@ -6199,7 +6078,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         onClick={() => {
                                           if (qIdx > 0) {
                                             setStudentActiveQIndex(qIdx - 1);
-                                            setPaceSecondsLeft(userPaceSeconds || 20);
+                                            setPaceResetCounter((c) => c + 1);
                                             setHasPaceAlertTriggered(false);
                                           }
                                         }}
@@ -6244,7 +6123,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       {qIdx + 1 >= totalQuestions ? (
                                         <>Podium 🏆</>
                                       ) : (
-                                        <>Sync Next ➡️ ({revealSecondsLeft}s)</>
+                                        <RevealSyncNextLabel
+                                          questionKey={currentQuestionKey}
+                                          autoAdvance={currentRoom.liveMcq?.autoAdvance !== false && autoAdvanceEnabled !== false}
+                                        />
                                       )}
                                     </button>
                                   )}
@@ -6259,7 +6141,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                           return;
                                         }
                                         setStudentActiveQIndex(qIdx + 1);
-                                        setPaceSecondsLeft(userPaceSeconds || 20);
+                                        setPaceResetCounter((c) => c + 1);
                                         setHasPaceAlertTriggered(false);
                                       }}
                                       className="px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl border border-indigo-500 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 text-xs font-black text-white flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-lg shadow-indigo-600/30 shrink-0"
@@ -7256,7 +7138,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── MOBILE DEDICATED LIVE DISCUSSION DRAWER (Before and After MCQ battle only) ── */}
       {showMobileChat && !isMcqRunning && currentRoom && (
-        <div className="fixed inset-0 z-[10002] md:hidden flex flex-col bg-slate-950/95 backdrop-blur-md animate-in slide-in-from-bottom duration-200">
+        <div className="fixed inset-0 z-[10002] md:hidden flex flex-col bg-slate-950/98 animate-in slide-in-from-bottom duration-200">
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900">
             <div className="flex items-center gap-2">
               <MessageSquare size={16} className="text-indigo-400" />
@@ -7392,7 +7274,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── CREATE ROOM MODAL (Mandatory Password & MCQ Mode Selection) ── */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/90 animate-in zoom-in-95 duration-150">
           <div className="w-full max-w-4xl bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/70 border border-indigo-400/25 rounded-[28px] p-4 sm:p-6 shadow-[0_28px_100px_rgba(0,0,0,0.65)] space-y-4 text-slate-100 max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-start justify-between gap-4 shrink-0">
               <div className="flex items-start gap-3">
@@ -7604,7 +7486,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── JOIN ROOM (PASSWORD OR CONFIRMATION) MODAL ── */}
       {passwordModalRoom && (
-        <div className="fixed inset-0 z-[10001] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[10001] flex items-center justify-center p-4 bg-black/90 animate-in zoom-in-95 duration-150">
           <div className="w-full max-w-sm bg-slate-900 border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -7766,7 +7648,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── CHANGE DISPLAY NAME MODAL (Inside Study Room) ── */}
       {showChangeNameModal && (
-        <div className="fixed inset-0 z-[10002] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[10002] flex items-center justify-center p-4 bg-black/90 animate-in zoom-in-95 duration-150">
           <div className="w-full max-w-sm bg-slate-900 border border-indigo-500/40 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -7847,7 +7729,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── DAILY ROOM LIMIT UPGRADE MODAL ── */}
       {upgradePromptReason && (
-        <div className="fixed inset-0 z-[10003] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[10003] flex items-center justify-center p-4 bg-black/90 animate-in zoom-in-95 duration-150">
           <div className="w-full max-w-md bg-slate-900 border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
@@ -7908,7 +7790,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── ROOM RULES & CAPACITY GUIDE MODAL (100 Users & Simultaneous Rooms) ── */}
       {showRulesGuideModal && (
-        <div className="fixed inset-0 z-[10002] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[10002] flex items-center justify-center p-3 sm:p-4 bg-black/90 animate-in fade-in duration-150">
           <div className="w-full max-w-xl bg-slate-900 border border-indigo-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-100 max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
               <div className="flex items-center gap-2.5">
@@ -8010,7 +7892,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── ULTRA QUESTION INSPECTOR MODAL (Cherry-Pick Individual Questions) ── */}
       {showUltraQuestionInspector && (
-        <div className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex flex-col p-3 md:p-6 overflow-hidden animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[9999] bg-black/90 flex flex-col p-3 md:p-6 overflow-hidden animate-in fade-in duration-150">
           <div className="bg-slate-900 border border-amber-500/40 rounded-2xl flex-1 flex flex-col max-w-4xl w-full mx-auto overflow-hidden shadow-2xl">
             {/* Header */}
             <div className="p-4 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between">
@@ -8187,7 +8069,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── TIER FEATURE PROMPT MODAL (Free user upgrade teaser) ── */}
       {tierFeaturePrompt && (
-        <div className="fixed inset-0 z-[10000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[10000] bg-black/90 flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-slate-900 border border-amber-500/50 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-center">
             <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center text-2xl mx-auto">
               {tierFeaturePrompt.targetTier === 'ULTRA' ? '👑' : '⭐'}
@@ -8225,7 +8107,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── ANTI-CHEATING WARNING MODAL (1st App/Tab Switch Violation) ── */}
       {showMinimizeWarningModal && (
-        <div className="fixed inset-0 z-[10001] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[10001] bg-black/90 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-150">
           <div className="bg-slate-900 border border-amber-500/60 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl text-center">
             <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-400 flex items-center justify-center mx-auto">
               <AlertCircle size={28} />
@@ -8259,7 +8141,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── ROOM SETUP DRAWER SYSTEM (Bottom Sheet on Mobile, Centered Modal on Desktop) ── */}
       {activeSetupDrawer && (
-        <div className="fixed inset-0 z-[11500] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[11500] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/90 animate-in fade-in duration-200">
           <div className="absolute inset-0" onClick={() => setActiveSetupDrawer(null)} />
           <div className="relative w-full sm:max-w-2xl bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-slate-700/80 rounded-t-[32px] sm:rounded-3xl p-4 sm:p-6 shadow-2xl max-h-[85vh] flex flex-col text-slate-100 z-10 animate-in slide-in-from-bottom-6 duration-200">
             {/* Mobile Drag Bar */}
@@ -9136,7 +9018,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── STUDENT-CONTROLLED IDEAL QUESTION PACE & VIBRATION ALERT MODAL ── */}
       {showPaceSettingsModal && (
-        <div className="fixed inset-0 z-[12000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[12000] flex items-center justify-center p-4 bg-black/90 animate-in zoom-in-95 duration-150">
           <div className="w-full max-w-sm bg-slate-900 border border-purple-500/50 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-100">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -9171,7 +9053,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       type="button"
                       onClick={() => {
                         setUserPaceSeconds(sec);
-                        setPaceSecondsLeft(sec);
+                        setPaceResetCounter((c) => c + 1);
                         setHasPaceAlertTriggered(false);
                         try {
                           localStorage.setItem('study_user_pace_seconds', String(sec));
@@ -9200,7 +9082,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       onChange={(e) => {
                         const val = Math.max(5, Math.min(300, Number(e.target.value) || 5));
                         setUserPaceSeconds(val);
-                        setPaceSecondsLeft(val);
+                        setPaceResetCounter((c) => c + 1);
                         setHasPaceAlertTriggered(false);
                         try {
                           localStorage.setItem('study_user_pace_seconds', String(val));
@@ -9265,7 +9147,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── TEST SUBMIT CONFIRMATION MODAL (Total Test & Mix Mode) ── */}
       {showSubmitConfirmModal && currentRoom?.liveMcq && (
-        <div className="fixed inset-0 z-[12000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[12000] flex items-center justify-center p-4 bg-black/90 animate-in zoom-in-95 duration-150">
           <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-100">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-white flex items-center gap-2">
@@ -9305,9 +9187,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               </div>
               <div className="flex items-center justify-between border-t border-slate-800 pt-2">
                 <span className="text-slate-400">Bacha Hua Samay:</span>
-                <span className="font-black text-cyan-300">
-                  {Math.floor(totalTestSecondsLeft / 60)}m {totalTestSecondsLeft % 60}s
-                </span>
+                <SubmitConfirmRemainingText liveMcq={currentRoom.liveMcq} />
               </div>
             </div>
 
@@ -9418,7 +9298,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     });
 
                     // If the host submits, or the test timer has expired, end the battle.
-                    if (isHost || totalTestSecondsLeft <= 0) {
+                    if (isHost || getRemainingTestSeconds(currentRoom.liveMcq) <= 0) {
                       await endLiveMcqBattle(currentRoom.id).catch(console.warn);
                     }
                   } catch (error) {
@@ -9445,7 +9325,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
       {/* ── ANTI-CHEATING DISQUALIFIED MODAL (2nd Minimize Violation -> Auto Exit) ── */}
       {showDisqualifiedModal && (
-        <div className="fixed inset-0 z-[10002] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[10002] bg-black/95 flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-150">
           <div className="bg-slate-900 border-2 border-rose-500 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl text-center ring-4 ring-rose-500/20">
             <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center text-3xl mx-auto shadow-inner">
               🚫
@@ -9530,7 +9410,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
         };
 
         return (
-          <div className="fixed inset-0 z-[12000] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="fixed inset-0 z-[12000] bg-black/90 flex items-center justify-center p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
             <div className="w-full max-w-4xl relative my-auto">
               <button
                 type="button"

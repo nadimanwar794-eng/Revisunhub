@@ -21,6 +21,7 @@ import { loadRoutineData } from '../utils/routineStorage';
 import { deferStudyCoins } from '../utils/studyRewards';
 import McqQuestionNavigator from './McqQuestionNavigator';
 import McqQuestionDisplay from './McqQuestionDisplay';
+import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
 
 interface InterleavedQ extends MCQItem {
     _topicIndex: number;
@@ -78,6 +79,19 @@ export const TodayMcqSession: React.FC<Props> = ({ user, topics, onClose, onComp
     // Result screen state
     const [sessionSummary, setSessionSummary] = useState<TopicSessionResult[] | null>(null);
     const pendingCompleteRef = useRef<{ results: MCQResult[]; questions: any[] } | null>(null);
+
+    // Lock PWA mid-session updates/reloads while Today MCQ session is active
+    useEffect(() => {
+        const active = !loading && interleavedQuestions.length > 0 && sessionSummary === null;
+        if (active) {
+            acquireExamLock('today_mcq_exam');
+        } else {
+            releaseExamLock('today_mcq_exam');
+        }
+        return () => {
+            releaseExamLock('today_mcq_exam');
+        };
+    }, [loading, interleavedQuestions.length, sessionSummary]);
 
     // Touch swipe navigation for questions
     const sessionTouchStartX = useRef<number | null>(null);

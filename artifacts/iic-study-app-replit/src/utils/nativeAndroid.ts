@@ -273,6 +273,51 @@ export function installWebScreenCaptureGuard(): void {
       document.documentElement.classList.remove('nsta-privacy-shield');
     }
   });
+
+  // Blur content immediately when user uses 3-finger screenshot swipe gesture on Android/iOS browsers
+  const handleMultiTouch = (e: TouchEvent) => {
+    if (e.touches && e.touches.length >= 3) {
+      triggerPrivacyShield(2800);
+    }
+  };
+  window.addEventListener('touchstart', handleMultiTouch, { passive: true, capture: true });
+  window.addEventListener('touchmove', handleMultiTouch, { passive: true, capture: true });
+
+  // Blur on window focus loss (notification/screen-recorder drawer, Snipping Tool, overlay apps),
+  // but ignore clicks inside embedded iframes (e.g., YouTube video player)
+  if (!isNativeApp()) {
+    window.addEventListener('blur', () => {
+      window.setTimeout(() => {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'IFRAME') return;
+        document.documentElement.classList.add('nsta-privacy-shield');
+      }, 0);
+    });
+    window.addEventListener('focus', () => {
+      if (!document.hidden && shieldTimer === null) {
+        document.documentElement.classList.remove('nsta-privacy-shield');
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      document.documentElement.classList.add('nsta-privacy-shield');
+    });
+  }
+
+  // Block browser tab/screen capture API (getDisplayMedia)
+  try {
+    const md = navigator.mediaDevices as any;
+    if (md && typeof md.getDisplayMedia === 'function') {
+      Object.defineProperty(md, 'getDisplayMedia', {
+        configurable: true,
+        value: async () => {
+          triggerPrivacyShield(3000);
+          throw new DOMException('Screen recording is disabled for NSTA content protection.', 'NotAllowedError');
+        },
+      });
+    }
+  } catch {
+    // Ignore on read-only mediaDevices implementations
+  }
 }
 
 async function enforceNonOverlappingStatusBar(color: string): Promise<void> {

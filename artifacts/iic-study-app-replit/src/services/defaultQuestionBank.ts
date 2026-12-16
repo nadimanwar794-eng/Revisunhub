@@ -128,7 +128,8 @@ const SUBJECT_SHORT_TO_RAW: Record<string, string> = {
   economics: 'economics',
 };
 
-// Memory caches so repeated opens & renders are instant (0ms)
+// Memory caches bounded via LRU so RAM never balloons on 3-4 GB devices
+const MAX_BUILT_IN_FILES_IN_RAM = 10;
 let _manifestPromise: Promise<QuestionBankManifest | null> | null = null;
 let _manifestCache: QuestionBankManifest | null = null;
 const _builtInFileCache = new Map<string, SubjectQuestionBankPayload>();
@@ -137,7 +138,27 @@ let _customZipCache: CustomZipBankStore | null = null;
 let _customZipLoaded = false;
 let _customZipLoadPromise: Promise<CustomZipBankStore> | null = null;
 const _classPreloadPromises = new Map<string, Promise<void>>();
+const _subjectPreloadPromises = new Map<string, Promise<void>>();
 const _hydratedBundleIds = new Set<string>();
+
+function setBoundedBuiltInCache(key: string, payload: SubjectQuestionBankPayload): void {
+  if (_builtInFileCache.has(key)) {
+    _builtInFileCache.delete(key);
+  } else if (_builtInFileCache.size >= MAX_BUILT_IN_FILES_IN_RAM) {
+    const oldestKey = _builtInFileCache.keys().next().value;
+    if (oldestKey) _builtInFileCache.delete(oldestKey);
+  }
+  _builtInFileCache.set(key, payload);
+}
+
+export function clearDefaultBankMemoryCache(): void {
+  _builtInFileCache.clear();
+  _builtInFilePromises.clear();
+  _classPreloadPromises.clear();
+  _subjectPreloadPromises.clear();
+  _customZipCache = null;
+  _customZipLoaded = false;
+}
 
 export function normalizeAppBoardToBankBoards(board?: Board | string | null): QuestionBankBoard[] {
   const b = String(board || '').trim().toUpperCase();
@@ -394,7 +415,13 @@ export function getCachedManifest(): QuestionBankManifest | null {
 
 async function fetchBuiltInFile(fileKey: string): Promise<SubjectQuestionBankPayload | null> {
   if (_builtInFileCache.has(fileKey)) {
-    return _builtInFileCache.get(fileKey) || null;
+    const hit = _builtInFileCache.get(fileKey) || null;
+    if (hit) {
+      // Refresh LRU recency
+      _builtInFileCache.delete(fileKey);
+      _builtInFileCache.set(fileKey, hit);
+    }
+    return hit;
   }
   if (_builtInFilePromises.has(fileKey)) {
     return _builtInFilePromises.get(fileKey) || null;
@@ -406,7 +433,7 @@ async function fetchBuiltInFile(fileKey: string): Promise<SubjectQuestionBankPay
       if (!res.ok) return null;
       const payload = (await res.json()) as SubjectQuestionBankPayload;
       if (payload && payload.lessons) {
-        _builtInFileCache.set(fileKey, payload);
+        setBoundedBuiltInCache(fileKey, payload);
         return payload;
       }
     } catch (e) {
@@ -544,8 +571,65 @@ export async function preloadDefaultBankForClass(
   }
 }
 
+export async function preloadDefaultBankForSubject(
+  classLevel: string,
+  subjectId?: string | null,
+  board?: Board | string | null,
+  settings?: SystemSettings | null
+): Promise<void> {
+  const cleanSub = String(subjectId || '').trim();
+  if (!cleanSub || cleanSub.toUpperCase() === 'ALL') {
+    return preloadDefaultBankForClass(classLevel, board, settings);
+  }
+
+  const clsNum = parseInt(String(classLevel || '').trim(), 10);
+  if (isNaN(clsNum) || clsNum < 6 || clsNum > 12) {
+    await loadCustomZipBank();
+    return;
+  }
+
+  const bankBoards = normalizeAppBoardToBankBoards(board);
+  const rawSubjects = rawSubjectAliasesForAppSubject(cleanSub, String(clsNum));
+  const cacheKey = `${clsNum}_${bankBoards.join('_')}_${rawSubjects.join('_')}`;
+  if (_subjectPreloadPromises.has(cacheKey)) {
+    return _subjectPreloadPromises.get(cacheKey);
+  }
+
+  const job = (async () => {
+    await Promise.all([
+      loadBankManifest(),
+      loadCustomZipBank(),
+      syncRemoteZipBundlesFromSettings(settings),
+    ]);
+
+    const manifest = _manifestCache;
+    const keysToFetch: string[] = [];
+    for (const b of bankBoards) {
+      for (const s of rawSubjects) {
+        const key = `${b}_c${clsNum}_${s}`;
+        if (!manifest || manifest.files.includes(key)) {
+          keysToFetch.push(key);
+        }
+      }
+    }
+
+    await Promise.all(keysToFetch.map((k) => fetchBuiltInFile(k)));
+    try {
+      window.dispatchEvent(new CustomEvent(DEFAULT_BANK_UPDATED_EVENT));
+    } catch {}
+  })();
+
+  _subjectPreloadPromises.set(cacheKey, job);
+  try {
+    await job;
+  } finally {
+    _subjectPreloadPromises.delete(cacheKey);
+  }
+}
+
 export async function preloadAllDefaultBankClasses(settings?: SystemSettings | null): Promise<void> {
-  await Promise.all(['6', '7', '8', '9', '10', '11', '12'].map((c) => preloadDefaultBankForClass(c, null, settings)));
+  // Never dump all 32 MB (112 files) into RAM at once — load only manifest + default class 10 safely
+  await preloadDefaultBankForClass('10', null, settings);
 }
 
 // Synchronous read from already-loaded memory caches (returns empty if class not preloaded yet)

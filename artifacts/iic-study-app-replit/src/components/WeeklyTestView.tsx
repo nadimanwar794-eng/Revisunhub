@@ -12,6 +12,7 @@ import { renderMathInHtml } from '../utils/mathUtils';
 import { hapticLight, hapticMedium, hapticStrong } from '../utils/haptic';
 import McqQuestionDisplay from './McqQuestionDisplay';
 import { SkipEntry, getSkipDurationSeconds, getQuestionTimerDurationSeconds, formatDurationLabel } from '../utils/officialMcqBank';
+import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
 
 interface Props {
   test: WeeklyTest;
@@ -78,6 +79,19 @@ export const WeeklyTestView: React.FC<Props> = ({ test, onComplete, onExit }) =>
 
   const quickStripRef = useRef<HTMLDivElement>(null);
   const safeQuestions: MCQItem[] = Array.isArray(test.questions) ? test.questions : [];
+
+  // Lock PWA mid-exam updates/reloads while Weekly Test is active
+  useEffect(() => {
+    const active = !isSubmitting && safeQuestions.length > 0;
+    if (active) {
+      acquireExamLock('weekly_test_exam');
+    } else {
+      releaseExamLock('weekly_test_exam');
+    }
+    return () => {
+      releaseExamLock('weekly_test_exam');
+    };
+  }, [isSubmitting, safeQuestions.length]);
 
   // Check saved progress on mount
   useEffect(() => {

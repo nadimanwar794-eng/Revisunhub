@@ -3,7 +3,7 @@
 // Reads & writes are streamlined; timer ticks run purely in client memory.
 // Presence uses onDisconnect() for automatic zero-cost member cleanup.
 
-import { ref, set, get, update, remove, onValue, onDisconnect, push } from 'firebase/database';
+import { ref, set, get, update, remove, onValue, onDisconnect, push, query as rtdbQuery, orderByChild, limitToLast, equalTo } from 'firebase/database';
 import { rtdb, auth } from '../firebase';
 import { notifyStudyRoomStartInBackground } from '../components/NotificationManager';
 import { getLevelFromScore } from '../utils/levelSystem';
@@ -494,8 +494,99 @@ export const generateRoomCode = (): string => {
   return code;
 };
 
-// ── Local Fallback Cache for Smooth Experience ──────────────────────────────
+// ── Local Fallback Cache for Smooth Experience (Lightweight, Bounded) ──────────
 const LOCAL_ROOMS_KEY = 'iic_cached_study_rooms';
+const MAX_LOCAL_CACHED_ROOMS = 20;
+
+const stripHeavyRoomFields = (room: GroupStudyRoom): GroupStudyRoom => {
+  const { preloadedQuestions: _pq, chat: _chat, ...rest } = room as any;
+  let lightLiveMcq = room.liveMcq;
+  if (room.liveMcq) {
+    const { questions: _qs, questionAnswers: _qa, ...liveMcqRest } = room.liveMcq as any;
+    lightLiveMcq = {
+      ...liveMcqRest,
+      totalQuestions: room.liveMcq.totalQuestions ?? (Array.isArray(_qs) ? _qs.length : 0),
+    };
+  }
+  return {
+    ...rest,
+    liveMcq: lightLiveMcq,
+  };
+};
+
+const buildRoomIndexPayload = (room: GroupStudyRoom): Record<string, any> => {
+  const lightMembers: Record<string, any> = {};
+  if (room.members && typeof room.members === 'object') {
+    Object.entries(room.members).slice(0, 100).forEach(([k, m]) => {
+      if (m) {
+        lightMembers[k] = {
+          id: m.id || k,
+          name: m.name || 'Student',
+          isHost: Boolean(m.isHost),
+        };
+      }
+    });
+  }
+  return cleanRtdbPayload({
+    id: room.id,
+    name: room.name,
+    subject: room.subject,
+    description: room.description || '',
+    code: (room.code || room.id.slice(-6) || 'STUDY1').toUpperCase(),
+    password: (room.password || '').trim(),
+    isPrivate: Boolean(room.isPrivate),
+    hostId: room.hostId,
+    hostName: room.hostName,
+    hostPhotoURL: room.hostPhotoURL || '',
+    createdAt: room.createdAt,
+    lastActive: room.lastActive || room.createdAt || Date.now(),
+    maxMembers: room.maxMembers || 30,
+    mode: room.mode || 'LIVE_MCQ',
+    mcqType: room.mcqType || 'PROJECTOR_MODE',
+    durationMinutes: room.durationMinutes || 30,
+    expiresAt: room.expiresAt || null,
+    isExpired: Boolean(room.isExpired),
+    isDeleted: Boolean(room.isDeleted),
+    isScheduled: Boolean(room.isScheduled),
+    scheduledStartTime: room.scheduledStartTime || null,
+    autoRunWithoutHost: room.autoRunWithoutHost !== false,
+    themeColor: room.themeColor || 'blue',
+    preloadedTitle: room.preloadedTitle || null,
+    totalRoomXp: room.totalRoomXp || 0,
+    members: lightMembers,
+    liveMcq: room.liveMcq
+      ? {
+          isActive: Boolean(room.liveMcq.isActive),
+          title: room.liveMcq.title || '',
+          status: room.liveMcq.status || 'WAITING',
+          totalQuestions: room.liveMcq.totalQuestions ?? (room.liveMcq.questions?.length || 0),
+          durationPerQuestion: room.liveMcq.durationPerQuestion || 20,
+          timerMode: room.liveMcq.timerMode || 'MIX',
+        }
+      : null,
+  });
+};
+
+const syncRoomIndexEntry = async (roomId: string, patch: Record<string, any>): Promise<void> => {
+  try {
+    await update(ref(rtdb, `group_study_room_index/${roomId}`), cleanRtdbPayload(patch));
+  } catch {
+    // Non-fatal if RTDB security rules restrict writes outside group_study_rooms
+  }
+};
+
+const syncRoomCodeLookup = async (code: string | undefined, roomId: string): Promise<void> => {
+  const clean = (code || '').trim().toUpperCase();
+  if (!clean || !roomId) return;
+  try {
+    await set(ref(rtdb, `group_study_room_codes/${clean}`), {
+      roomId,
+      updatedAt: Date.now(),
+    });
+  } catch {
+    // Non-fatal fallback
+  }
+};
 
 export const getCachedRooms = (): Record<string, GroupStudyRoom> => {
   try {
@@ -510,13 +601,24 @@ export const saveCachedRoom = (room: GroupStudyRoom) => {
   if (!room || !room.id) return;
   try {
     const map = getCachedRooms();
-    const ensuredRoom: GroupStudyRoom = {
+    const ensuredRoom: GroupStudyRoom = stripHeavyRoomFields({
       ...room,
       code: (room.code || room.id.slice(-6) || 'STUDY1').toUpperCase(),
       password: (room.password || '1234').trim(),
-    };
+    });
     map[room.id] = ensuredRoom;
-    localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(map));
+
+    const entries = Object.entries(map);
+    if (entries.length > MAX_LOCAL_CACHED_ROOMS) {
+      entries.sort(([, a], [, b]) => (b?.lastActive || b?.createdAt || 0) - (a?.lastActive || a?.createdAt || 0));
+      const trimmed: Record<string, GroupStudyRoom> = {};
+      entries.slice(0, MAX_LOCAL_CACHED_ROOMS).forEach(([k, v]) => {
+        trimmed[k] = stripHeavyRoomFields(v);
+      });
+      localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(trimmed));
+    } else {
+      localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(map));
+    }
   } catch {}
 };
 
@@ -552,23 +654,50 @@ export const removeCachedRoom = (roomId: string) => {
   } catch {}
 };
 
-// ── Subscribe to All Active Rooms ──────────────────────────────────────────────
-export const subscribeToActiveRooms = (callback: (rooms: GroupStudyRoom[]) => void): (() => void) => {
-  const roomsRef = ref(rtdb, 'group_study_rooms');
-  const unsubscribe = onValue(roomsRef, (snap) => {
-    const val = snap.val();
+const normalizeAndSortRoomList = (merged: Record<string, GroupStudyRoom>): GroupStudyRoom[] => {
+  const now = Date.now();
+  return Object.values(merged)
+    .filter((r) => {
+      if (!r || r.isDeleted) return false;
+      if (r.isScheduled && r.scheduledStartTime && r.scheduledStartTime > now) return true;
+      return now - (r.lastActive || r.createdAt || 0) < 24 * 3600 * 1000;
+    })
+    .sort((a, b) => {
+      const aUpcoming = Boolean(a.isScheduled && a.scheduledStartTime && a.scheduledStartTime > now);
+      const bUpcoming = Boolean(b.isScheduled && b.scheduledStartTime && b.scheduledStartTime > now);
+      if (aUpcoming && !bUpcoming) return -1;
+      if (!aUpcoming && bUpcoming) return 1;
+      if (aUpcoming && bUpcoming) return (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0);
+      return (b.lastActive || b.createdAt) - (a.lastActive || a.createdAt);
+    });
+};
+
+// ── Subscribe to Active Rooms (Indexed & Bounded for High Scale) ───────────────
+export const subscribeToActiveRooms = (
+  callback: (rooms: GroupStudyRoom[]) => void,
+  maxRooms: number = 40
+): (() => void) => {
+  const boundedLimit = Math.max(5, Math.min(maxRooms, 50));
+  const indexQuery = rtdbQuery(ref(rtdb, 'group_study_room_index'), orderByChild('lastActive'), limitToLast(boundedLimit));
+  let fallbackUnsub: (() => void) | null = null;
+  let disposed = false;
+
+  const processSnapshot = (val: any) => {
     const localMap = getCachedRooms();
-    const merged: Record<string, GroupStudyRoom> = { ...localMap };
+    const merged: Record<string, GroupStudyRoom> = {};
+    Object.entries(localMap).forEach(([k, v]) => {
+      if (v && !v.isDeleted) merged[k] = stripHeavyRoomFields(v);
+    });
 
     if (val && typeof val === 'object') {
       Object.entries(val).forEach(([k, v]: [string, any]) => {
         if (v && !v.isDeleted) {
-          const roomObj: GroupStudyRoom = {
+          const roomObj: GroupStudyRoom = stripHeavyRoomFields({
             ...v,
             id: v.id || k,
             code: (v.code || (v.id || k).slice(-6) || 'STUDY1').toUpperCase(),
             password: (v.password || '1234').trim(),
-          };
+          });
           merged[k] = roomObj;
           saveCachedRoom(roomObj);
         } else if (v?.isDeleted) {
@@ -577,33 +706,56 @@ export const subscribeToActiveRooms = (callback: (rooms: GroupStudyRoom[]) => vo
         }
       });
     }
+    callback(normalizeAndSortRoomList(merged));
+  };
 
-    const list: GroupStudyRoom[] = Object.values(merged).filter(r => !r.isDeleted);
-    // Filter rooms active in the last 24 hours OR scheduled for future
-    const now = Date.now();
-    const activeList = list.filter((r) => {
-      if (r.isDeleted) return false;
-      if (r.isScheduled && r.scheduledStartTime && r.scheduledStartTime > now) return true;
-      const isFresh = (now - (r.lastActive || r.createdAt || 0)) < 24 * 3600 * 1000;
-      return isFresh;
-    }).sort((a, b) => {
-      // Upcoming scheduled tests shown prominently
-      const aUpcoming = Boolean(a.isScheduled && a.scheduledStartTime && a.scheduledStartTime > now);
-      const bUpcoming = Boolean(b.isScheduled && b.scheduledStartTime && b.scheduledStartTime > now);
-      if (aUpcoming && !bUpcoming) return -1;
-      if (!aUpcoming && bUpcoming) return 1;
-      if (aUpcoming && bUpcoming) return (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0);
-      return (b.lastActive || b.createdAt) - (a.lastActive || a.createdAt);
-    });
+  const attachBoundedRoomsFallback = () => {
+    if (fallbackUnsub || disposed) return;
+    const boundedRoomsQuery = rtdbQuery(
+      ref(rtdb, 'group_study_rooms'),
+      orderByChild('lastActive'),
+      limitToLast(Math.min(boundedLimit, 25))
+    );
+    fallbackUnsub = onValue(
+      boundedRoomsQuery,
+      (snap) => {
+        processSnapshot(snap.val());
+      },
+      (err) => {
+        console.warn('RTDB study rooms listen warning, using local cache:', err);
+        callback(normalizeAndSortRoomList(getCachedRooms()));
+      }
+    );
+  };
 
-    callback(activeList);
-  }, (err) => {
-    console.warn('RTDB study rooms listen warning, using local cache:', err);
-    const localList = Object.values(getCachedRooms()).filter(r => !r.isDeleted);
-    callback(localList);
-  });
+  const unsubIndex = onValue(
+    indexQuery,
+    (snap) => {
+      const val = snap.val();
+      if (val && typeof val === 'object' && Object.keys(val).length > 0) {
+        if (fallbackUnsub) {
+          fallbackUnsub();
+          fallbackUnsub = null;
+        }
+        processSnapshot(val);
+      } else {
+        // Fallback once to bounded query on group_study_rooms when index hasn't been populated yet
+        attachBoundedRoomsFallback();
+      }
+    },
+    () => {
+      attachBoundedRoomsFallback();
+    }
+  );
 
-  return () => unsubscribe();
+  return () => {
+    disposed = true;
+    unsubIndex();
+    if (fallbackUnsub) {
+      fallbackUnsub();
+      fallbackUnsub = null;
+    }
+  };
 };
 
 // ── Subscribe to a Single Room ────────────────────────────────────────────────
@@ -647,10 +799,21 @@ export const subscribeToRoom = (roomId: string, callback: (room: GroupStudyRoom 
   return () => unsubscribe();
 };
 
-// ── Find a Room by Code or ID ────────────────────────────────────────────────
-export const findRoomByCodeOrId = async (query: string): Promise<GroupStudyRoom | null> => {
-  if (!query) return null;
-  const clean = query.trim().toUpperCase();
+// ── Find a Room by Code or ID (O(1) Lookup First, Bounded Fallback) ──────────
+export const findRoomByCodeOrId = async (searchQuery: string): Promise<GroupStudyRoom | null> => {
+  if (!searchQuery) return null;
+  const trimmed = searchQuery.trim();
+  const clean = trimmed.toUpperCase();
+
+  const normalizeRoom = (v: any, id: string): GroupStudyRoom => {
+    const c = (v.code || id.slice(-6) || '').toUpperCase();
+    return {
+      ...v,
+      id: v.id || id,
+      code: c || clean,
+      password: (v.password || '1234').trim(),
+    };
+  };
 
   // 1. Search in local cache first
   try {
@@ -659,32 +822,67 @@ export const findRoomByCodeOrId = async (query: string): Promise<GroupStudyRoom 
       if (r && !r.isDeleted) {
         const c = (r.code || r.id?.slice(-6) || '').toUpperCase();
         if (c === clean || r.id?.toUpperCase() === clean || r.id?.slice(-6).toUpperCase() === clean) {
-          return {
-            ...r,
-            code: c || clean,
-            password: (r.password || '1234').trim(),
-          };
+          return normalizeRoom(r, r.id);
         }
       }
     }
   } catch {}
 
-  // 2. Query Firebase RTDB
+  // 2. O(1) lookup via group_study_room_codes/{code}
   try {
-    const snap = await get(ref(rtdb, 'group_study_rooms'));
-    if (snap.exists()) {
-      const data = snap.val();
+    const codeSnap = await get(ref(rtdb, `group_study_room_codes/${clean}`));
+    if (codeSnap.exists()) {
+      const targetId = codeSnap.val()?.roomId;
+      if (targetId) {
+        const roomSnap = await get(ref(rtdb, `group_study_rooms/${targetId}`));
+        if (roomSnap.exists() && !roomSnap.val()?.isDeleted) {
+          const matchedRoom = normalizeRoom(roomSnap.val(), targetId);
+          saveCachedRoom(matchedRoom);
+          return matchedRoom;
+        }
+      }
+    }
+  } catch {}
+
+  // 3. Direct room ID lookup (in case caller passed exact roomId)
+  if (trimmed.length >= 8) {
+    try {
+      const directSnap = await get(ref(rtdb, `group_study_rooms/${trimmed}`));
+      if (directSnap.exists() && !directSnap.val()?.isDeleted) {
+        const matchedRoom = normalizeRoom(directSnap.val(), trimmed);
+        saveCachedRoom(matchedRoom);
+        return matchedRoom;
+      }
+    } catch {}
+  }
+
+  // 4. Indexed code query on group_study_rooms (for rooms created before code map existed)
+  try {
+    const byCodeSnap = await get(rtdbQuery(ref(rtdb, 'group_study_rooms'), orderByChild('code'), equalTo(clean)));
+    if (byCodeSnap.exists()) {
+      const data = byCodeSnap.val();
+      for (const [k, v] of Object.entries(data as Record<string, any>)) {
+        if (v && !v.isDeleted) {
+          const matchedRoom = normalizeRoom(v, k);
+          saveCachedRoom(matchedRoom);
+          void syncRoomCodeLookup(clean, matchedRoom.id);
+          return matchedRoom;
+        }
+      }
+    }
+  } catch {}
+
+  // 5. Bounded fallback scan over only last 40 rooms (never full DB download)
+  try {
+    const recentSnap = await get(rtdbQuery(ref(rtdb, 'group_study_rooms'), orderByChild('lastActive'), limitToLast(40)));
+    if (recentSnap.exists()) {
+      const data = recentSnap.val();
       if (data && typeof data === 'object') {
         for (const [k, v] of Object.entries(data as Record<string, any>)) {
           if (v && !v.isDeleted) {
             const c = (v.code || k.slice(-6) || '').toUpperCase();
             if (c === clean || k.toUpperCase() === clean || k.slice(-6).toUpperCase() === clean) {
-              const matchedRoom: GroupStudyRoom = {
-                ...v,
-                id: v.id || k,
-                code: c || clean,
-                password: (v.password || '1234').trim(),
-              };
+              const matchedRoom = normalizeRoom(v, k);
               saveCachedRoom(matchedRoom);
               return matchedRoom;
             }
@@ -828,9 +1026,11 @@ export const createGroupRoom = async (
   // 1. Always save in local room cache first
   saveCachedRoom(initialRoom);
 
-  // 2. Sync to Firebase Realtime Database
+  // 2. Sync to Firebase Realtime Database + lightweight room index + O(1) code map
   try {
     await set(newRoomRef, initialRoom);
+    void syncRoomIndexEntry(roomId, buildRoomIndexPayload(initialRoom));
+    void syncRoomCodeLookup(code, roomId);
 
     // Setup onDisconnect for host member presence (does NOT destroy entire room so host migration can occur)
     try {
@@ -915,6 +1115,10 @@ export const joinGroupRoom = async (
 
     await update(ref(rtdb, `group_study_rooms/${roomId}`), {
       lastActive: now,
+    });
+    void syncRoomIndexEntry(roomId, {
+      lastActive: now,
+      [`members/${effectiveUserId}`]: { id: effectiveUserId, name: user.name, isHost: room.hostId === effectiveUserId },
     });
 
     // Post join message if not already present
@@ -1145,10 +1349,14 @@ export const deleteGroupRoom = async (roomId: string): Promise<void> => {
     try {
       await update(ref(rtdb, `group_study_rooms/${roomId}`), { isDeleted: true });
     } catch {}
+    await syncRoomIndexEntry(roomId, { isDeleted: true });
 
     // 3. Remove room node from Firebase RTDB
     const roomRef = ref(rtdb, `group_study_rooms/${roomId}`);
     await remove(roomRef);
+    try {
+      await remove(ref(rtdb, `group_study_room_index/${roomId}`));
+    } catch {}
   } catch (err) {
     console.error('Error deleting group room from RTDB:', err);
     // Even if RTDB fails or has permission issues, clean local cache
@@ -1371,6 +1579,19 @@ export const startLiveMcqBattle = async (
     });
 
     await update(ref(rtdb, `group_study_rooms/${roomId}`), payload);
+    void syncRoomIndexEntry(roomId, {
+      mode: 'LIVE_MCQ',
+      isScheduled: false,
+      scheduledStartTime: null,
+      preloadedTitle: null,
+      lastActive: now,
+      'liveMcq/isActive': true,
+      'liveMcq/title': quizTitle,
+      'liveMcq/status': 'QUESTION',
+      'liveMcq/totalQuestions': safeQuestions.length,
+      'liveMcq/durationPerQuestion': durationPerQuestion,
+      'liveMcq/timerMode': timerMode,
+    });
 
     // Post system announcement
     const chatRef = ref(rtdb, `group_study_rooms/${roomId}/chat`);
@@ -1462,6 +1683,17 @@ export const scheduleRoomWithQuestions = async (
     });
 
     await update(ref(rtdb, `group_study_rooms/${roomId}`), payload);
+    void syncRoomIndexEntry(roomId, {
+      isScheduled: true,
+      scheduledStartTime,
+      autoRunWithoutHost,
+      preloadedTitle: quizTitle,
+      lastActive: now,
+      'liveMcq/isActive': false,
+      'liveMcq/status': 'WAITING',
+      'liveMcq/title': quizTitle,
+      'liveMcq/totalQuestions': safeQuestions.length,
+    });
 
     const chatRef = ref(rtdb, `group_study_rooms/${roomId}/chat`);
     const newMsgRef = push(chatRef);
@@ -1884,6 +2116,12 @@ export const endLiveMcqBattle = async (roomId: string): Promise<void> => {
       'liveMcq/isActive': false,
       'liveMcq/status': 'ENDED',
     });
+    void syncRoomIndexEntry(roomId, {
+      mode: 'LIVE_MCQ',
+      'liveMcq/isActive': false,
+      'liveMcq/status': 'ENDED',
+      lastActive: Date.now(),
+    });
     const activeRoom = getCachedRooms()[roomId];
     if (activeRoom?.members) {
       void notifyStudyRoomStartInBackground({
@@ -1949,6 +2187,17 @@ export const resetLiveMcqToWaiting = async (roomId: string, durationMinutes?: nu
       'timer/remainingSeconds': roomDurationMinutes * 60,
       lastActive: now,
     });
+    void syncRoomIndexEntry(roomId, {
+      mode: 'LIVE_MCQ',
+      isExpired: false,
+      expiresAt,
+      isScheduled: false,
+      scheduledStartTime: null,
+      preloadedTitle: null,
+      'liveMcq/isActive': false,
+      'liveMcq/status': 'WAITING',
+      lastActive: now,
+    });
   } catch (err: any) {
     const msg = String(err?.message || err || '');
     if (msg.includes('PERMISSION_DENIED') || msg.includes('Permission denied')) return;
@@ -1966,6 +2215,13 @@ export const autoSubmitRoom = async (roomId: string): Promise<void> => {
       'liveMcq/isActive': false,
       'liveMcq/status': 'ENDED',
       'timer/remainingSeconds': 0,
+    });
+    void syncRoomIndexEntry(roomId, {
+      isExpired: true,
+      lastActive: now,
+      mode: 'LIVE_MCQ',
+      'liveMcq/isActive': false,
+      'liveMcq/status': 'ENDED',
     });
 
     const chatRef = ref(rtdb, `group_study_rooms/${roomId}/chat`);

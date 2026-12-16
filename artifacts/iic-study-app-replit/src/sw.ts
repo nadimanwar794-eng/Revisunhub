@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { clientsClaim } from 'workbox-core';
-import { precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<unknown>;
@@ -11,10 +11,18 @@ declare const self: ServiceWorkerGlobalScope & {
  * This is the single production service worker for the NSTA PWA.
  * Keeping Firebase Messaging here is important: PWA scanners and installed
  * browsers inspect /sw.js, not a second worker registered on another scope.
+ * Updates wait until the active page explicitly sends SKIP_WAITING (after any
+ * running exam finishes), preventing mid-session chunk crashes.
  */
+cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
-self.skipWaiting();
 clientsClaim();
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    void self.skipWaiting();
+  }
+});
 
 type NstaPushPayload = {
   data?: Record<string, string>;

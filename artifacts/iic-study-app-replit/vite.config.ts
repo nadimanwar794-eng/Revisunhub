@@ -280,7 +280,7 @@ export default defineConfig({
     mediaProxyPlugin(),
     notificationApiPlugin(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       devOptions: { enabled: false },
       includeAssets: [
         'favicon.svg',
@@ -294,6 +294,7 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       manifest: {
+        id: basePath,
         name: 'NSTA',
         short_name: 'NSTA',
         description:

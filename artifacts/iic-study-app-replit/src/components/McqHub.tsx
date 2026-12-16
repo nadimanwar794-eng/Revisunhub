@@ -69,6 +69,7 @@ import {
   preloadDefaultBankForClass,
   DEFAULT_BANK_UPDATED_EVENT,
 } from '../services/defaultQuestionBank';
+import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
 
 export interface McqHubProps {
   user: User;
@@ -1379,6 +1380,20 @@ export const McqHub: React.FC<McqHubProps> = ({
   }, [currentBattleIdx, visibleBattles.length]);
 
   const currentBattleItem = visibleBattles[safeBattleIdx];
+
+  // Lock PWA mid-quiz updates/reloads while user is actively taking an Official or Battle quiz
+  useEffect(() => {
+    const isOfficialActive = activeSubMode === 'OFFICIAL' && totalOfficialCount > 0 && !isCompleted && !showReviewAll;
+    const isBattleActive = activeSubMode === 'BATTLES' && battleViewMode === 'CARD' && visibleBattles.length > 0;
+    if (isOfficialActive || isBattleActive) {
+      acquireExamLock('mcq_hub_exam');
+    } else {
+      releaseExamLock('mcq_hub_exam');
+    }
+    return () => {
+      releaseExamLock('mcq_hub_exam');
+    };
+  }, [activeSubMode, totalOfficialCount, isCompleted, showReviewAll, battleViewMode, visibleBattles.length]);
 
   // Configure timer when battle question changes
   useEffect(() => {

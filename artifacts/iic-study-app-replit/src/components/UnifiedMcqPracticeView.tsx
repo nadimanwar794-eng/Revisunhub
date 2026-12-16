@@ -4,12 +4,13 @@ import {
   Clock, AlertTriangle, CheckCircle, Trophy, ArrowLeft, ChevronLeft, 
   ChevronRight, Star, LayoutGrid, X, RotateCcw, 
   AlertCircle, CheckCircle2, Plus, RefreshCw, Award, BookOpen, Sparkles, FastForward,
-  ScrollText, Rows3, ArrowUp, ArrowDown, Check
+  ScrollText, Rows3, ArrowUp, ArrowDown, Check, SlidersHorizontal
 } from 'lucide-react';
 import { renderMathInHtml } from '../utils/mathUtils';
 import { hapticLight, hapticMedium, hapticStrong } from '../utils/haptic';
 import McqQuestionDisplay from './McqQuestionDisplay';
 import { getSkipDurationSeconds, getQuestionTimerDurationSeconds, formatDurationLabel, SkipEntry } from '../utils/officialMcqBank';
+import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
 
 export interface UnifiedMcqPracticeProps {
   questions: any[];
@@ -139,6 +140,23 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const [showExitModal, setShowExitModal] = useState<boolean>(false);
   const [isFinished, setIsFinished] = useState<boolean>(false);
+  const [showToolsMenu, setShowToolsMenu] = useState<boolean>(false);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showToolsMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setShowToolsMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [showToolsMenu]);
 
   // ── Screen Rotation & Landscape Mode (1/20 Top, 18/20 Content, 1/20 Bottom) ──
   const [isManualLandscape, setIsManualLandscape] = useState<boolean>(false);
@@ -194,6 +212,19 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
 
   const safeQuestions = Array.isArray(questions) ? questions : [];
   const totalQuestions = safeQuestions.length;
+
+  // Lock PWA mid-session updates/reloads while MCQ practice is active
+  useEffect(() => {
+    const active = !isFinished && totalQuestions > 0;
+    if (active) {
+      acquireExamLock('unified_mcq_exam');
+    } else {
+      releaseExamLock('unified_mcq_exam');
+    }
+    return () => {
+      releaseExamLock('unified_mcq_exam');
+    };
+  }, [isFinished, totalQuestions]);
 
   // Sync initialAnswers if they change externally
   useEffect(() => {
@@ -1233,15 +1264,15 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
             </header>
           )}
 
-          {/* ── CONSOLIDATED CONTROLS & QUESTION NAVIGATION STRIP (Portrait 2nd Line) ── */}
+          {/* ── CLEAN QUESTION STRIP & VIEW CONTROLS (Portrait 2nd Line) ── */}
           <nav 
-            aria-label="Question Navigation and Controls Strip"
-            className="bg-white border-b border-slate-200 px-2 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 shrink-0 shadow-xs z-20"
+            aria-label="Question Navigation and View Controls"
+            className="bg-white border-b border-slate-200/80 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-2 shrink-0 z-20 relative"
           >
             {/* Left: Quick question number selector */}
             <div 
               ref={quickStripRef}
-              className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 pr-1 min-w-0 flex-1 scroll-smooth"
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 pr-1 min-w-0 flex-1 scroll-smooth"
             >
               {safeQuestions.map((_, idx) => {
                 const isAns = answers[idx] !== undefined;
@@ -1249,15 +1280,15 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
                 const isSkip = !isAns && skipped.has(idx);
                 const isCur = idx === currentIndex;
 
-                let pillStyle = 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200';
+                let pillStyle = 'bg-slate-50 text-slate-600 border-slate-200/90 hover:bg-slate-100';
                 if (isAns && isMark) {
-                  pillStyle = 'bg-indigo-600 text-white border-indigo-700 font-black';
+                  pillStyle = 'bg-indigo-600 text-white border-indigo-600 font-bold';
                 } else if (isAns) {
-                  pillStyle = 'bg-emerald-600 text-white border-emerald-700 font-black';
+                  pillStyle = 'bg-emerald-600 text-white border-emerald-600 font-bold';
                 } else if (isMark) {
-                  pillStyle = 'bg-amber-400 text-slate-950 border-amber-500 font-black';
+                  pillStyle = 'bg-amber-400 text-slate-950 border-amber-400 font-bold';
                 } else if (isSkip) {
-                  pillStyle = 'bg-rose-100 text-rose-700 border-rose-300 font-bold';
+                  pillStyle = 'bg-rose-50 text-rose-700 border-rose-200 font-semibold';
                 }
 
                 return (
@@ -1273,16 +1304,16 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
                         setCurrentIndex(idx);
                       }
                     }}
-                    className={`relative shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-xs flex items-center justify-center border transition-all active:scale-95 cursor-pointer ${pillStyle} ${
+                    className={`relative shrink-0 w-8 h-8 rounded-lg text-xs tabular-nums flex items-center justify-center border transition-all active:scale-95 cursor-pointer ${pillStyle} ${
                       isCur 
-                        ? 'ring-2 ring-indigo-600 ring-offset-2 ring-offset-white font-black scale-105 z-10' 
+                        ? 'ring-2 ring-indigo-600 ring-offset-1 ring-offset-white font-bold z-10' 
                         : 'opacity-90'
                     }`}
                     title={`Question ${idx + 1}${isAns ? ' (Answered)' : isMark ? ' (Marked)' : ''}`}
                   >
                     {idx + 1}
                     {isMark && (
-                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-400 border border-white rounded-full flex items-center justify-center shadow-xs">
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-amber-400 border border-white rounded-full flex items-center justify-center">
                         <Star size={6} className="fill-amber-900 text-amber-900" />
                       </span>
                     )}
@@ -1291,171 +1322,169 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
               })}
             </div>
 
-            {/* Right side controls: View Mode (Card / Scroll), Question count, Font size, Bookmark, Community */}
-            <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-slate-200">
-              {/* View Mode Toggle: Card vs Scroll */}
+            {/* Right: Compact View Switcher + Display & Options Popover */}
+            <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200/80" ref={toolsMenuRef}>
               <div 
-                className="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold text-slate-700 shrink-0 shadow-2xs"
+                className="flex items-center bg-slate-100/90 border border-slate-200/80 rounded-lg p-0.5 text-[11px] font-semibold text-slate-600 shrink-0"
                 role="group"
                 aria-label="MCQ View Mode"
               >
                 <button
                   type="button"
                   onClick={() => handleToggleViewMode('card')}
-                  className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded cursor-pointer transition ${
+                  className={`flex items-center gap-1 px-2 py-1 rounded-md cursor-pointer transition whitespace-nowrap ${
                     viewMode === 'card' 
-                      ? 'bg-indigo-600 text-white font-black shadow-xs' 
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-indigo-700 font-bold shadow-2xs' 
+                      : 'text-slate-500 hover:text-slate-900'
                   }`}
-                  title="Single Card Mode (Ek prashna ek baar me)"
+                  title="Single Card Mode"
                 >
-                  <Rows3 size={11} />
+                  <Rows3 size={12} />
                   <span className="hidden xs:inline">Card</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleToggleViewMode('scroll')}
-                  className={`flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded cursor-pointer transition ${
+                  className={`flex items-center gap-1 px-2 py-1 rounded-md cursor-pointer transition whitespace-nowrap ${
                     viewMode === 'scroll' 
-                      ? 'bg-indigo-600 text-white font-black shadow-xs' 
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-indigo-700 font-bold shadow-2xs' 
+                      : 'text-slate-500 hover:text-slate-900'
                   }`}
-                  title="Continuous Scroll Mode (Sabhi questions scroll karke solve karein)"
+                  title="Continuous Scroll Mode"
                 >
-                  <ScrollText size={11} />
+                  <ScrollText size={12} />
                   <span className="hidden xs:inline">Scroll</span>
                 </button>
               </div>
 
-              <span 
-                className="text-[10px] font-mono font-bold text-slate-700 bg-slate-100 px-1.5 py-1 rounded-md border border-slate-200 shrink-0" 
-                title="Answered / Total Questions"
-              >
-                {attemptedCount}/{totalQuestions}
-              </span>
-
-              {/* Text Size Adjuster */}
-              <div className="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold text-slate-600 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setFontSize('sm')}
-                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${fontSize === 'sm' ? 'bg-white text-indigo-700 font-black shadow-xs' : 'hover:bg-slate-200 text-slate-600'}`}
-                  title="Small font"
-                >
-                  A-
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFontSize('base')}
-                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${fontSize === 'base' ? 'bg-white text-indigo-700 font-black shadow-xs' : 'hover:bg-slate-200 text-slate-600'}`}
-                  title="Normal font"
-                >
-                  A
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFontSize('lg')}
-                  className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${fontSize === 'lg' ? 'bg-white text-indigo-700 font-black shadow-xs' : 'hover:bg-slate-200 text-slate-600'}`}
-                  title="Large font"
-                >
-                  A+
-                </button>
-              </div>
-
-              {/* Bookmark Button */}
               <button
                 type="button"
-                onClick={toggleMarkCurrent}
-                className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer shrink-0 ${
-                  isCurrentMarked 
-                    ? 'bg-amber-100 border-amber-400 text-amber-800' 
-                    : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-500'
+                onClick={() => {
+                  hapticLight();
+                  setShowToolsMenu(prev => !prev);
+                }}
+                className={`h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition active:scale-95 cursor-pointer shrink-0 ${
+                  showToolsMenu
+                    ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                    : 'bg-slate-50 border-slate-200/90 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
-                title={isCurrentMarked ? 'Remove Mark' : 'Mark for Review'}
+                title="Display & Practice Settings"
+                aria-expanded={showToolsMenu}
+                aria-label="Display and Practice Settings"
               >
-                <Star size={14} className={isCurrentMarked ? 'fill-amber-500 text-amber-500' : ''} />
+                <SlidersHorizontal size={13} />
+                <span className="text-[11px] font-bold tabular-nums">{attemptedCount}/{totalQuestions}</span>
               </button>
 
-              {/* Share to Community button */}
-              {onSendToMcqCommunity && (
-                <button
-                  type="button"
-                  onClick={() => onSendToMcqCommunity(currentQ)}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition cursor-pointer shrink-0"
-                  title="Share to MCQ Community"
-                >
-                  <Plus size={14} strokeWidth={2.5} />
-                </button>
+              {/* Popover Menu: Text Size, Auto-Advance, Palette */}
+              {showToolsMenu && (
+                <div className="absolute right-2.5 top-full mt-1.5 w-64 bg-white rounded-2xl border border-slate-200/90 shadow-xl p-3.5 z-50 flex flex-col gap-3 animate-in fade-in slide-in-from-top-1 duration-150">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <span className="text-xs font-bold text-slate-800">Display &amp; Controls</span>
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                      {attemptedCount}/{totalQuestions} solved · {markedCount} marked
+                    </span>
+                  </div>
+
+                  {/* Font Size */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600">Text Size</span>
+                    <div className="flex items-center bg-slate-100 rounded-lg p-0.5 text-xs font-semibold">
+                      {(['sm', 'base', 'lg'] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setFontSize(sz)}
+                          className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
+                            fontSize === sz
+                              ? 'bg-white text-indigo-700 font-bold shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {sz === 'sm' ? 'A-' : sz === 'base' ? 'A' : 'A+'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Auto-Advance Scroll Toggle */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-medium text-slate-700">Auto-Advance Scroll</div>
+                      <div className="text-[10px] text-slate-400">Scroll Mode me answer ke baad next</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleAutoScroll}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        autoScrollOnAnswer
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {autoScrollOnAnswer ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+
+                  {/* Quick All Questions Grid trigger */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToolsMenu(false);
+                      hapticMedium();
+                      setPaletteOpenState(true);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <LayoutGrid size={13} />
+                    <span>All Questions Grid ({totalQuestions})</span>
+                  </button>
+                </div>
               )}
             </div>
           </nav>
         </>
       )}
 
-      {/* ── MAIN QUESTION BODY: 18/20 (90vh in rotated landscape, flex-1 in portrait) ── */}
+      {/* ── MAIN QUESTION BODY ── */}
       <main
         ref={scrollContainerRef}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         className={`overflow-y-auto w-full flex flex-col touch-pan-y overscroll-contain ${
-          isRotatedOrLandscape ? 'p-1 sm:p-2' : 'flex-1 p-2 sm:px-4 sm:py-4 pb-24 sm:pb-28'
+          isRotatedOrLandscape ? 'p-1 sm:p-2' : 'flex-1 p-3 sm:px-5 sm:py-5 pb-24 sm:pb-28'
         }`}
         style={isRotatedOrLandscape ? { height: '90vh', flex: '0 0 90vh' } : undefined}
       >
         {totalQuestions === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-white sm:rounded-2xl sm:border sm:border-slate-200 shadow-sm max-w-xl mx-auto my-auto">
-            <AlertCircle size={44} className="text-slate-400 mb-3" />
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-8 bg-white sm:rounded-2xl sm:border sm:border-slate-200/90 shadow-xs max-w-xl mx-auto my-auto">
+            <AlertCircle size={40} className="text-slate-400 mb-3" />
             <h3 className="text-base font-bold text-slate-700">No questions available</h3>
             <p className="text-xs text-slate-500 mt-1">Is practice me filhal koi question load nahi hua.</p>
           </div>
         ) : viewMode === 'scroll' ? (
           /* ═══════════════════════════════════════════════════════════════
-             CONTINUOUS SCROLL MODE: All questions rendered vertically in a smooth scroll list
+             CONTINUOUS SCROLL MODE: Clean vertical stream without duplicate banners or floating buttons
              ═══════════════════════════════════════════════════════════════ */
-          <div className="w-full max-w-3xl mx-auto flex flex-col gap-4 pb-28 px-2 sm:px-0">
-            {/* Scroll Helper Bar */}
-            <div className="bg-indigo-50/90 border border-indigo-200/90 rounded-2xl p-3 flex items-center justify-between gap-2.5 flex-wrap text-xs shadow-2xs">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                  <ScrollText size={15} />
-                </div>
-                <div>
-                  <div className="font-black text-indigo-950 flex items-center gap-1.5">
-                    <span>Continuous Scroll Mode</span>
-                    <span className="text-[10px] bg-indigo-200/80 text-indigo-800 px-1.5 py-0.2 rounded-full font-bold">
-                      {attemptedCount}/{totalQuestions} Solved
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-indigo-800/80 font-medium">
-                    Sabhi {totalQuestions} questions niche scroll karke direct solve karein
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 ml-auto flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleToggleAutoScroll}
-                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 transition active:scale-95 cursor-pointer ${
-                    autoScrollOnAnswer
-                      ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
-                  title="Answer chunne par agle unsolved question par auto-scroll karein"
-                >
-                  <Sparkles size={11} className={autoScrollOnAnswer ? 'text-amber-300' : 'text-slate-400'} />
-                  <span>Auto-Advance Scroll: {autoScrollOnAnswer ? 'ON' : 'OFF'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={scrollToNextUnanswered}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-black bg-amber-500 hover:bg-amber-600 active:scale-95 text-white shadow-xs flex items-center gap-1 cursor-pointer transition"
-                >
-                  <FastForward size={12} />
-                  <span>Next Unanswered</span>
-                </button>
-              </div>
+          <div className="w-full max-w-3xl mx-auto flex flex-col gap-3.5 pb-24">
+            {/* Whisper-quiet 1-line Scroll Helper */}
+            <div className="flex items-center justify-between gap-2 px-1 py-0.5 text-xs text-slate-500">
+              <span className="font-medium tabular-nums">
+                Scroll Mode · <strong className="text-slate-700">{attemptedCount}/{totalQuestions}</strong> solved
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleAutoScroll}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer border ${
+                  autoScrollOnAnswer
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200/90'
+                    : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50'
+                }`}
+                title="Answer chunne par agle question par auto-scroll"
+              >
+                <Sparkles size={11} className={autoScrollOnAnswer ? 'text-indigo-600' : 'text-slate-400'} />
+                <span>Auto-advance: {autoScrollOnAnswer ? 'ON' : 'OFF'}</span>
+              </button>
             </div>
 
             {/* Questions List */}
@@ -1463,68 +1492,72 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
               const isAns = answers[idx] !== undefined;
               const isMark = bookmarked.has(idx);
               const isCur = idx === currentIndex;
+              const cleanTopic = q.topic
+                ? q.topic.replace(/(?:गद्यांश|Passage|पैसेज)\s*[:：\-][\s\S]*$/i, '').trim() || q.topic
+                : '';
 
               return (
                 <div
                   key={idx}
                   id={`mcq-card-${idx}`}
                   data-scroll-qindex={idx}
-                  className={`w-full bg-white rounded-2xl border transition-all overflow-hidden ${
+                  className={`w-full bg-white rounded-2xl border transition-colors overflow-hidden ${
                     isCur
-                      ? 'ring-2 ring-indigo-500/70 shadow-md border-indigo-300'
-                      : 'border-slate-200/90 shadow-2xs hover:border-slate-300'
+                      ? 'border-indigo-300 shadow-sm'
+                      : 'border-slate-200/80 shadow-2xs'
                   }`}
                 >
-                  {/* Card Header */}
-                  <div className="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
-                    <div className="flex items-center gap-2 flex-wrap min-w-0">
-                      <span className={`px-2.5 py-0.5 rounded-lg text-xs font-black shrink-0 ${
-                        isAns 
-                          ? 'bg-emerald-600 text-white' 
-                          : 'bg-indigo-600 text-white'
+                  {/* Card Header (Clean unboxed metadata + action icons) */}
+                  <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                      <span className={`font-bold tabular-nums shrink-0 ${
+                        isAns ? 'text-emerald-700' : 'text-indigo-700'
                       }`}>
-                        Question {idx + 1}
+                        Q{idx + 1}
                       </span>
-                      {q.topic && (
-                        <span className="text-[11px] font-bold text-slate-500 truncate max-w-[200px]">
-                          {q.topic.replace(/(?:गद्यांश|Passage|पैसेज)\s*[:：\-][\s\S]*$/i, '').trim() || q.topic}
-                        </span>
+                      {cleanTopic && (
+                        <>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className="font-medium text-slate-500 truncate">
+                            {cleanTopic}
+                          </span>
+                        </>
+                      )}
+                      {isAns && (
+                        <>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 shrink-0">
+                            <CheckCircle2 size={12} />
+                            <span>Answered</span>
+                          </span>
+                        </>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {isAns ? (
-                        <span className="flex items-center gap-1 text-[11px] font-black px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-300">
-                          <CheckCircle2 size={12} className="text-emerald-600" />
-                          <span>Answered</span>
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
-                          Unanswered
-                        </span>
-                      )}
-
+                    <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => toggleMarkQuestion(idx)}
-                        className={`w-7 h-7 flex items-center justify-center rounded-lg border transition cursor-pointer ${
+                        className={`w-8 h-8 flex items-center justify-center rounded-lg transition cursor-pointer ${
                           isMark
-                            ? 'bg-amber-100 border-amber-400 text-amber-800'
-                            : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-400 hover:text-slate-600'
+                            ? 'bg-amber-50 text-amber-600'
+                            : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
                         }`}
                         title={isMark ? 'Remove Mark' : 'Mark for Review'}
+                        aria-label={isMark ? 'Remove Mark' : 'Mark for Review'}
                       >
-                        <Star size={13} className={isMark ? 'fill-amber-500 text-amber-500' : ''} />
+                        <Star size={15} className={isMark ? 'fill-amber-500 text-amber-500' : ''} />
                       </button>
 
                       {onSendToMcqCommunity && (
                         <button
                           type="button"
                           onClick={() => onSendToMcqCommunity(q)}
-                          className="w-7 h-7 flex items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition cursor-pointer"
+                          className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer"
                           title="Share to MCQ Community"
+                          aria-label="Share to MCQ Community"
                         >
-                          <Plus size={13} strokeWidth={2.5} />
+                          <Plus size={15} strokeWidth={2.2} />
                         </button>
                       )}
                     </div>
@@ -1533,7 +1566,7 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
                   {/* Question Content */}
                   <div className="p-4 sm:p-5">
                     <div className={`text-slate-900 leading-relaxed font-semibold mb-4 ${
-                      fontSize === 'sm' ? 'text-sm' : fontSize === 'lg' ? 'text-lg' : 'text-base'
+                      fontSize === 'sm' ? 'text-sm' : fontSize === 'lg' ? 'text-lg' : 'text-[15px] sm:text-base'
                     }`}>
                       <McqQuestionDisplay 
                         q={q} 
@@ -1541,7 +1574,7 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
                       />
                     </div>
 
-                    {/* Options List */}
+                    {/* Options List (Calm 1px neutral border; bright accent only when selected) */}
                     <div className="flex flex-col gap-2.5">
                       {(q.options || []).map((opt: string, oIdx: number) => {
                         const isSelected = answers[idx] === oIdx;
@@ -1552,24 +1585,24 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
                             key={oIdx}
                             type="button"
                             onClick={() => handleSelectOptionGeneric(idx, oIdx)}
-                            className={`w-full text-left p-3 sm:p-3.5 rounded-xl border-2 transition-all flex items-center gap-3 active:scale-[0.99] cursor-pointer ${
+                            className={`w-full text-left px-3.5 py-3 min-h-[48px] rounded-xl transition-all flex items-center gap-3 active:scale-[0.99] cursor-pointer ${
                               isSelected
-                                ? 'bg-indigo-50/90 border-indigo-600 text-indigo-950 shadow-xs ring-2 ring-indigo-500/20 font-bold'
-                                : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-800'
+                                ? 'bg-indigo-50/80 border-2 border-indigo-600 text-indigo-950 font-semibold shadow-2xs'
+                                : 'bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/80 text-slate-800'
                             }`}
                           >
                             <span 
-                              className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-black shrink-0 transition ${
+                              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 transition ${
                                 isSelected 
-                                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs' 
-                                  : 'border-slate-300 text-slate-600 bg-slate-100/80'
+                                  ? 'bg-indigo-600 text-white' 
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200/80'
                               }`}
                             >
                               {letter}
                             </span>
 
                             <span 
-                              className={`flex-1 ${fontSize === 'sm' ? 'text-xs sm:text-sm' : fontSize === 'lg' ? 'text-base sm:text-lg' : 'text-sm sm:text-base'}`}
+                              className={`flex-1 break-words ${fontSize === 'sm' ? 'text-xs sm:text-sm' : fontSize === 'lg' ? 'text-base sm:text-lg' : 'text-sm sm:text-[15px]'}`}
                               dangerouslySetInnerHTML={{ __html: renderMathInHtml(opt) }} 
                             />
 
@@ -1583,14 +1616,14 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
 
                     {/* Clear Button */}
                     {isAns && (
-                      <div className="mt-3 flex justify-end">
+                      <div className="mt-2.5 flex justify-end">
                         <button
                           type="button"
                           onClick={() => handleClearResponseGeneric(idx)}
-                          className="text-xs text-rose-600 hover:text-rose-700 font-bold px-2.5 py-1 rounded-lg hover:bg-rose-50 transition flex items-center gap-1 cursor-pointer"
+                          className="text-xs text-slate-500 hover:text-rose-600 font-medium px-2 py-1 rounded-lg hover:bg-rose-50 transition flex items-center gap-1 cursor-pointer"
                         >
                           <RotateCcw size={12} />
-                          <span>Clear Answer</span>
+                          <span>Clear</span>
                         </button>
                       </div>
                     )}
@@ -1601,72 +1634,96 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
           </div>
         ) : (
           /* ═══════════════════════════════════════════════════════════════
-             SINGLE CARD MODE: One question at a time with swipe navigation
+             SINGLE CARD MODE: One focused question at a time
              ═══════════════════════════════════════════════════════════════ */
-          <div className="w-full max-w-3xl mx-auto flex flex-col min-h-full bg-white rounded-2xl border border-slate-200/90 shadow-xs">
+          <div className="w-full max-w-3xl mx-auto flex flex-col min-h-full bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
             
-            {/* Question Text Area with integrated Question number & Topic header */}
-            <div className="p-3.5 sm:p-5 border-b border-slate-100 shrink-0">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                  <span className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-700 font-extrabold text-[11px] shrink-0">
+            {/* Question Card Header (Clean unboxed metadata + timer + bookmark/share) */}
+            <div className="px-4 pt-3.5 pb-3 sm:px-6 sm:pt-4 border-b border-slate-100 shrink-0">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                  <span className="font-bold text-indigo-700 tabular-nums shrink-0">
                     Q{currentIndex + 1}
                     {isReattemptPhase && (
-                      <span className="ml-1 text-amber-700 font-black">
-                        • Unsolved {currentUnsolvedPos}/{totalUnsolvedInRound}
+                      <span className="ml-1 text-amber-700">
+                        ({currentUnsolvedPos}/{totalUnsolvedInRound})
                       </span>
                     )}
                   </span>
-                  {/* Round Badge */}
-                  <span className="px-2 py-0.5 rounded-md bg-purple-50 border border-purple-200 text-purple-700 font-bold text-[10px] shrink-0">
-                    {isReattemptPhase ? `⚡ ${getChanceLabel(reattemptRound)}` : '🎯 Round 1'} ({formatDurationLabel(qMaxSeconds)})
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span className="font-medium text-slate-500 shrink-0">
+                    {isReattemptPhase ? getChanceLabel(reattemptRound) : 'Round 1'} ({formatDurationLabel(qMaxSeconds)})
                   </span>
                   {currentQ.topic && (
-                    <span className="text-[11px] font-bold text-slate-500 truncate max-w-[160px] sm:max-w-xs">
-                      {currentQ.topic.replace(/(?:गद्यांश|Passage|पैसेज)\s*[:：\-][\s\S]*$/i, '').trim() || currentQ.topic}
-                    </span>
+                    <>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span className="font-medium text-slate-500 truncate">
+                        {currentQ.topic.replace(/(?:गद्यांश|Passage|पैसेज)\s*[:：\-][\s\S]*$/i, '').trim() || currentQ.topic}
+                      </span>
+                    </>
                   )}
                 </div>
                 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {/* Active Question Countdown Timer / Auto-Next status badge */}
+                <div className="flex items-center gap-1 shrink-0">
+                  {/* Active Question Countdown */}
                   <div 
-                    className={`flex items-center gap-1 font-mono font-black text-xs px-2.5 py-0.5 rounded-full border transition-all ${
+                    className={`flex items-center gap-1 font-mono tabular-nums font-bold text-xs px-2 py-0.5 rounded-md transition-colors ${
                       isCurrentAnswered
-                        ? 'bg-indigo-50 text-indigo-900 border-indigo-300'
+                        ? 'text-indigo-700 bg-indigo-50'
                         : qSecondsLeft <= 5
-                        ? 'bg-rose-100 text-rose-700 border-rose-300 animate-pulse'
+                        ? 'text-rose-700 bg-rose-50'
                         : qSecondsLeft <= 15
-                        ? 'bg-amber-100 text-amber-800 border-amber-300'
-                        : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        ? 'text-amber-700 bg-amber-50'
+                        : 'text-emerald-700 bg-emerald-50'
                     }`}
                     title={isCurrentAnswered ? `Option selected. Auto-next in ${qSecondsLeft}s` : `${qSecondsLeft}s remaining`}
                   >
                     {isCurrentAnswered ? (
                       <>
-                        <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                        <span>Selected · Next in {qSecondsLeft}s</span>
+                        <CheckCircle2 size={12} className="shrink-0" />
+                        <span>Next {qSecondsLeft}s</span>
                       </>
                     ) : (
                       <>
-                        <Clock size={12} className={qSecondsLeft <= 5 ? 'text-rose-600 animate-spin shrink-0' : 'text-emerald-600 shrink-0'} />
+                        <Clock size={12} className="shrink-0" />
                         <span>{qSecondsLeft}s</span>
                       </>
                     )}
                   </div>
 
-                  {isCurrentMarked && (
-                    <span className="flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
-                      <Star size={10} className="fill-amber-500 text-amber-500" />
-                      <span className="hidden sm:inline">Marked</span>
-                    </span>
+                  {/* Mark for Review */}
+                  <button
+                    type="button"
+                    onClick={toggleMarkCurrent}
+                    className={`w-8 h-8 flex items-center justify-center rounded-lg transition cursor-pointer ${
+                      isCurrentMarked
+                        ? 'bg-amber-50 text-amber-600'
+                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                    }`}
+                    title={isCurrentMarked ? 'Remove Mark' : 'Mark for Review'}
+                    aria-label={isCurrentMarked ? 'Remove Mark' : 'Mark for Review'}
+                  >
+                    <Star size={15} className={isCurrentMarked ? 'fill-amber-500 text-amber-500' : ''} />
+                  </button>
+
+                  {/* Share to Community */}
+                  {onSendToMcqCommunity && (
+                    <button
+                      type="button"
+                      onClick={() => onSendToMcqCommunity(currentQ)}
+                      className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 transition cursor-pointer"
+                      title="Share to MCQ Community"
+                      aria-label="Share to MCQ Community"
+                    >
+                      <Plus size={15} strokeWidth={2.2} />
+                    </button>
                   )}
                 </div>
               </div>
 
-              {/* Progress Countdown Bar under header */}
+              {/* Sleek Hairline Countdown Bar */}
               {qMaxSeconds > 0 && (
-                <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mb-2.5">
+                <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden mb-3">
                   <div
                     className={`h-full transition-all duration-1000 ease-linear rounded-full ${
                       isCurrentAnswered
@@ -1683,7 +1740,7 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
               )}
 
               <div className={`text-slate-900 leading-relaxed font-semibold ${
-                fontSize === 'sm' ? 'text-sm' : fontSize === 'lg' ? 'text-lg' : 'text-base'
+                fontSize === 'sm' ? 'text-sm' : fontSize === 'lg' ? 'text-lg' : 'text-[15px] sm:text-base'
               }`}>
                 <McqQuestionDisplay 
                   q={currentQ} 
@@ -1693,7 +1750,7 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
             </div>
 
             {/* Options List */}
-            <div className="p-3.5 sm:p-6 flex flex-col gap-2.5 sm:gap-3 bg-slate-50/40 rounded-b-2xl pb-6 sm:pb-8 flex-1">
+            <div className="p-4 sm:p-6 flex flex-col gap-2.5 sm:gap-3 bg-slate-50/30 pb-6 sm:pb-8 flex-1">
               {(currentQ.options || []).map((opt: string, oIdx: number) => {
                 const isSelected = answers[currentIndex] === oIdx;
                 const letter = String.fromCharCode(65 + oIdx);
@@ -1703,18 +1760,18 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
                     key={oIdx}
                     type="button"
                     onClick={() => handleSelectOption(oIdx)}
-                    className={`w-full text-left p-3.5 sm:p-4 rounded-xl border-2 transition-all flex items-center gap-3.5 active:scale-[0.99] cursor-pointer touch-pan-y ${
+                    className={`w-full text-left px-4 py-3.5 min-h-[52px] rounded-xl transition-all flex items-center gap-3.5 active:scale-[0.99] cursor-pointer touch-pan-y ${
                       isSelected 
-                        ? 'bg-indigo-50/90 border-indigo-600 text-indigo-950 shadow-sm ring-2 ring-indigo-500/20 font-bold' 
-                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/80 text-slate-800'
+                        ? 'bg-indigo-50/80 border-2 border-indigo-600 text-indigo-950 font-semibold shadow-xs' 
+                        : 'bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/80 text-slate-800'
                     }`}
                   >
                     {/* Option Letter Circle */}
                     <span 
-                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 flex items-center justify-center text-xs font-black shrink-0 transition ${
+                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 transition ${
                         isSelected 
-                          ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs' 
-                          : 'border-slate-300 text-slate-600 bg-slate-100/80'
+                          ? 'bg-indigo-600 text-white' 
+                          : 'bg-slate-100 text-slate-600 border border-slate-200/80'
                       }`}
                     >
                       {letter}
@@ -1722,7 +1779,7 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
 
                     {/* Option Text Content */}
                     <span 
-                      className={`flex-1 break-words ${fontSize === 'sm' ? 'text-xs sm:text-sm' : fontSize === 'lg' ? 'text-base sm:text-lg' : 'text-sm sm:text-base'}`}
+                      className={`flex-1 break-words ${fontSize === 'sm' ? 'text-xs sm:text-sm' : fontSize === 'lg' ? 'text-base sm:text-lg' : 'text-sm sm:text-[15px]'}`}
                       dangerouslySetInnerHTML={{ __html: renderMathInHtml(opt) }} 
                     />
 
@@ -1736,14 +1793,14 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
 
               {/* Clear Response Button & Swipe hint */}
               <div className="pt-2 flex items-center justify-between gap-2 flex-wrap text-slate-400">
-                <span className="text-[11px] font-medium hidden sm:inline flex items-center gap-1">
-                  👈 <span>Swipe left/right or use Prev/Next</span> 👉
+                <span className="text-[11px] font-medium hidden sm:inline">
+                  Swipe left or right to switch questions
                 </span>
                 {isCurrentAnswered && (
                   <button
                     type="button"
                     onClick={handleClearResponse}
-                    className="text-xs text-rose-600 hover:text-rose-700 font-bold px-2.5 py-1 rounded-lg hover:bg-rose-50 transition flex items-center gap-1 cursor-pointer ml-auto"
+                    className="text-xs text-slate-500 hover:text-rose-600 font-medium px-2.5 py-1 rounded-lg hover:bg-rose-50 transition flex items-center gap-1 cursor-pointer ml-auto"
                   >
                     <RotateCcw size={12} />
                     <span>Clear Answer</span>
@@ -1756,150 +1813,83 @@ export const UnifiedMcqPracticeView: React.FC<UnifiedMcqPracticeProps> = ({
         )}
       </main>
 
-      {/* Floating Speed-Dial Buttons in Scroll Mode */}
-      {viewMode === 'scroll' && (
-        <div className="fixed bottom-16 sm:bottom-18 right-3 sm:right-6 z-40 flex flex-col gap-2 items-end pointer-events-none">
-          <div className="flex flex-col gap-1.5 pointer-events-auto">
-            <button
-              type="button"
-              onClick={scrollToTop}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/90 hover:bg-slate-900 text-white shadow-lg border border-white/20 flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-xs"
-              title="Scroll to Top"
-              aria-label="Scroll to Top"
-            >
-              <ArrowUp size={16} />
-            </button>
-            <button
-              type="button"
-              onClick={scrollToNextUnanswered}
-              className="h-9 sm:h-10 px-3 rounded-full bg-amber-500 hover:bg-amber-600 text-white shadow-lg border border-white/20 flex items-center gap-1.5 text-xs font-black transition active:scale-95 cursor-pointer backdrop-blur-xs"
-              title="Next Unanswered Question par scroll karein"
-            >
-              <FastForward size={14} />
-              <span className="hidden xs:inline">Next</span>
-            </button>
-            <button
-              type="button"
-              onClick={scrollToBottom}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-900/90 hover:bg-slate-900 text-white shadow-lg border border-white/20 flex items-center justify-center transition active:scale-95 cursor-pointer backdrop-blur-xs"
-              title="Scroll to Bottom"
-              aria-label="Scroll to Bottom"
-            >
-              <ArrowDown size={16} />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── ERGONOMIC BOTTOM ACTION BAR: 1/20 (5vh in rotated landscape, py-3 in portrait) ── */}
+      {/* ── ERGONOMIC BOTTOM ACTION BAR ── */}
       <footer 
-        className={`bg-white border-t border-slate-200/90 shadow-[0_-4px_12px_-2px_rgba(0,0,0,0.05)] sticky bottom-0 z-30 shrink-0 flex items-center justify-between ${
-          isRotatedOrLandscape ? 'px-2 gap-2' : 'px-3 sm:px-6 py-3 gap-2 sm:gap-4'
+        className={`bg-white/95 backdrop-blur-md border-t border-slate-200/80 sticky bottom-0 z-30 shrink-0 flex items-center justify-between ${
+          isRotatedOrLandscape ? 'px-2 gap-2' : 'px-3 sm:px-6 py-2.5 gap-2 sm:gap-4'
         }`}
         style={isRotatedOrLandscape ? { height: '5vh', minHeight: '26px', maxHeight: '38px' } : undefined}
       >
         {viewMode === 'scroll' ? (
           <>
-            {/* Scroll Mode Footer: Top / Card toggle, Submit, Next Unanswered */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={scrollToTop}
-                className={`flex items-center gap-1 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                  isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-2.5 text-xs' : 'px-3 sm:px-4 py-2.5 text-xs sm:text-sm'
-                }`}
-                title="Scroll to Top"
-              >
-                <ArrowUp size={isRotatedOrLandscape ? 13 : 16} />
-                <span>Top</span>
-              </button>
+            {/* Scroll Mode Footer: Top, Submit, Next Unanswered */}
+            <button
+              type="button"
+              onClick={scrollToTop}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-2.5 text-xs' : 'min-h-[42px] px-3.5 sm:px-4 text-xs sm:text-sm'
+              }`}
+              title="Scroll to Top"
+            >
+              <ArrowUp size={isRotatedOrLandscape ? 13 : 15} />
+              <span>Top</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => handleToggleViewMode('card')}
-                className={`hidden sm:flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                  isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-2.5 text-xs' : 'px-3 py-2.5 text-xs'
-                }`}
-                title="Card Mode me switch karein"
-              >
-                <Rows3 size={14} />
-                <span>Card View</span>
-              </button>
-            </div>
-
-            {/* Center: Submit button with Solved Count */}
             <button
               type="button"
               onClick={handleSubmitButtonClick}
-              className={`flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black shadow-md shadow-emerald-600/25 transition cursor-pointer whitespace-nowrap ${
-                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'px-4 sm:px-6 py-2.5 text-xs sm:text-sm'
+              className={`flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold shadow-sm transition cursor-pointer whitespace-nowrap tabular-nums ${
+                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'min-h-[42px] px-4 sm:px-6 text-xs sm:text-sm'
               }`}
             >
-              <Trophy size={isRotatedOrLandscape ? 13 : 16} />
-              <span>Submit Test ({attemptedCount}/{totalQuestions})</span>
+              <Trophy size={isRotatedOrLandscape ? 13 : 15} />
+              <span>Submit ({attemptedCount}/{totalQuestions})</span>
             </button>
 
-            {/* Right: Next Unanswered Scroll Action */}
             <button
               type="button"
               onClick={scrollToNextUnanswered}
-              className={`flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-black shadow-md shadow-amber-500/25 transition cursor-pointer whitespace-nowrap ${
-                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'px-3.5 sm:px-5 py-2.5 text-xs sm:text-sm'
+              className={`flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-bold shadow-sm transition cursor-pointer whitespace-nowrap ${
+                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'min-h-[42px] px-3.5 sm:px-5 text-xs sm:text-sm'
               }`}
-              title="Next Unanswered Question par scroll karein"
+              title="Jump to Next Unanswered Question"
             >
               <span>Next Unanswered</span>
-              <FastForward size={isRotatedOrLandscape ? 13 : 16} />
+              <FastForward size={isRotatedOrLandscape ? 13 : 15} />
             </button>
           </>
         ) : (
           <>
-            {/* Left: Back button */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={handlePrev}
-                disabled={currentIndex === 0}
-                className={`flex items-center gap-1 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold disabled:opacity-30 disabled:pointer-events-none transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                  isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-2.5 text-xs' : 'px-3 sm:px-4 py-2.5 text-xs sm:text-sm'
-                }`}
-                aria-label="Previous question"
-              >
-                <ChevronLeft size={isRotatedOrLandscape ? 13 : 16} />
-                <span>Prev</span>
-              </button>
+            {/* Card Mode Footer: Prev, Submit, Next */}
+            <button
+              type="button"
+              onClick={handlePrev}
+              disabled={currentIndex === 0}
+              className={`flex items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 font-semibold disabled:opacity-35 disabled:pointer-events-none transition active:scale-95 cursor-pointer whitespace-nowrap ${
+                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-2.5 text-xs' : 'min-h-[42px] px-3.5 sm:px-4 text-xs sm:text-sm'
+              }`}
+              aria-label="Previous question"
+            >
+              <ChevronLeft size={isRotatedOrLandscape ? 13 : 16} />
+              <span>Prev</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => handleToggleViewMode('scroll')}
-                className={`hidden sm:flex items-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition active:scale-95 cursor-pointer whitespace-nowrap ${
-                  isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-2 text-xs' : 'px-3 py-2 text-xs'
-                }`}
-                title="Sabhi questions scroll view me dekhein"
-              >
-                <ScrollText size={14} />
-                <span>Scroll Mode</span>
-              </button>
-            </div>
-
-            {/* Center: Submit button */}
             <button
               type="button"
               onClick={handleSubmitButtonClick}
-              className={`flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black shadow-md shadow-emerald-600/25 transition cursor-pointer whitespace-nowrap ${
-                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'px-3.5 sm:px-5 py-2.5 text-xs sm:text-sm'
+              className={`flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold shadow-sm transition cursor-pointer whitespace-nowrap ${
+                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'min-h-[42px] px-4 sm:px-6 text-xs sm:text-sm'
               }`}
             >
-              <Trophy size={isRotatedOrLandscape ? 13 : 16} />
+              <Trophy size={isRotatedOrLandscape ? 13 : 15} />
               <span>Submit</span>
             </button>
 
-            {/* Right: Next Question */}
             <button
               type="button"
               onClick={handleNext}
-              className={`flex items-center gap-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-extrabold shadow-md shadow-indigo-600/25 transition cursor-pointer whitespace-nowrap ${
-                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'px-3.5 sm:px-5 py-2.5 text-xs sm:text-sm'
+              className={`flex items-center justify-center gap-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold shadow-sm transition cursor-pointer whitespace-nowrap ${
+                isRotatedOrLandscape ? 'h-[calc(5vh-6px)] min-h-[22px] px-3 text-xs' : 'min-h-[42px] px-4 sm:px-5 text-xs sm:text-sm'
               }`}
             >
               <span>

@@ -17,6 +17,7 @@ import {
   generateCoachingId,
   subscribeToCoachingMembers,
   removeCoachingUser,
+  buildCoachingJoinLink,
 } from "../../coaching-firebase";
 import { CoachingAdminPanel } from "./CoachingAdminPanel";
 import type { CoachingCentre, CoachingSubscription, CoachingSubscriptionTier } from "../../coaching-types";
@@ -24,7 +25,8 @@ import { COACHING_SUBSCRIPTION_PLANS } from "../../coaching-types";
 import {
   ArrowLeft, Plus, Trash2, Settings, Lock, Unlock, X, CheckCircle,
   AlertCircle, Users, IndianRupee, Clock, Shield, Eye, EyeOff,
-  RefreshCw, ChevronRight, Building2, UserPlus, UserMinus, Crown
+  RefreshCw, ChevronRight, Building2, UserPlus, UserMinus, Crown,
+  Link2, Copy, Check
 } from "lucide-react";
 
 const EMOJIS = ["🏫", "🏛️", "📚", "✏️", "🎓", "📝", "🌟", "⭐", "🔥", "💡", "🚀", "💎"];
@@ -87,6 +89,15 @@ function CoachingCard({
   onSuspend: () => void;
   onControl: () => void;
 }) {
+  const [copiedLink, setCopiedLink] = useState(false);
+  const joinLink = buildCoachingJoinLink(coaching.id, coaching.name);
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(joinLink);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {}
+  };
   const sub = coaching.subscription;
   const paidUntil = sub.paidUntil ? new Date(sub.paidUntil) : null;
   const today = new Date();
@@ -154,6 +165,23 @@ function CoachingCard({
           {sub.paymentNotes && (
             <p className="text-[10px] text-slate-400 italic">{sub.paymentNotes}</p>
           )}
+        </div>
+
+        {/* Student Join Link */}
+        <div className="bg-violet-50/70 border border-violet-100 rounded-xl p-2.5 flex items-center gap-2">
+          <Link2 size={14} className="text-violet-600 shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-[9px] font-black uppercase tracking-wider text-violet-600">Student Join Link</p>
+            <p className="text-[11px] font-mono text-slate-600 truncate">{joinLink}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyLink}
+            className="px-2.5 py-1.5 rounded-lg bg-violet-600 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
+          >
+            {copiedLink ? <Check size={12} /> : <Copy size={12} />}
+            {copiedLink ? "Copied" : "Copy Link"}
+          </button>
         </div>
 
         {/* Control — super admin opens this coaching's own batches/homework/fees panel directly */}

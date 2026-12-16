@@ -3,7 +3,8 @@ import {
   collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc,
   onSnapshot, query, where
 } from "firebase/firestore";
-import { db } from "./firebase";
+import { ref, get as rtdbGet, set as rtdbSet, update as rtdbUpdate } from "firebase/database";
+import { db, rtdb } from "./firebase";
 import type { CoachingCentre, CoachingUserProfile } from "./coaching-types";
 
 const sanitize = (obj: any): any => {
@@ -42,14 +43,274 @@ export const deleteCoaching = async (id: string) => {
   await deleteDoc(d(`coachings/${id}`));
 };
 
-// Active coachings list for student picker (Firestore se, RTDB nahi)
+// Active coachings list for student picker (Firestore + RTDB coaching_homework fallback)
 export const getActiveCoachings = async (): Promise<{ id: string; name: string; emoji?: string }[]> => {
-  const snap = await getDocs(col('coachings'));
-  return snap.docs
-    .map(d => d.data() as CoachingCentre)
-    .filter(c => c.subscription?.status === 'active')
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map(c => ({ id: c.id, name: c.name, emoji: c.emoji }));
+  const byId = new Map<string, { id: string; name: string; emoji?: string }>();
+  try {
+    const snap = await getDocs(col('coachings'));
+    snap.docs
+      .map(d => d.data() as CoachingCentre)
+      .filter(c => c && !c.locked && c.active !== false && c.subscription?.status !== 'suspended')
+      .forEach(c => {
+        if (c.id && c.name) {
+          byId.set(c.id, { id: c.id, name: c.name, emoji: c.emoji });
+        }
+      });
+  } catch (err) {
+    console.warn("[coaching-firebase] Firestore getActiveCoachings failed:", err);
+  }
+
+  try {
+    const hwSnap = await rtdbGet(ref(rtdb, 'coaching_homework'));
+    if (hwSnap.exists()) {
+      const val = hwSnap.val() || {};
+      Object.entries(val).forEach(([key, raw]: [string, any]) => {
+        const id = raw?.id || key;
+        const name = raw?.name;
+        if (id && name && !byId.has(id)) {
+          byId.set(id, { id, name, emoji: raw?.emoji || '🏫' });
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("[coaching-firebase] RTDB coaching_homework read failed:", err);
+  }
+
+  return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name));
+};
+
+// Build shareable coaching join link carrying coaching id + name
+export const buildCoachingJoinLink = (coachingId: string, coachingName?: string): string => {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://nsta.study';
+  const params = new URLSearchParams();
+  params.set('coaching', coachingId);
+  if (coachingName && coachingName.trim()) {
+    params.set('name', coachingName.trim());
+  }
+  return `${origin}/?${params.toString()}`;
+};
+
+// Extract coaching id/code and optional name hint from full URL, query, hash, or raw code/id
+export const parseCoachingJoinInput = (
+  rawInput: string
+): { idOrCode: string; nameHint?: string; isExplicitLink: boolean } | null => {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) return null;
+
+  try {
+    let urlObj: URL | null = null;
+    if (/^https?:\/\//i.test(trimmed)) {
+      urlObj = new URL(trimmed);
+    } else if (trimmed.includes('coaching=') || trimmed.includes('joinCoaching=') || trimmed.includes('coachingId=')) {
+      const normalized = trimmed.startsWith('?') || trimmed.startsWith('/') ? trimmed : `?${trimmed}`;
+      urlObj = new URL(normalized, 'https://nsta.local');
+    } else if (trimmed.includes('/coaching/') || trimmed.includes('/join-coaching/')) {
+      const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+      urlObj = new URL(normalized, 'https://nsta.local');
+    }
+
+    if (urlObj) {
+      const hashQuery = urlObj.hash && urlObj.hash.includes('=')
+        ? new URLSearchParams(urlObj.hash.replace(/^#/, '').replace(/^\?/, ''))
+        : null;
+      const idFromParam =
+        urlObj.searchParams.get('coaching') ||
+        urlObj.searchParams.get('joinCoaching') ||
+        urlObj.searchParams.get('coachingId') ||
+        urlObj.searchParams.get('code') ||
+        urlObj.searchParams.get('c') ||
+        hashQuery?.get('coaching') ||
+        hashQuery?.get('joinCoaching') ||
+        hashQuery?.get('coachingId') ||
+        '';
+      const nameHint =
+        urlObj.searchParams.get('name') ||
+        urlObj.searchParams.get('coachingName') ||
+        hashQuery?.get('name') ||
+        undefined;
+
+      if (idFromParam.trim()) {
+        return {
+          idOrCode: idFromParam.trim(),
+          nameHint: nameHint?.trim() || undefined,
+          isExplicitLink: true,
+        };
+      }
+
+      const pathMatch = urlObj.pathname.match(/\/(?:coaching|join-coaching)\/([^/?#]+)/i);
+      if (pathMatch?.[1]) {
+        return {
+          idOrCode: decodeURIComponent(pathMatch[1]).trim(),
+          nameHint: nameHint?.trim() || undefined,
+          isExplicitLink: true,
+        };
+      }
+    }
+  } catch {
+    // Fall through to raw id/code handling
+  }
+
+  return { idOrCode: trimmed, isExplicitLink: false };
+};
+
+// Resolve a coaching by link, id, short code, or exact name from Firestore + RTDB
+export const resolveCoachingByLink = async (
+  rawInput: string
+): Promise<{ id: string; name: string; emoji?: string }> => {
+  const parsed = parseCoachingJoinInput(rawInput);
+  if (!parsed || !parsed.idOrCode) {
+    throw new Error('Valid coaching link dalein.');
+  }
+
+  const key = parsed.idOrCode.trim();
+  const keyUpper = key.toUpperCase();
+  const keyLower = key.toLowerCase();
+
+  // 1. Try direct Firestore document by ID
+  try {
+    const directSnap = await getDoc(d(`coachings/${key}`));
+    if (directSnap.exists()) {
+      const c = directSnap.data() as CoachingCentre;
+      if (c.locked) throw new Error('Yeh coaching abhi locked hai. Coaching admin se contact karein.');
+      if (c.active === false || c.subscription?.status === 'suspended') {
+        throw new Error('Yeh coaching abhi active nahi hai.');
+      }
+      return {
+        id: c.id || directSnap.id,
+        name: c.name || parsed.nameHint || 'My Coaching',
+        emoji: c.emoji || '🏫',
+      };
+    }
+  } catch (err: any) {
+    if (err?.message?.includes('locked') || err?.message?.includes('active nahi')) throw err;
+  }
+
+  // 2. Scan Firestore coachings by id, short code, or exact coaching name
+  try {
+    const snap = await getDocs(col('coachings'));
+    const docs = snap.docs.map(docSnap => ({ docId: docSnap.id, ...(docSnap.data() as CoachingCentre) }));
+    const match = docs.find(
+      c =>
+        c.id === key ||
+        c.docId === key ||
+        (c.code || '').trim().toUpperCase() === keyUpper ||
+        (c.name || '').trim().toLowerCase() === keyLower
+    );
+    if (match) {
+      if (match.locked) throw new Error('Yeh coaching abhi locked hai. Coaching admin se contact karein.');
+      if (match.active === false || match.subscription?.status === 'suspended') {
+        throw new Error('Yeh coaching abhi active nahi hai.');
+      }
+      return {
+        id: match.id || match.docId,
+        name: match.name || parsed.nameHint || 'My Coaching',
+        emoji: match.emoji || '🏫',
+      };
+    }
+  } catch (err: any) {
+    if (err?.message?.includes('locked') || err?.message?.includes('active nahi')) throw err;
+  }
+
+  // 3. Fallback: RTDB coaching_homework/{id} or scan by id/name
+  try {
+    const directRtdb = await rtdbGet(ref(rtdb, `coaching_homework/${key}`));
+    if (directRtdb.exists()) {
+      const val = directRtdb.val() || {};
+      return {
+        id: val.id || key,
+        name: val.name || parsed.nameHint || 'My Coaching',
+        emoji: val.emoji || '🏫',
+      };
+    }
+
+    const allRtdb = await rtdbGet(ref(rtdb, 'coaching_homework'));
+    if (allRtdb.exists()) {
+      const val = allRtdb.val() || {};
+      const entry = Object.entries(val).find(([k, raw]: [string, any]) => {
+        if (!raw) return false;
+        return (
+          k === key ||
+          raw.id === key ||
+          (raw.code || '').trim().toUpperCase() === keyUpper ||
+          (raw.name || '').trim().toLowerCase() === keyLower
+        );
+      });
+      if (entry) {
+        const [k, raw]: [string, any] = entry;
+        return {
+          id: raw?.id || k,
+          name: raw?.name || parsed.nameHint || 'My Coaching',
+          emoji: raw?.emoji || '🏫',
+        };
+      }
+    }
+  } catch {
+    // Ignore RTDB fallback errors
+  }
+
+  throw new Error('Is link se koi coaching nahi mili. Sahi coaching link paste karein.');
+};
+
+// Sync / auto-add app student into coaching_manager/${coachingId}/students
+export const syncStudentToCoachingRtdb = async (
+  coachingId: string,
+  student: {
+    uid: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    rollNo?: string;
+  }
+): Promise<void> => {
+  if (!coachingId || !student.uid) return;
+  try {
+    const studentsRef = ref(rtdb, `coaching_manager/${coachingId}/students`);
+    const snap = await rtdbGet(studentsRef);
+    const existingMap: Record<string, any> = snap.exists() ? (snap.val() || {}) : {};
+    const normEmail = (student.email || '').trim().toLowerCase();
+    const normPhone = (student.phone || '').replace(/\D/g, '').slice(-10);
+
+    const matchedEntry = Object.entries(existingMap).find(([, s]: [string, any]) => {
+      if (!s) return false;
+      if (s.uid === student.uid || s.id === student.uid) return true;
+      if (normEmail && (s.email || '').trim().toLowerCase() === normEmail) return true;
+      const sPhone = (s.phone || '').replace(/\D/g, '').slice(-10);
+      if (normPhone && sPhone && sPhone === normPhone) return true;
+      return false;
+    });
+
+    if (matchedEntry) {
+      const [existingKey, existingStudent] = matchedEntry;
+      const patch: Record<string, any> = {};
+      if (!existingStudent.uid) patch.uid = student.uid;
+      if (!existingStudent.email && normEmail) patch.email = normEmail;
+      if (!existingStudent.phone && student.phone) patch.phone = student.phone;
+      if (Object.keys(patch).length > 0) {
+        await rtdbUpdate(ref(rtdb, `coaching_manager/${coachingId}/students/${existingKey}`), patch);
+      }
+      return;
+    }
+
+    await rtdbSet(ref(rtdb, `coaching_manager/${coachingId}/students/${student.uid}`), {
+      id: student.uid,
+      uid: student.uid,
+      name: (student.name || 'Student').trim(),
+      rollNo: (student.rollNo || '').trim(),
+      batchId: '',
+      monthlyFee: 0,
+      fatherName: '',
+      phone: (student.phone || '').trim(),
+      email: normEmail,
+      sessionId: '',
+      admissionDate: new Date().toISOString().slice(0, 10),
+      joinedViaApp: true,
+    });
+  } catch (err) {
+    console.warn("[coaching-firebase] syncStudentToCoachingRtdb failed:", err);
+  }
 };
 
 export const subscribeToAllCoachings = (

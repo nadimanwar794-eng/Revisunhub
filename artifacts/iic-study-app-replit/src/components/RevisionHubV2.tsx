@@ -24,7 +24,7 @@ import {
   CheckCircle, ChevronDown, ChevronUp, Zap, Clock,
   RefreshCw, Target, Search, FileText, AlertCircle, ListChecks,
   BarChart3, Eye, Trophy, XCircle, RotateCcw,
-  Folder, Layers, Play, CheckCircle2, X, Filter, Grid,
+  Folder, Layers, Play, CheckCircle2, X, Filter, Grid, Lock, Crown,
 } from 'lucide-react';
 import type { SystemSettings, User, StudentTab, TopicItem } from '../types';
 import { TodayMcqSession } from './TodayMcqSession';
@@ -42,6 +42,7 @@ import {
 import { syncAllRevisionBuckets } from '../utils/revisionFirebase';
 import { searchNotesByWords, type NoteSearchResult } from '../utils/noteSearcher';
 import { loadRoutineData } from '../utils/routineStorage';
+import { isRevisionHubPro } from '../utils/permissionUtils';
 
 interface Props {
   user: User;
@@ -210,6 +211,16 @@ function groupBySubjectChapter(items: WeakBucket[], allTracked: WeakBucket[] = [
 export const RevisionHubV2: React.FC<Props> = (props) => {
   const { user, settings, onBack, onOpenChapter, onOpenMcq, onTabChange, onNavigateContent, onUpdateUser, hideHeader = false, onMcqAnswer, autoStartMcq } = props;
   const revisionConfig = settings?.revisionConfig;
+  const isPro = useMemo(() => isRevisionHubPro(user), [user]);
+  const isLiteMode = !isPro;
+
+  const openProUpgrade = useCallback(() => {
+    if (onTabChange) {
+      onTabChange('STORE');
+    } else {
+      toast.info('Revision Notes sirf Revision Hub Pro (Ultra Plan) mein milte hain!');
+    }
+  }, [onTabChange]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('daily');
   const [dueItems, setDueItems] = useState<WeakBucket[]>([]);
@@ -342,6 +353,12 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
 
   const dueNotes = useMemo(() => dueItems.filter(b => !b.stage || b.stage === 'NOTES'), [dueItems]);
   const dueMcq   = useMemo(() => dueItems.filter(b => b.stage === 'MCQ'),               [dueItems]);
+  // In Revision Hub Lite (Basic/Free), wrong-question buckets in NOTES stage are also immediately playable via MCQ drill (no Notes required).
+  const practiceDueMcq = useMemo(() => (
+    isLiteMode
+      ? dueItems.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0)
+      : dueMcq
+  ), [isLiteMode, dueItems, dueMcq]);
 
   // ── 3-Tier Filtered Items for Scalable Today's Task ───────────────────────
   const filteredDueItems = useMemo(() => {
@@ -368,6 +385,11 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
     filteredDueItems.filter(b => b.stage === 'MCQ'),
     [filteredDueItems]
   );
+  const filteredPracticeDueMcq = useMemo(() => (
+    isLiteMode
+      ? filteredDueItems.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0)
+      : filteredDueMcq
+  ), [isLiteMode, filteredDueItems, filteredDueMcq]);
 
   // Grouped by Subject ➔ Chapter for the 3-Tier Hierarchy
   const todaySubjectGroups = useMemo(() => 
@@ -498,7 +520,7 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
 
   // ── Inline Practice All ───────────────────────────────────────────────────
   const startPracticeAll = (customList?: WeakBucket[]) => {
-    const targetList = customList || (selectedSubjectId === 'ALL' && !todaySearchQuery ? dueMcq : filteredDueMcq);
+    const targetList = customList || (selectedSubjectId === 'ALL' && !todaySearchQuery ? practiceDueMcq : filteredPracticeDueMcq);
     // Build per-topic buckets first, then interleave round-robin so questions
     // from different topics are mixed instead of appearing topic-by-topic.
     const topicBuckets: PracticeQ[][] = [];
@@ -571,15 +593,15 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
   };
 
   useEffect(() => {
-    if (autoStartMcq && !autoStartedRef.current && (dueMcq?.length ?? 0) > 0) {
-      const withQs = dueMcq.filter(b => Array.isArray(b?.wrongQuestions) && b.wrongQuestions.length > 0);
+    if (autoStartMcq && !autoStartedRef.current && (practiceDueMcq?.length ?? 0) > 0) {
+      const withQs = practiceDueMcq.filter(b => Array.isArray(b?.wrongQuestions) && b.wrongQuestions.length > 0);
       if (withQs.length > 0) {
         autoStartedRef.current = true;
-        startPracticeAll();
+        startPracticeAll(practiceDueMcq);
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStartMcq, dueMcq]);
+  }, [autoStartMcq, practiceDueMcq]);
 
   const handlePracticeRate = (got: boolean) => {
     const q = practiceQs[practiceIdx];
@@ -685,8 +707,8 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
         });
       });
 
-      // Also ensure EVERY bucket in dueMcq is marked done so it does NOT stay pending!
-      (dueMcq || []).forEach(b => {
+      // Also ensure EVERY bucket in practiceDueMcq is marked done so it does NOT stay pending!
+      (practiceDueMcq || []).forEach(b => {
         const key = b.key || b._key || bucketKey(b.subjectId, b.chapterId, b.pageKey || b.chapterId, b.topic);
         const match = practicedBucketKeys.find(
           pbk => pbk === key || pbk.endsWith(`::${b.topic}`) || b.topic === (pbk.split('::')[3] || '')
@@ -716,7 +738,7 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
         const sc = tally || { got: 1, total: 1 };
         const topicName =
           practiceQs.find(q => q.bucketKey === bk)?.topic ||
-          dueMcq.find(b => (b.key || b._key || bucketKey(b.subjectId, b.chapterId, b.pageKey || b.chapterId, b.topic)) === bk)?.topic ||
+          practiceDueMcq.find(b => (b.key || b._key || bucketKey(b.subjectId, b.chapterId, b.pageKey || b.chapterId, b.topic)) === bk)?.topic ||
           bk.split('::')[3] || '';
         if (topicName && sc.total > 0) {
           updatedTopicStrength[topicName] = {
@@ -1033,8 +1055,8 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
   return (
     <div className="min-h-screen bg-gradient-to-b from-indigo-50/40 to-white pb-24">
 
-      {/* All-notes reader modal */}
-      {showAllNotesModal && (
+      {/* All-notes reader modal (Revision Hub Pro only) */}
+      {!isLiteMode && showAllNotesModal && (
         <TodayAllNotesModal
           dueNotes={selectedModalNotes || (selectedSubjectId === 'ALL' && !todaySearchQuery ? dueNotes : filteredDueNotes)}
           user={user}
@@ -1066,8 +1088,8 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
         />
       )}
 
-      {/* Embedded RevisionSession overlay — legacy, kept for direct opens */}
-      {activeRevSession && (
+      {/* Embedded RevisionSession overlay — Revision Hub Pro only */}
+      {!isLiteMode && activeRevSession && (
         <RevisionSession
           user={user}
           settings={settings}
@@ -1490,10 +1512,26 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
           </button>
           <div className="flex-1 min-w-0">
             <h2 className="text-lg font-black text-slate-800 flex items-center gap-2 truncate">
-              <BrainCircuit size={20} className="text-indigo-600 shrink-0" /> Revision Hub
+              <BrainCircuit size={20} className="text-indigo-600 shrink-0" />
+              <span>{isPro ? 'Revision Hub Pro' : 'Revision Hub Lite'}</span>
             </h2>
-            <p className="text-[11px] text-slate-500 -mt-0.5">Local word-match · Koi AI nahi</p>
+            <p className="text-[11px] text-slate-500 -mt-0.5">
+              {isPro ? 'Full Revision Notes + Spaced Repetition' : 'Weak Topics & MCQ Practice · Notes Pro Mein'}
+            </p>
           </div>
+          {isPro ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-purple-100 text-purple-700 border border-purple-200 shrink-0">
+              <Crown size={11} /> PRO
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={openProUpgrade}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100 shrink-0"
+            >
+              <Zap size={11} /> LITE · Get Pro
+            </button>
+          )}
         </div>
       )}
 
@@ -1552,18 +1590,54 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
         ════════════════════════════════════════════════════════ */}
         {activeTab === 'daily' && (
           <>
+            {/* Tier banner for Lite users */}
+            {isLiteMode && (
+              <div className="rounded-2xl bg-gradient-to-r from-cyan-50 via-indigo-50 to-amber-50 border border-cyan-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Zap size={13} className="text-cyan-600 shrink-0" />
+                    <span>Revision Hub Lite</span>
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800">BASIC</span>
+                  </p>
+                  <p className="text-[10px] text-slate-600 mt-0.5">
+                    Kamjor topics aur MCQ practice unlock hai · Revision Notes sirf Ultra (Pro) mein
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openProUpgrade}
+                  className="shrink-0 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[10px] font-black shadow-sm active:scale-95 transition flex items-center gap-1"
+                >
+                  <Crown size={11} /> Pro Lo
+                </button>
+              </div>
+            )}
+
             {/* Stats row */}
             <div className="grid grid-cols-3 gap-3">
               <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
                 <p className="text-2xl font-black text-indigo-600">{filteredDueItems.length}</p>
                 <p className="text-[10px] font-bold text-slate-500 uppercase">Due Today</p>
               </div>
+              {isLiteMode ? (
+                <button
+                  type="button"
+                  onClick={openProUpgrade}
+                  className="bg-amber-50/70 rounded-2xl p-3 border border-amber-200 shadow-sm text-center hover:bg-amber-100/70 transition active:scale-95"
+                >
+                  <p className="text-xl font-black text-amber-600 flex items-center justify-center gap-1">
+                    <Lock size={16} /> Pro
+                  </p>
+                  <p className="text-[10px] font-bold text-amber-700 uppercase">Notes (Ultra)</p>
+                </button>
+              ) : (
+                <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
+                  <p className="text-2xl font-black text-blue-600">{filteredDueNotes.length}</p>
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Notes</p>
+                </div>
+              )}
               <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-                <p className="text-2xl font-black text-blue-600">{filteredDueNotes.length}</p>
-                <p className="text-[10px] font-bold text-slate-500 uppercase">Notes</p>
-              </div>
-              <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-                <p className="text-2xl font-black text-emerald-600">{filteredDueMcq.length}</p>
+                <p className="text-2xl font-black text-emerald-600">{filteredPracticeDueMcq.length}</p>
                 <p className="text-[10px] font-bold text-slate-500 uppercase">MCQ</p>
               </div>
             </div>
@@ -1672,9 +1746,9 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
             )}
 
             {/* Master Action Buttons (Padho / Practice) */}
-            {(filteredDueNotes.length > 0 || filteredDueMcq.length > 0) && (
+            {(filteredDueNotes.length > 0 || filteredPracticeDueMcq.length > 0) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {filteredDueNotes.length > 0 && (
+                {!isLiteMode && filteredDueNotes.length > 0 && (
                   <button
                     onClick={() => { setSelectedModalNotes(null); setShowAllNotesModal(true); }}
                     className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-black py-3 rounded-xl shadow-md shadow-indigo-200 transition"
@@ -1683,13 +1757,23 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                     📖 Revision Notes Padho ({filteredDueNotes.length})
                   </button>
                 )}
-                {filteredDueMcq.length > 0 && (
+                {isLiteMode && filteredDueNotes.length > 0 && (
                   <button
-                    onClick={() => startPracticeAll(filteredDueMcq)}
+                    type="button"
+                    onClick={openProUpgrade}
+                    className="w-full flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-300 text-xs font-black py-3 rounded-xl transition"
+                  >
+                    <Lock size={14} />
+                    🔒 Revision Notes ({filteredDueNotes.length}) · Ultra Pro Mein
+                  </button>
+                )}
+                {filteredPracticeDueMcq.length > 0 && (
+                  <button
+                    onClick={() => startPracticeAll(filteredPracticeDueMcq)}
                     className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-black py-3 rounded-xl shadow-md shadow-emerald-200 transition"
                   >
                     <Zap size={15} />
-                    ⚡ Saare MCQ Practice Karo ({filteredDueMcq.length})
+                    ⚡ Saare Weak MCQ Practice Karo ({filteredPracticeDueMcq.length})
                   </button>
                 )}
               </div>
@@ -1715,16 +1799,21 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {sg.notesCount > 0 && (
+                          {!isLiteMode && sg.notesCount > 0 && (
                             <span className="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
                               {sg.notesCount} Notes
                             </span>
                           )}
-                          {sg.mcqCount > 0 && (
-                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
-                              {sg.mcqCount} MCQ
-                            </span>
-                          )}
+                          {(() => {
+                            const sgMcqCount = isLiteMode
+                              ? sg.chapters.reduce((acc, c) => acc + c.buckets.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0).length, 0)
+                              : sg.mcqCount;
+                            return sgMcqCount > 0 ? (
+                              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+                                {sgMcqCount} MCQ
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                       </div>
 
@@ -1775,8 +1864,13 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                 </div>
 
                                 {/* Quick Action Buttons for Lesson */}
+                                {(() => {
+                                  const cgPracticeMcqs = isLiteMode
+                                    ? cg.buckets.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0)
+                                    : cg.dueMcq;
+                                  return (
                                 <div className="mt-2.5 flex items-center gap-2 flex-wrap">
-                                  {cg.dueNotes.length > 0 && (
+                                  {!isLiteMode && cg.dueNotes.length > 0 && (
                                     <button
                                       onClick={() => { setSelectedModalNotes(cg.dueNotes); setShowAllNotesModal(true); }}
                                       className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-700 text-[11px] font-bold border border-indigo-200 transition flex items-center gap-1"
@@ -1784,12 +1878,21 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                       <BookOpen size={12} /> Notes Padho ({cg.dueNotes.length})
                                     </button>
                                   )}
-                                  {cg.dueMcq.length > 0 && (
+                                  {isLiteMode && cg.dueNotes.length > 0 && (
                                     <button
-                                      onClick={() => startPracticeAll(cg.dueMcq)}
+                                      type="button"
+                                      onClick={openProUpgrade}
+                                      className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-800 text-[11px] font-bold border border-amber-200 transition flex items-center gap-1"
+                                    >
+                                      <Lock size={11} /> Notes (Pro)
+                                    </button>
+                                  )}
+                                  {cgPracticeMcqs.length > 0 && (
+                                    <button
+                                      onClick={() => startPracticeAll(cgPracticeMcqs)}
                                       className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 text-[11px] font-bold border border-emerald-200 transition flex items-center gap-1"
                                     >
-                                      <Zap size={12} /> MCQ Practice ({cg.dueMcq.length})
+                                      <Zap size={12} /> MCQ Practice ({cgPracticeMcqs.length})
                                     </button>
                                   )}
                                   <button
@@ -1800,6 +1903,8 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                     {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                                   </button>
                                 </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Level 3: 30-Topic Matrix Grid inside Lesson */}
@@ -1816,10 +1921,10 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                         <div
                                           key={`${bk}::${bIdx}`}
                                           className={`p-2.5 rounded-xl border transition ${
-                                            isNotes
-                                              ? 'bg-indigo-50/40 border-indigo-100 hover:border-indigo-200'
-                                              : wrongCount > 0
+                                            wrongCount > 0
                                               ? 'bg-rose-50/40 border-rose-100 hover:border-rose-200'
+                                              : isNotes
+                                              ? (isLiteMode ? 'bg-amber-50/40 border-amber-100' : 'bg-indigo-50/40 border-indigo-100 hover:border-indigo-200')
                                               : 'bg-emerald-50/30 border-emerald-100 hover:border-emerald-200'
                                           }`}
                                         >
@@ -1829,7 +1934,21 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                                 <span className="text-[10px] font-black text-slate-400">
                                                   #{bIdx + 1}
                                                 </span>
-                                                {isNotes ? (
+                                                {isLiteMode ? (
+                                                  wrongCount > 0 ? (
+                                                    <span className="text-[9px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
+                                                      ⚡ {wrongCount}Q WEAK
+                                                    </span>
+                                                  ) : isNotes ? (
+                                                    <span className="text-[9px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">
+                                                      🔒 NOTES (PRO)
+                                                    </span>
+                                                  ) : (
+                                                    <span className="text-[9px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded">
+                                                      🎯 ROUTINE MCQ
+                                                    </span>
+                                                  )
+                                                ) : isNotes ? (
                                                   <span className="text-[9px] font-black bg-indigo-100 text-indigo-700 px-1.5 py-0.2 rounded">
                                                     📖 NOTES
                                                   </span>
@@ -1850,7 +1969,31 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
 
                                             {/* Action button for Topic */}
                                             <div className="shrink-0 flex items-center gap-1">
-                                              {isNotes ? (
+                                              {isLiteMode ? (
+                                                wrongCount > 0 ? (
+                                                  <button
+                                                    onClick={() => startPracticeTopic(b)}
+                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition active:scale-95 flex items-center gap-1"
+                                                  >
+                                                    <Zap size={10} /> Test
+                                                  </button>
+                                                ) : isNotes ? (
+                                                  <button
+                                                    type="button"
+                                                    onClick={openProUpgrade}
+                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-800 hover:bg-amber-200 transition active:scale-95 flex items-center gap-1"
+                                                  >
+                                                    <Lock size={9} /> Pro
+                                                  </button>
+                                                ) : (
+                                                  <button
+                                                    onClick={() => setSelfRateKey(isRating ? null : bk)}
+                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-violet-100 text-violet-700 hover:bg-violet-200 transition active:scale-95"
+                                                  >
+                                                    {isRating ? 'X' : 'Rate'}
+                                                  </button>
+                                                )
+                                              ) : isNotes ? (
                                                 <button
                                                   onClick={() => { setSelectedModalNotes([b]); setShowAllNotesModal(true); }}
                                                   className="px-2 py-1 rounded-lg text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition active:scale-95"
@@ -1961,7 +2104,21 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                 <span className="text-[10px] font-semibold text-slate-500 truncate max-w-[120px]">
                                   {b.chapterTitle}
                                 </span>
-                                {isNotes ? (
+                                {isLiteMode ? (
+                                  wrongCount > 0 ? (
+                                    <span className="text-[9px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
+                                      ⚡ Weak MCQ
+                                    </span>
+                                  ) : isNotes ? (
+                                    <span className="text-[9px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">
+                                      🔒 Notes (Pro)
+                                    </span>
+                                  ) : (
+                                    <span className="text-[9px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded">
+                                      ⚡ MCQ
+                                    </span>
+                                  )
+                                ) : isNotes ? (
                                   <span className="text-[9px] font-black bg-indigo-100 text-indigo-700 px-1.5 py-0.2 rounded">
                                     📖 Notes
                                   </span>
@@ -1976,7 +2133,31 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
 
                             {/* Action Button */}
                             <div className="shrink-0">
-                              {isNotes ? (
+                              {isLiteMode ? (
+                                wrongCount > 0 ? (
+                                  <button
+                                    onClick={() => startPracticeTopic(b)}
+                                    className="px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition shadow-sm flex items-center gap-1"
+                                  >
+                                    <Zap size={12} /> Test ({wrongCount}Q)
+                                  </button>
+                                ) : isNotes ? (
+                                  <button
+                                    type="button"
+                                    onClick={openProUpgrade}
+                                    className="px-3 py-1.5 rounded-xl text-xs font-black bg-amber-100 text-amber-800 hover:bg-amber-200 active:scale-95 transition flex items-center gap-1"
+                                  >
+                                    <Lock size={11} /> Pro
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => setSelfRateKey(isRating ? null : bk)}
+                                    className="px-3 py-1.5 rounded-xl text-xs font-black bg-violet-100 text-violet-700 hover:bg-violet-200 active:scale-95 transition"
+                                  >
+                                    {isRating ? 'Band karo' : 'Rate karo'}
+                                  </button>
+                                )
+                              ) : isNotes ? (
                                 <button
                                   onClick={() => { setSelectedModalNotes([b]); setShowAllNotesModal(true); }}
                                   className="px-3 py-1.5 rounded-xl text-xs font-black bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95 transition shadow-sm"
@@ -2048,29 +2229,49 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
             {todayViewMode === 'flat' && (
               <div className="space-y-4">
                 {/* Notes section */}
-                <div>
-                  <SectionHeader icon={<BookOpen size={14} />} label="Notes To Read Today" count={filteredDueNotes.length} color="indigo" />
-                  {filteredDueNotes.length === 0 ? (
-                    <EmptyCard msg="No notes pending today!" />
-                  ) : (
-                    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                      <div className="overflow-y-auto" style={{ maxHeight: '280px' }}>
-                        {filteredDueNotes.map(b => (
-                          <NotesBucketCard key={`${b.subjectId}::${b.chapterId}::${b.pageKey}::${b.topic}`} b={b} />
-                        ))}
-                      </div>
+                {isLiteMode ? (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-amber-900 flex items-center gap-1.5">
+                        <Lock size={13} className="shrink-0" /> Revision Notes (Pro Only)
+                      </p>
+                      <p className="text-[11px] text-amber-800/80 mt-0.5">
+                        {filteredDueNotes.length} weak topics ke notes Revision Hub Pro (Ultra) mein milte hain. Lite mein aap direct MCQ practice kar sakte hain.
+                      </p>
                     </div>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={openProUpgrade}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[11px] font-black shadow-sm active:scale-95 transition"
+                    >
+                      Upgrade Pro
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <SectionHeader icon={<BookOpen size={14} />} label="Notes To Read Today" count={filteredDueNotes.length} color="indigo" />
+                    {filteredDueNotes.length === 0 ? (
+                      <EmptyCard msg="No notes pending today!" />
+                    ) : (
+                      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div className="overflow-y-auto" style={{ maxHeight: '280px' }}>
+                          {filteredDueNotes.map(b => (
+                            <NotesBucketCard key={`${b.subjectId}::${b.chapterId}::${b.pageKey}::${b.topic}`} b={b} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* MCQ section */}
                 <div>
-                  <SectionHeader icon={<Target size={14} />} label="MCQ Practice For Today" count={filteredDueMcq.length} color="emerald" />
-                  {filteredDueMcq.length === 0 ? (
+                  <SectionHeader icon={<Target size={14} />} label="MCQ Practice For Today" count={filteredPracticeDueMcq.length} color="emerald" />
+                  {filteredPracticeDueMcq.length === 0 ? (
                     <EmptyCard msg="No MCQs pending today!" />
                   ) : (() => {
-                    const withQs   = filteredDueMcq.filter(b => (b.wrongQuestions?.length ?? 0) > 0);
-                    const selfRate = filteredDueMcq.filter(b => (b.wrongQuestions?.length ?? 0) === 0);
+                    const withQs   = filteredPracticeDueMcq.filter(b => (b.wrongQuestions?.length ?? 0) > 0);
+                    const selfRate = filteredPracticeDueMcq.filter(b => (b.wrongQuestions?.length ?? 0) === 0);
                     return (
                       <div className="space-y-3">
                         {selfRate.length > 0 && (
@@ -2155,7 +2356,9 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
 
             {/* ── Upcoming — Next Day Plan (MCQ + Notes split) ── */}
             {upcomingItems.length > 0 && (() => {
-              const upMcq   = upcomingItems.filter(b => b.stage === 'MCQ');
+              const upMcq   = isLiteMode
+                ? upcomingItems.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0)
+                : upcomingItems.filter(b => b.stage === 'MCQ');
               const upNotes = upcomingItems.filter(b => b.stage !== 'MCQ');
 
               const UpcomingBox = ({ items, icon, title, accentBg, accentText, accentBorder, dotFn }: {
@@ -2239,16 +2442,31 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                     dotFn={tierDot}
                   />
 
-                  {/* Notes box */}
-                  <UpcomingBox
-                    items={upNotes}
-                    icon="📖"
-                    title="Notes Revision"
-                    accentBg="bg-teal-50"
-                    accentText="text-teal-700"
-                    accentBorder="border-teal-200"
-                    dotFn={tierDot}
-                  />
+                  {/* Notes box (Pro only; Lite gets a compact Pro-only strip) */}
+                  {!isLiteMode ? (
+                    <UpcomingBox
+                      items={upNotes}
+                      icon="📖"
+                      title="Notes Revision"
+                      accentBg="bg-teal-50"
+                      accentText="text-teal-700"
+                      accentBorder="border-teal-200"
+                      dotFn={tierDot}
+                    />
+                  ) : upNotes.length > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-800 flex items-center gap-1.5">
+                        <Lock size={12} /> {upNotes.length} Notes Revision (Sirf Revision Hub Pro / Ultra mein)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={openProUpgrade}
+                        className="text-[10px] font-black text-purple-700 hover:underline shrink-0"
+                      >
+                        Upgrade
+                      </button>
+                    </div>
+                  )}
 
                   <p className="text-[10px] text-slate-400 text-center">
                     🌙 Raat 12 baje ye topics "Aaj Ka Kaam" mein aa jayenge
@@ -2329,7 +2547,7 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                       <span className="text-[9px] font-mono text-blue-400">{dayInfo.sub}</span>
                     )}
                     <span className="text-[9px] text-slate-400">
-                      · {b.stage === 'MCQ' ? 'MCQ' : 'Notes'} due
+                      · {b.stage === 'MCQ' ? 'MCQ' : (isLiteMode ? 'Practice' : 'Notes')} due
                     </span>
                   </div>
                 )}

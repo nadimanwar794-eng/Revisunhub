@@ -78,7 +78,7 @@ import {
 import { ALL_FEATURES } from "../utils/featureRegistry";
 import { useAppLang, tApp } from "../utils/appLang";
 import { isHomeSectionVisible } from "../utils/homeSections";
-import { checkFeatureAccess } from "../utils/permissionUtils";
+import { checkFeatureAccess, isRevisionHubPro } from "../utils/permissionUtils";
 import { downloadAsMHTML, downloadAsHTML, downloadElementAsHTML } from "../utils/downloadUtils";
 import { renderMathInHtml, formatExplanationHtml } from "../utils/mathUtils";
 import { isSequentialReadingEnforced, isFirstLessonOfSubject, SEQUENTIAL_STEPS } from "../utils/readingRules";
@@ -396,9 +396,10 @@ import jsPDF from "jspdf";
 // @ts-ignore
 import html2canvas from "html2canvas";
 import { SchoolHomeCard } from './school/SchoolHomeCard';
+import { CoachingHomeCard } from './coaching/CoachingHomeCard';
 import { HomeAssemblyAnimation } from './HomeAssemblyAnimation';
 import { getSchool as getSchoolById, getSchoolUserProfile, getAllSchools, removeSchoolUserByUid } from '../school-firebase';
-import { getActiveCoachings, getCoachingUserProfile } from '../coaching-firebase';
+import { getActiveCoachings, getCoachingUserProfile, syncStudentToCoachingRtdb, resolveCoachingByLink } from '../coaching-firebase';
 import {
   loadBankManifest,
   preloadDefaultBankForClass,
@@ -2777,7 +2778,11 @@ export const StudentDashboard: React.FC<Props> = ({
   const [showClassPickerDrawer, setShowClassPickerDrawer] = useState(false);
   const [rtdbCoachingList, setRtdbCoachingList] = useState<{ id: string; name: string; emoji?: string }[]>([]);
   const [coachingPickerLoading, setCoachingPickerLoading] = useState(false);
+  const [coachingLinkInput, setCoachingLinkInput] = useState('');
+  const [coachingLinkLoading, setCoachingLinkLoading] = useState(false);
+  const [coachingLinkError, setCoachingLinkError] = useState('');
   const [isCoachingAdmin, setIsCoachingAdmin] = useState(false);
+  const [adminCoachingId, setAdminCoachingId] = useState<string | null>(null);
   const [schoolPickerLoading, setSchoolPickerLoading] = useState(false);
   const [schoolCodeInput, setSchoolCodeInput] = useState('');
   const [schoolCodeError, setSchoolCodeError] = useState('');
@@ -3006,7 +3011,7 @@ export const StudentDashboard: React.FC<Props> = ({
     user.id,
   ]);
 
-  // Deep-link handler: Opens Study Room when notification or link with ?open=study-room is clicked
+  // Deep-link handler: Opens Study Room (?open=study-room) or activates Coaching (?coaching=...)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
@@ -3016,8 +3021,43 @@ export const StudentDashboard: React.FC<Props> = ({
         const cleanPath = window.location.pathname;
         window.history.replaceState({}, '', cleanPath);
       }
+      const deepCoachingParam =
+        urlParams.get('coaching') ||
+        urlParams.get('joinCoaching') ||
+        urlParams.get('coachingId');
+      let pendingLink = '';
+      try {
+        pendingLink = localStorage.getItem('nsta_pending_coaching_link') || '';
+      } catch {}
+      const linkSource = deepCoachingParam ? window.location.href : pendingLink;
+      if (linkSource && user?.id) {
+        try { localStorage.removeItem('nsta_pending_coaching_link'); } catch {}
+        if (deepCoachingParam) {
+          const nextParams = new URLSearchParams(window.location.search);
+          ['coaching', 'joinCoaching', 'coachingId', 'name', 'coachingName'].forEach(k => nextParams.delete(k));
+          const qs = nextParams.toString();
+          window.history.replaceState({}, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+        }
+        resolveCoachingByLink(linkSource)
+          .then(async (resolved) => {
+            const updated = { ...user, coachingId: resolved.id, coachingName: resolved.name } as any;
+            handleUserUpdate(updated);
+            try { await saveUserToLive(updated); } catch {}
+            void syncStudentToCoachingRtdb(resolved.id, {
+              uid: user.id,
+              name: user.name || 'Student',
+              email: user.email,
+              phone: (user as any).mobile,
+              rollNo: (user as any).displayId,
+            });
+            try { showAlert(`✅ "${resolved.name}" coaching active ho gayi!`, 'SUCCESS'); } catch {}
+          })
+          .catch((err) => {
+            try { showAlert(err?.message || 'Coaching link invalid hai', 'ERROR'); } catch {}
+          });
+      }
     } catch {}
-  }, []);
+  }, [user?.id]);
 
   const handleNavigateFromGroupStudy = useCallback((target: {
     tab?: string;
@@ -3125,6 +3165,7 @@ export const StudentDashboard: React.FC<Props> = ({
     if (!user.id) return;
     getCoachingUserProfile(user.id).then(profile => {
       setIsCoachingAdmin(!!(profile?.role === 'COACHING_ADMIN' || profile?.role === 'COACHING_SUB_ADMIN'));
+      if (profile?.coachingId) setAdminCoachingId(profile.coachingId);
     }).catch(() => {});
   }, [user.id]);
 
@@ -10198,7 +10239,41 @@ export const StudentDashboard: React.FC<Props> = ({
     const updated = { ...user, coachingId: c.id, coachingName: c.name } as any;
     handleUserUpdate(updated);
     try { await saveUserToLive(updated); } catch {}
+    void syncStudentToCoachingRtdb(c.id, {
+      uid: user.id,
+      name: user.name || 'Student',
+      email: user.email,
+      phone: (user as any).mobile,
+      rollNo: (user as any).displayId,
+    });
     setShowCoachingPicker(false);
+  };
+
+  const openCoachingLinkModal = () => {
+    setCoachingLinkInput('');
+    setCoachingLinkError('');
+    setCoachingLinkLoading(false);
+    setShowCoachingPicker(true);
+  };
+
+  const handleActivateCoachingByLink = async () => {
+    const raw = coachingLinkInput.trim();
+    if (!raw) {
+      setCoachingLinkError('Coaching ka link ya code paste karein.');
+      return;
+    }
+    setCoachingLinkLoading(true);
+    setCoachingLinkError('');
+    try {
+      const resolved = await resolveCoachingByLink(raw);
+      await handleJoinCoaching(resolved);
+      setCoachingLinkInput('');
+      try { showAlert(`✅ "${resolved.name}" coaching active ho gayi!`, 'SUCCESS'); } catch {}
+    } catch (err: any) {
+      setCoachingLinkError(err?.message || 'Is link se coaching activate nahi ho saki.');
+    } finally {
+      setCoachingLinkLoading(false);
+    }
   };
 
   const handleRemoveCoaching = async () => {
@@ -14862,6 +14937,30 @@ export const StudentDashboard: React.FC<Props> = ({
 
                   {/* Practice Set card moved to MCQ Hub */}
 
+                  {/* ── COACHING CARD (HOME PAGE) ── */}
+                  {Boolean((user as any).coachingId || isCoachingAdmin) && (
+                    <CoachingHomeCard
+                      coachingId={(user as any).coachingId || adminCoachingId}
+                      coachingName={(user as any).coachingName}
+                      studentUid={user.id}
+                      studentEmail={user.email}
+                      studentPhone={(user as any).mobile}
+                      isCoachingAdmin={isCoachingAdmin}
+                      onOpen={() => {
+                        hapticStrong();
+                        onOpenCoaching?.();
+                      }}
+                      onChangeCoaching={() => openCoachingLinkModal()}
+                      cardStyle={getHomeCardStyle()}
+                      themePrimary={themePrimary}
+                      themeBtnGrad={themeBtnGrad}
+                      themeChipBg={themeChipBg}
+                      themeChipBorder={themeChipBorder}
+                      themeChipText={themeChipText}
+                      isDarkMode={isDarkMode}
+                    />
+                  )}
+
                   {/* ── 3. DAILY CHALLENGE, LIVE STUDY ROOM, REVISION HUB & MY MISTAKES (HOME PAGE) ── */}
                   {(isHomeSectionVisible('home_revision_hub', settings) || isHomeSectionVisible('home_my_routine', settings) || isHomeSectionVisible('home_promo_banners', settings)) && (
                     <div className="space-y-3">
@@ -15083,11 +15182,12 @@ export const StudentDashboard: React.FC<Props> = ({
 
                         {/* ── REVISION HUB CARD ── */}
                         {isHomeSectionVisible('home_revision_hub', settings) && (() => {
+                          const _isRevPro = isRevisionHubPro(user);
                           return (
                             <div id="home-revision-card" className="w-full home-revhub-card-anim flex flex-col">
                               <div
                                 role="group"
-                                aria-label="Revision Hub"
+                                aria-label={_isRevPro ? 'Revision Hub Pro' : 'Revision Hub Lite'}
                                 className="nst-card-animated w-full relative overflow-hidden rounded-2xl p-4 text-left transition-all flex flex-col justify-between group flex-1"
                                 style={getHomeCardStyle(
                                   settings?.homeRevisionHubCard3D !== undefined ? settings?.homeRevisionHubCard3D : settings?.homeRevisionCard3D,
@@ -15106,35 +15206,51 @@ export const StudentDashboard: React.FC<Props> = ({
                                       </div>
                                       <div>
                                         <h4 className="text-base font-black leading-tight" style={{ color: isDarkMode ? '#f8fafc' : tierTheme.textPrimary || '#1e293b' }}>
-                                          Revision Hub
+                                          {_isRevPro ? 'Revision Hub Pro' : 'Revision Hub Lite'}
                                         </h4>
                                         <p className="text-[11px] mt-0.5 font-medium leading-tight" style={{ color: isDarkMode ? '#94a3b8' : tierTheme.textSecondary || '#64748b' }}>
-                                          Spaced repetition & memory drill
+                                          {_isRevPro ? 'Full Revision Notes + Spaced Repetition' : 'Weak Topic Finder & MCQ Drill (No Notes)'}
                                         </p>
                                       </div>
                                     </div>
                                     <span
                                       className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0 flex items-center gap-1"
                                       style={{
-                                        background: `${themePrimary}18`,
-                                        color: themePrimary,
-                                        border: `1px solid ${themePrimary}35`
+                                        background: _isRevPro ? 'rgba(168,85,247,0.16)' : `${themePrimary}18`,
+                                        color: _isRevPro ? '#a855f7' : themePrimary,
+                                        border: _isRevPro ? '1px solid rgba(168,85,247,0.35)' : `1px solid ${themePrimary}35`
                                       }}
                                     >
-                                      Memory Engine
+                                      {_isRevPro ? '👑 Pro Engine' : '⚡ Lite Mode'}
                                     </span>
                                   </div>
 
                                   <div className="flex flex-wrap items-center gap-1.5 text-[9px] font-bold">
-                                    <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
-                                      🧠 Spaced Repetition
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
-                                      📝 Quick Notes
-                                    </span>
-                                    <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
-                                      🎯 Weak Area Drill
-                                    </span>
+                                    {_isRevPro ? (
+                                      <>
+                                        <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
+                                          🧠 Spaced Repetition
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
+                                          📝 Revision Notes
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
+                                          🎯 Weak Area Drill
+                                        </span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
+                                          🎯 Weak Topic Finder
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
+                                          ⚡ Topic MCQ Drill
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.3)', color: '#d97706' }}>
+                                          🔒 Notes (Pro)
+                                        </span>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
 
@@ -15156,7 +15272,7 @@ export const StudentDashboard: React.FC<Props> = ({
                                     }}
                                   >
                                     <Brain size={14} />
-                                    <span>Open Revision Hub</span>
+                                    <span>{_isRevPro ? 'Open Revision Hub Pro' : 'Open Revision Hub Lite'}</span>
                                     <span>→</span>
                                   </button>
                                 </div>
@@ -17078,10 +17194,8 @@ export const StudentDashboard: React.FC<Props> = ({
             const _userCoachingId = (user as any).coachingId as string | undefined;
             const _userCoachingNm = (user as any).coachingName as string | undefined;
             const _hasSchool = Boolean(_userSchoolId || userSchool);
-            const _hasCoaching = Boolean(_userCoachingId || isCoachingAdmin);
-
-            // Hide Affiliations section unless school or coaching is active / on
-            if (!_hasSchool && !_hasCoaching) return null;
+            // Always show Coaching affiliation option in Profile so students can add/join a Coaching
+            const _hasCoaching = true;
 
             const _openSchoolPicker = async () => {
               setSchoolPickerLoading(true);
@@ -17093,14 +17207,8 @@ export const StudentDashboard: React.FC<Props> = ({
               setSchoolPickerLoading(false);
             };
 
-            const _openCoachingPicker = async () => {
-              setCoachingPickerLoading(true);
-              setShowCoachingPicker(true);
-              try {
-                const list = await getActiveCoachings();
-                setRtdbCoachingList(list);
-              } catch { setRtdbCoachingList([]); }
-              setCoachingPickerLoading(false);
+            const _openCoachingPicker = () => {
+              openCoachingLinkModal();
             };
 
             return (
@@ -17177,6 +17285,15 @@ export const StudentDashboard: React.FC<Props> = ({
                         </button>
                       ) : _userCoachingId ? (
                         <div className="flex gap-1.5 shrink-0">
+                          <button onClick={() => onOpenCoaching?.()}
+                            className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
+                            style={{
+                              background: _light ? 'rgba(139,92,246,0.18)' : 'rgba(234, 179, 8, 0.18)',
+                              color: _light ? '#7c3aed' : '#fde047',
+                              border: _light ? '1px solid rgba(139,92,246,0.35)' : '1px solid rgba(234, 179, 8, 0.40)',
+                            }}>
+                            Open
+                          </button>
                           <button onClick={_openCoachingPicker}
                             className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
                             style={{
@@ -17201,7 +17318,7 @@ export const StudentDashboard: React.FC<Props> = ({
                             border: _light ? '1px solid rgba(139,92,246,0.25)' : '1px solid rgba(253, 230, 138, 0.5)',
                             boxShadow: _light ? undefined : '0 2px 8px rgba(234, 179, 8, 0.35)',
                           }}>
-                          Join →
+                          Add via Link →
                         </button>
                       )}
                     </div>
@@ -27176,18 +27293,18 @@ export const StudentDashboard: React.FC<Props> = ({
             })()}
             {/* ── UNIFIED SLIM BAR — tab bar ke neeche (Reading/chunk mode mein hidden — ChunkedNotesReader ka slim bar leta hai jagah) ── */}
             {!lucentImmersive && !isLandscapeUiHidden && lucentActiveTab !== 'FLASHCARD' && !(lucentActiveTab === 'NOTES' && lucentNotesViewMode === 'chunk') && (
-              <div className="bg-white border-b border-slate-100 shrink-0 flex items-center" style={{ minHeight: 36 }}>
+              <div className="bg-white border-b border-slate-200/80 shrink-0 flex items-center" style={{ minHeight: 40 }}>
                 {/* Back */}
-                <button onClick={closeLucentViewer} className="w-8 h-8 flex items-center justify-center text-slate-600 active:scale-90 transition shrink-0 border-r border-slate-100" title="Back">
-                  <ChevronRight size={16} className="rotate-180" />
+                <button onClick={closeLucentViewer} className="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-50 active:scale-90 transition shrink-0 border-r border-slate-100" title="Back" aria-label="Back">
+                  <ChevronRight size={17} className="rotate-180" />
                 </button>
-                {/* Title + Write mode buttons (scrollable, left side) */}
-                <div className="flex-1 flex items-center gap-1.5 overflow-x-auto px-2 py-1 min-w-0" style={{ scrollbarWidth: 'none' } as React.CSSProperties}>
+                {/* Title + Write mode buttons (left side) */}
+                <div className={`flex-1 flex items-center gap-1.5 px-2.5 py-1 min-w-0 ${lucentActiveTab === 'MCQS' ? 'overflow-hidden' : 'overflow-x-auto'}`} style={{ scrollbarWidth: 'none' } as React.CSSProperties}>
                   {/* Title + page counter */}
-                  <span className="text-[11px] font-black text-slate-700 whitespace-nowrap shrink-0">
+                  <span className={`text-xs font-bold text-slate-800 ${lucentActiveTab === 'MCQS' ? 'truncate' : 'whitespace-nowrap shrink-0'}`}>
                     {entry.lessonTitle || 'Notes'}
                     {currentPage ? ` · Pg ${currentPage.pageNo}` : ''}
-                    {totalPages > 1 && <span className="text-slate-400 font-bold"> ({safeIndex + 1}/{totalPages})</span>}
+                    {totalPages > 1 && <span className="text-slate-400 font-semibold tabular-nums"> ({safeIndex + 1}/{totalPages})</span>}
                   </span>
 
                   {/* ── WRITE MODE badges & buttons (stay in scrollable strip) ── */}
@@ -27243,10 +27360,11 @@ export const StudentDashboard: React.FC<Props> = ({
                             stopSpeech();
                           }
                         }}
-                        className={`w-7 h-7 flex items-center justify-center rounded-lg border active:scale-90 transition shrink-0 ${lucentMcqAutoTts ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-slate-100 border-slate-200 text-slate-500'}`}
+                        className={`w-8 h-8 flex items-center justify-center rounded-lg border active:scale-90 transition shrink-0 ${lucentMcqAutoTts ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50/90 border-slate-200/80 text-slate-500 hover:bg-slate-100'}`}
                         title={lucentMcqAutoTts ? 'Auto TTS On — tap to off' : 'Auto TTS: Question + Options suno'}
+                        aria-label="Toggle Auto TTS"
                       >
-                        <Volume2 size={12} />
+                        <Volume2 size={14} />
                       </button>
                       <button
                         onClick={() => {
@@ -27255,11 +27373,11 @@ export const StudentDashboard: React.FC<Props> = ({
                         }}
                         aria-label="Open all questions"
                         title="All Questions"
-                        className={`w-7 h-7 flex items-center justify-center rounded-lg border active:scale-90 transition shrink-0 ${lucentMcqNavigatorOpen[`${entry.id}_${safeIndex}`] ? 'bg-indigo-100 border-indigo-400 text-indigo-700' : 'bg-slate-100 border-slate-200 text-slate-500'}`}
+                        className={`w-8 h-8 flex items-center justify-center rounded-lg border active:scale-90 transition shrink-0 ${lucentMcqNavigatorOpen[`${entry.id}_${safeIndex}`] ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-slate-50/90 border-slate-200/80 text-slate-500 hover:bg-slate-100'}`}
                       >
-                        <LayoutGrid size={12} />
+                        <LayoutGrid size={14} />
                       </button>
-                      <button onClick={handleRotate} className={`w-8 h-8 flex items-center justify-center rounded-xl border shadow-sm active:scale-95 transition-all shrink-0 ${isLandscape ? "bg-indigo-50 border-indigo-200 text-indigo-600" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`} title="Rotate"><RotateCcw size={12} /></button>
+                      <button onClick={handleRotate} className={`w-8 h-8 flex items-center justify-center rounded-lg border active:scale-95 transition-all shrink-0 ${isLandscape ? "bg-indigo-50 border-indigo-300 text-indigo-600" : "bg-slate-50/90 border-slate-200/80 text-slate-500 hover:bg-slate-100"}`} title="Rotate" aria-label="Rotate Screen"><RotateCcw size={14} /></button>
                     </>
                   )}
 
@@ -28722,17 +28840,7 @@ RULES:
             userCoachingName={(user as any).coachingName}
             isCoachingAdmin={isCoachingAdmin}
             onOpenCoaching={() => onOpenCoaching?.()}
-            onOpenCoachingPicker={async () => {
-              setCoachingPickerLoading(true);
-              setShowCoachingPicker(true);
-              try {
-                const list = await getActiveCoachings();
-                setRtdbCoachingList(list);
-              } catch {
-                setRtdbCoachingList([]);
-              }
-              setCoachingPickerLoading(false);
-            }}
+            onOpenCoachingPicker={() => openCoachingLinkModal()}
             mistakeCount={mistakeCount}
             onQuickAccess={handleQuickAccessAction}
             onOpenOfflineStorage={() => {
@@ -32121,7 +32229,7 @@ RULES:
             case 'MCQ': return { icon: '⚔️', title: 'MCQ Arena' };
             case 'COMMUNITY': return { icon: '💬', title: 'Community' };
             case 'ROUTINE': return { icon: '⏰', title: 'Routine' };
-            case 'REVISION_HUB': return { icon: '⚡', title: 'Revision Hub' };
+            case 'REVISION_HUB': return { icon: '⚡', title: isRevisionHubPro(user) ? 'Revision Hub Pro' : 'Revision Hub Lite' };
             case 'STUDY_MODE': return { icon: '📖', title: 'Study Mode' };
             case 'STORE': return { icon: '💎', title: 'Store' };
             case 'PROFILE': return { icon: '👤', title: 'Profile' };
@@ -34908,53 +35016,87 @@ Explanation: Yahan explanation...`}</p>
         </div>
       )}
 
-      {/* ── GLOBAL COACHING PICKER MODAL ── */}
+      {/* ── GLOBAL LINK-BASED COACHING JOIN MODAL ── */}
       {showCoachingPicker && (
         <div className="fixed inset-0 z-[500] flex flex-col" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
           <div className="flex-1" onClick={() => setShowCoachingPicker(false)} />
-          <div className="rounded-t-3xl overflow-hidden flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800" style={{ maxHeight: '72vh' }}>
+          <div className="rounded-t-3xl overflow-hidden flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800" style={{ maxHeight: '78vh' }}>
             {/* Header */}
             <div className="px-5 py-4 flex items-center gap-3 shrink-0 border-b border-slate-100 dark:border-slate-800">
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-purple-500/15">
-                <span className="text-lg">📚</span>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-purple-500/15 text-purple-600 dark:text-purple-400">
+                <Link2 size={18} />
               </div>
               <div className="flex-1">
-                <p className="text-sm font-black text-slate-900 dark:text-white">Coaching Chunein</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Apni coaching institute select karo</p>
+                <p className="text-sm font-black text-slate-900 dark:text-white">Link se Coaching Add Karein</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">Coaching link paste karein — usi naam se active ho jayegi</p>
               </div>
               <button onClick={() => setShowCoachingPicker(false)} className="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
                 <X size={16} />
               </button>
             </div>
-            {/* Coaching list */}
-            <div className="overflow-y-auto flex-1 p-3 space-y-2">
-              {coachingPickerLoading ? (
-                <div className="flex justify-center py-8"><Loader2 size={20} className="animate-spin text-purple-500" /></div>
-              ) : rtdbCoachingList.length === 0 ? (
-                <p className="py-8 text-center text-sm text-slate-400">Admin ne abhi koi coaching nahi add ki</p>
-              ) : (
-                rtdbCoachingList.map(c => {
-                  const isSelected = c.id === (user as any).coachingId;
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => handleJoinCoaching(c)}
-                      className={`w-full px-4 py-3.5 rounded-2xl flex items-center gap-3 text-left active:scale-98 transition cursor-pointer border ${
-                        isSelected
-                          ? 'bg-purple-50 dark:bg-purple-950/40 border-purple-500/50'
-                          : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60'
-                      }`}
-                    >
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-xl bg-purple-500/10">{c.emoji || '📚'}</div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold truncate text-slate-900 dark:text-white">{c.name}</p>
-                      </div>
-                      {isSelected && <CheckCircle size={15} className="text-purple-500 shrink-0" />}
-                    </button>
-                  );
-                })
+
+            {/* Body */}
+            <div className="overflow-y-auto flex-1 p-4 space-y-3">
+              {(user as any).coachingId && (
+                <div className="px-3.5 py-2.5 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 flex items-center gap-2.5">
+                  <CheckCircle size={15} className="text-purple-600 dark:text-purple-400 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">Abhi Active Coaching</p>
+                    <p className="text-xs font-black text-slate-900 dark:text-white truncate">{(user as any).coachingName || 'Joined Coaching'}</p>
+                  </div>
+                </div>
               )}
+
+              <div className="space-y-2">
+                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Coaching Link Dalein
+                </label>
+                <input
+                  type="text"
+                  value={coachingLinkInput}
+                  onChange={(e) => {
+                    setCoachingLinkInput(e.target.value);
+                    if (coachingLinkError) setCoachingLinkError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleActivateCoachingByLink();
+                    }
+                  }}
+                  placeholder="https://.../?coaching=... yahan paste karein"
+                  className="w-full px-3.5 py-3 rounded-2xl text-xs font-medium bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 outline-none focus:border-purple-500"
+                  autoFocus
+                />
+                {coachingLinkError && (
+                  <p className="text-xs font-bold text-red-500 px-1">{coachingLinkError}</p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleActivateCoachingByLink()}
+                disabled={coachingLinkLoading}
+                className="w-full py-3.5 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-violet-600 to-indigo-600 shadow-md active:scale-98 transition disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {coachingLinkLoading ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>Coaching Active Ho Rahi Hai...</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 size={16} />
+                    <span>Coaching Active Karein</span>
+                  </>
+                )}
+              </button>
+
+              <p className="text-[11px] text-slate-400 text-center px-2">
+                Apne Coaching Admin se mila link yahan daalein. Link daalte hi coaching usi naam se Home page aur Profile me active ho jayegi.
+              </p>
             </div>
+
             {/* None option */}
             {(user as any).coachingId && (
               <div className="p-3 pt-0 shrink-0">

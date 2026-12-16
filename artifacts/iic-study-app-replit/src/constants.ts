@@ -621,13 +621,13 @@ export const DEFAULT_PLAN_COMPARISON = [
     {
         name: "2. REVISION HUB (USP)",
         features: [
-            { id: 'REVISION_HUB', name: "Revision Hub Access", free: "❌ Locked", basic: "⚠️ 1 Day/Week", ultra: "✅ Daily" },
-            { id: 'WEAK_SORT', name: "Weak/Avg/Strong Sorting", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
-            { id: 'EXCELLENT_TAB', name: "Excellent (80%+) Tab", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
+            { id: 'REVISION_HUB', name: "Revision Hub Access", free: "🔒 Lite Preview", basic: "⚡ Revision Hub Lite (No Notes)", ultra: "👑 Revision Hub Pro (With Notes)" },
+            { id: 'WEAK_SORT', name: "Weak/Avg/Strong Sorting", free: "❌ No", basic: "✅ Topic Weakness (MCQ)", ultra: "✅ Full + Revision Notes" },
+            { id: 'EXCELLENT_TAB', name: "Excellent (80%+) Tab", free: "❌ No", basic: "✅ Topic Performance", ultra: "✅ Yes" },
             { id: 'AI_PLAN', name: "Auto AI Plan", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
-            { id: 'MISTAKE_PATTERN', name: "Mistake Pattern Analysis", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
-            { id: 'MASTERY_30', name: "30-Day Mastery Logic", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
-            { id: 'START_TODAY', name: "One-Click \"Start Today\"", free: "❌ No", basic: "⚠️ Limited", ultra: "✅ Yes" }
+            { id: 'MISTAKE_PATTERN', name: "Mistake Pattern Analysis", free: "❌ No", basic: "✅ Weak Topics (MCQ)", ultra: "✅ Yes" },
+            { id: 'MASTERY_30', name: "30-Day Mastery Logic", free: "❌ No", basic: "✅ MCQ Schedule", ultra: "✅ Yes" },
+            { id: 'START_TODAY', name: "One-Click \"Start Today\"", free: "❌ No", basic: "⚡ MCQ Drill Only", ultra: "✅ Full Notes + MCQ" }
         ]
     },
     {
@@ -647,7 +647,7 @@ export const DEFAULT_PLAN_COMPARISON = [
         features: [
             { id: 'AI_CHAT', name: "AI Tutor Chat", free: "❌ No", basic: "🔒 5 Chats/day", ultra: "✅ Unlimited" },
             { id: 'SMART_SORT', name: "Smart Topic Sorting", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
-            { id: 'WEAK_DETECT', name: "Weakness Detection", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
+            { id: 'WEAK_DETECT', name: "Weakness Detection", free: "❌ No", basic: "✅ Revision Hub Lite", ultra: "✅ Revision Hub Pro" },
             { id: 'DYN_PLAN', name: "Dynamic Study Plan", free: "❌ No", basic: "❌ No", ultra: "✅ Yes" },
             { id: 'AI_STUDIO', name: "AI Studio", free: "❌ No", basic: "❌ No", ultra: "✅ Full Access" }
         ]

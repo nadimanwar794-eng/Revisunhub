@@ -63,9 +63,10 @@ export const DEFAULT_VIP_CREDIT_OFF_COMPARE_GROUPS: PlanCompareGroup[] = [
       {
         id: 'REVISION_HUB',
         label: 'Revision Hub',
-        free: 'Sequential Page Reading',
-        basic: 'Free',
-        ultra: 'Free'
+        free: 'Sequential Page Reading (Lite)',
+        basic: '⚡ Revision Hub Lite (Topics + MCQ, No Notes)',
+        ultra: '👑 Revision Hub Pro (Full Notes + Drill)',
+        tooltip: 'Basic gets Revision Hub Lite (weak topic detection & MCQ drill without notes). Ultra gets Revision Hub Pro with full Revision Notes & spaced repetition.'
       }
     ]
   },
@@ -320,9 +321,10 @@ export const DEFAULT_VIP_PLUS_CREDIT_ON_COMPARE_GROUPS: PlanCompareGroup[] = [
       {
         id: 'REVISION_HUB',
         label: 'Revision Hub',
-        free: 'Sequential Page Reading',
-        basic: '100 🪙',
-        ultra: '100 🪙'
+        free: 'Sequential Page Reading (Lite)',
+        basic: '⚡ Revision Hub Lite (100 🪙 · No Notes)',
+        ultra: '👑 Revision Hub Pro (100 🪙 · Full Notes)',
+        tooltip: 'Basic gets Revision Hub Lite (weak topic detection & MCQ drill without notes). Ultra gets Revision Hub Pro with full Revision Notes & spaced repetition.'
       }
     ]
   },

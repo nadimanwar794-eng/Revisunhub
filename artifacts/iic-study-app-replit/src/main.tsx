@@ -9,6 +9,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { installStorageQuotaProtection } from './utils/safeUtils';
 import { logErrorToFirebase } from './utils/errorLogger';
 import { initNativeAndroid, installWebScreenCaptureGuard, isNativeApp } from './utils/nativeAndroid';
+import { registerSwUpdater, markSwNeedRefresh, applyPendingSwUpdate, isExamActive } from './utils/pwaUpdateManager';
 
 // Intercept and protect localStorage against QuotaExceededError crashes
 installStorageQuotaProtection();
@@ -20,12 +21,26 @@ initNativeAndroid();
 installWebScreenCaptureGuard();
 
 if (!isNativeApp()) {
-  registerSW({
-    onNeedRefresh() {},
+  const updateSW = registerSW({
+    onNeedRefresh() {
+      markSwNeedRefresh();
+      // If user is not in an exam, apply only when tab returns from background or stay safe
+      if (!isExamActive()) {
+        // Defer automatic reload until tab becomes hidden/re-focused or user finishes session
+        const onSafeIdle = () => {
+          if (document.visibilityState === 'visible' && !isExamActive()) {
+            document.removeEventListener('visibilitychange', onSafeIdle);
+            void applyPendingSwUpdate();
+          }
+        };
+        document.addEventListener('visibilitychange', onSafeIdle);
+      }
+    },
     onOfflineReady() {
       console.log('[PWA] App is ready to work offline');
     },
   });
+  registerSwUpdater(updateSW);
 }
 
 // Request persistent storage so the browser does NOT auto-evict

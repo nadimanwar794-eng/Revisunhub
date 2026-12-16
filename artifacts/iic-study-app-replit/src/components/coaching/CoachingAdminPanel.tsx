@@ -7,15 +7,16 @@
  */
 import React, { useState, useEffect } from "react";
 import { ref, onValue, off, update, set, push, remove } from "firebase/database";
-import { rtdb } from "../../firebase";
-import { subscribeToCoaching } from "../../coaching-firebase";
+import { collection, doc, getDocs, query, updateDoc, where } from "firebase/firestore";
+import { db, rtdb } from "../../firebase";
+import { subscribeToCoaching, buildCoachingJoinLink } from "../../coaching-firebase";
 import type { CoachingCentre } from "../../coaching-types";
 import {
   ArrowLeft, Users, IndianRupee, ClipboardList, BookOpen,
   Plus, Trash2, Save, ChevronDown, ChevronUp, CheckCircle,
   XCircle, Pencil, X, FileText, Download, BarChart2, Search,
   AlertCircle, HelpCircle, Calendar, Loader2, Edit3, School,
-  Settings, RefreshCw, CalendarDays, Layers
+  Settings, RefreshCw, CalendarDays, Layers, Link2, Copy, Check
 } from "lucide-react";
 import type {
   CoachingBatch, CoachingStudent, CoachingFeeRecord, CoachingTest
@@ -381,7 +382,7 @@ export const CoachingAdminPanel: React.FC<Props> = ({
         {tab === "DASHBOARD"  && <Dashboard coaching={coaching} batches={filteredBatches} students={filteredStudents} fees={filteredFees} entries={entries} />}
         {tab === "HOMEWORK"   && <HomeworkTab coachingId={coachingId} entries={entries} customBooks={customBooks} disabledCats={disabledCats} hwLoading={hwLoading} />}
         {tab === "BATCHES"    && <BatchesTab  coachingId={coachingId} batches={filteredBatches} FB={FB} sessionId={selectedSessionId} />}
-        {tab === "STUDENTS"   && <StudentsTab coachingId={coachingId} students={filteredStudents} batches={filteredBatches} FB={FB} sessionId={selectedSessionId} />}
+        {tab === "STUDENTS"   && <StudentsTab coachingId={coachingId} coachingName={coaching?.name} students={filteredStudents} batches={filteredBatches} FB={FB} sessionId={selectedSessionId} />}
         {tab === "FEES"       && <FeesTab     coachingId={coachingId} fees={filteredFees} students={filteredStudents} batches={filteredBatches} FB={FB} sessionId={selectedSessionId} />}
         {tab === "TESTS"      && <TestsTab    coachingId={coachingId} tests={filteredTests} students={filteredStudents} batches={filteredBatches} FB={FB} sessionId={selectedSessionId} />}
         {tab === "SESSIONS"   && <SessionsTab coachingId={coachingId} sessions={sessions} FB={FB} selectedSessionId={selectedSessionId} onSelectSession={setSelectedSessionId} />}
@@ -392,6 +393,16 @@ export const CoachingAdminPanel: React.FC<Props> = ({
 
 // ─── Dashboard ────────────────────────────────────────────────────────────────
 function Dashboard({ coaching, batches, students, fees, entries }: any) {
+  const [copiedLink, setCopiedLink] = useState(false);
+  const joinLink = coaching?.id ? buildCoachingJoinLink(coaching.id, coaching.name) : "";
+  const handleCopyLink = async () => {
+    if (!joinLink) return;
+    try {
+      await navigator.clipboard.writeText(joinLink);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {}
+  };
   const thisMonth = currentMonthStr();
   const collected = fees.filter((f: any) => f.paid && f.month === thisMonth).reduce((a: number, f: any) => a + (f.amount || 0), 0);
   const pending   = fees.filter((f: any) => !f.paid && f.month === thisMonth).length;
@@ -399,6 +410,32 @@ function Dashboard({ coaching, batches, students, fees, entries }: any) {
 
   return (
     <div className="space-y-4">
+      {/* Coaching Student Join Link */}
+      {joinLink && (
+        <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Link2 size={15} className="text-indigo-600 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-black text-indigo-900 truncate">Student Join Link • {coaching.name}</p>
+                <p className="text-[10px] text-indigo-600">Students app me yeh link daal ke coaching active kar sakte hain</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
+            >
+              {copiedLink ? <Check size={13} /> : <Copy size={13} />}
+              {copiedLink ? "Copied!" : "Copy Link"}
+            </button>
+          </div>
+          <p className="text-[11px] font-mono text-slate-600 bg-white border border-indigo-100 rounded-xl px-2.5 py-1.5 truncate">
+            {joinLink}
+          </p>
+        </div>
+      )}
+
       {/* Stats */}
       <div className="grid grid-cols-2 gap-3">
         {[
@@ -1396,17 +1433,19 @@ function BatchesTab({ coachingId, batches, FB, sessionId }: any) {
 }
 
 // ─── Students Tab ─────────────────────────────────────────────────────────────
-function StudentsTab({ coachingId, students, batches, FB, sessionId }: any) {
+function StudentsTab({ coachingId, coachingName, students, batches, FB, sessionId }: any) {
   const [search, setSearch] = useState("");
-  const [form, setForm] = useState({ name: "", rollNo: "", batchId: "", monthlyFee: "", fatherName: "", phone: "" });
+  const [form, setForm] = useState({ name: "", rollNo: "", batchId: "", monthlyFee: "", fatherName: "", phone: "", email: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<string>("");
+  const [editingUid, setEditingUid] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
 
   const filtered = students.filter((s: CoachingStudent) =>
     s.name.toLowerCase().includes(search.toLowerCase()) ||
-    s.rollNo.toLowerCase().includes(search.toLowerCase())
+    (s.rollNo || "").toLowerCase().includes(search.toLowerCase()) ||
+    ((s as any).email || "").toLowerCase().includes(search.toLowerCase())
   );
 
   const handleSave = async () => {
@@ -1414,21 +1453,72 @@ function StudentsTab({ coachingId, students, batches, FB, sessionId }: any) {
     try {
       const id = editing || uidGen();
       const resolvedSessionId = editing ? editingSessionId : (sessionId || "");
+      const normEmail = form.email.trim().toLowerCase();
+      const normPhone = form.phone.trim();
+      let matchedUid = editingUid || "";
+
+      // Best-effort match with registered app user so the coaching card appears on their Home page
+      if (!matchedUid && (normEmail || normPhone)) {
+        try {
+          if (normEmail) {
+            const snap = await getDocs(query(collection(db, "users"), where("email", "==", normEmail)));
+            if (!snap.empty) {
+              const uDoc = snap.docs[0];
+              matchedUid = (uDoc.data()?.id as string) || uDoc.id;
+              await updateDoc(doc(db, "users", uDoc.id), {
+                coachingId,
+                coachingName: coachingName || "",
+              }).catch(() => {});
+            }
+          } else if (normPhone) {
+            const clean10 = normPhone.replace(/\D/g, "").slice(-10);
+            if (clean10.length === 10) {
+              const snap = await getDocs(query(collection(db, "users"), where("mobile", "==", clean10)));
+              if (!snap.empty) {
+                const uDoc = snap.docs[0];
+                matchedUid = (uDoc.data()?.id as string) || uDoc.id;
+                await updateDoc(doc(db, "users", uDoc.id), {
+                  coachingId,
+                  coachingName: coachingName || "",
+                }).catch(() => {});
+              }
+            }
+          }
+        } catch {}
+      }
+
       await set(ref(rtdb, `${FB}/students/${id}`), {
-        id, name: form.name.trim(), rollNo: form.rollNo.trim(),
-        batchId: form.batchId, monthlyFee: parseFloat(form.monthlyFee) || 0,
-        fatherName: form.fatherName.trim(), phone: form.phone.trim(),
+        id,
+        uid: matchedUid || undefined,
+        name: form.name.trim(),
+        rollNo: form.rollNo.trim(),
+        batchId: form.batchId,
+        monthlyFee: parseFloat(form.monthlyFee) || 0,
+        fatherName: form.fatherName.trim(),
+        phone: normPhone,
+        email: normEmail,
         sessionId: resolvedSessionId,
         admissionDate: new Date().toISOString().slice(0, 10),
       });
-      setForm({ name: "", rollNo: "", batchId: "", monthlyFee: "", fatherName: "", phone: "" });
-      setEditing(null); setEditingSessionId(""); setShowForm(false);
+      setForm({ name: "", rollNo: "", batchId: "", monthlyFee: "", fatherName: "", phone: "", email: "" });
+      setEditing(null); setEditingSessionId(""); setEditingUid(""); setShowForm(false);
     } finally { setSaving(false); }
   };
 
   const handleEdit = (s: CoachingStudent) => {
-    setForm({ name: s.name, rollNo: s.rollNo, batchId: s.batchId, monthlyFee: String(s.monthlyFee), fatherName: s.fatherName || "", phone: s.phone || "" });
-    setEditing(s.id); setEditingSessionId((s as any).sessionId || ""); setShowForm(true);
+    setForm({
+      name: s.name,
+      rollNo: s.rollNo,
+      batchId: s.batchId,
+      monthlyFee: String(s.monthlyFee),
+      fatherName: s.fatherName || "",
+      phone: s.phone || "",
+      email: (s as any).email || "",
+    });
+    setEditing(s.id);
+    setEditingSessionId((s as any).sessionId || "");
+    setEditingUid((s as any).uid || "");
+    setShowForm(true);
   };
 
   const handleDelete = async (id: string) => {
@@ -1447,7 +1537,7 @@ function StudentsTab({ coachingId, students, batches, FB, sessionId }: any) {
             placeholder="Search students..."
             className="w-full border border-slate-200 rounded-xl pl-8 pr-3 py-2.5 text-sm outline-none focus:border-indigo-400 bg-white" />
         </div>
-        <button onClick={() => { setShowForm(!showForm); setEditing(null); setForm({ name: "", rollNo: "", batchId: "", monthlyFee: "", fatherName: "", phone: "" }); }}
+        <button onClick={() => { setShowForm(!showForm); setEditing(null); setEditingUid(""); setForm({ name: "", rollNo: "", batchId: "", monthlyFee: "", fatherName: "", phone: "", email: "" }); }}
           className="px-4 py-2.5 bg-indigo-600 text-white font-bold rounded-xl text-sm flex items-center gap-1.5">
           <Plus size={14} /> Add
         </button>
@@ -1472,7 +1562,10 @@ function StudentsTab({ coachingId, students, batches, FB, sessionId }: any) {
             <Inp label="Monthly Fee (₹)" value={form.monthlyFee} onChange={(v: string) => setForm(p => ({ ...p, monthlyFee: v }))} placeholder="500" />
             <Inp label="Father's Name" value={form.fatherName} onChange={(v: string) => setForm(p => ({ ...p, fatherName: v }))} placeholder="Optional" />
           </div>
-          <Inp label="Phone" value={form.phone} onChange={(v: string) => setForm(p => ({ ...p, phone: v }))} placeholder="Optional" />
+          <div className="grid grid-cols-2 gap-2">
+            <Inp label="Phone" value={form.phone} onChange={(v: string) => setForm(p => ({ ...p, phone: v }))} placeholder="10-digit mobile" />
+            <Inp label="App Email (Auto-Link)" value={form.email} onChange={(v: string) => setForm(p => ({ ...p, email: v }))} placeholder="student@email.com" />
+          </div>
           <div className="flex gap-2">
             <Btn ghost onClick={() => { setShowForm(false); setEditing(null); }}>Cancel</Btn>
             <Btn onClick={handleSave} disabled={!form.name.trim() || saving}>
@@ -1494,8 +1587,17 @@ function StudentsTab({ coachingId, students, batches, FB, sessionId }: any) {
                 {s.rollNo || s.name[0]}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-slate-800 text-sm">{s.name}</p>
-                <p className="text-[11px] text-slate-400">{batch?.name || "No batch"} • ₹{s.monthlyFee}/mo</p>
+                <div className="flex items-center gap-1.5">
+                  <p className="font-bold text-slate-800 text-sm truncate">{s.name}</p>
+                  {(s as any).uid && (
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 shrink-0">
+                      App
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {batch?.name || "No batch"} • ₹{s.monthlyFee}/mo{s.phone ? ` • ${s.phone}` : ""}
+                </p>
               </div>
               <Btn small ghost onClick={() => handleEdit(s)}><Pencil size={11} /></Btn>
               <Btn small danger onClick={() => handleDelete(s.id)}><Trash2 size={11} /></Btn>

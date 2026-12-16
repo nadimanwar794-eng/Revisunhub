@@ -30,6 +30,15 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Enforce FLAG_SECURE before super.onCreate so even splash/initial frame is protected
+        Window preWindow = getWindow();
+        if (preWindow != null && isScreenSecurityEnabled) {
+            preWindow.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            );
+        }
+
         // Register native plugins BEFORE super.onCreate so they are
         // guaranteed to be available to the WebView on the very first page load.
         registerPlugin(NstaTtsPlugin.class);
@@ -46,14 +55,29 @@ public class MainActivity extends BridgeActivity {
             window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             // Block screenshots, screen recording, and recent-apps preview thumbnails
             if (isScreenSecurityEnabled) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                window.setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+                );
             }
         }
     }
 
     @Override
+    public void onStart() {
+        super.onStart();
+        applyScreenSecurityFlag(isScreenSecurityEnabled);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
+        applyScreenSecurityFlag(isScreenSecurityEnabled);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
         applyScreenSecurityFlag(isScreenSecurityEnabled);
     }
 
@@ -63,7 +87,10 @@ public class MainActivity extends BridgeActivity {
             Window window = getWindow();
             if (window == null) return;
             if (enabled) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                window.setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+                );
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             }

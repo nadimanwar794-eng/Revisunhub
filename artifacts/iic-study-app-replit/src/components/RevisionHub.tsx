@@ -21,7 +21,7 @@ import { ChunkedNotesReader } from './ChunkedNotesReader';
 import { LEVEL_UP_CONFIG } from '../constants';
 import { MarksheetCard } from './MarksheetCard'; // Import MarksheetCard
 import { MonthlyMarksheet } from './MonthlyMarksheet'; // Import MonthlyMarksheet
-import { checkFeatureAccess } from '../utils/permissionUtils';
+import { checkFeatureAccess, isRevisionHubPro } from '../utils/permissionUtils';
 import { formatMcqNotes, findRelevantNote } from '../utils/noteFormatter';
 import { DEFAULT_SUBJECTS } from '../constants';
 
@@ -54,11 +54,10 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
 
     const [topics, setTopics] = useState<TopicItem[]>([]);
 
+    const isProHub = isRevisionHubPro(user);
     // Initial Mode Logic with Permission Check
     const [hubMode, setHubMode] = useState<'FREE' | 'PREMIUM'>(() => {
-        const premiumAccess = checkFeatureAccess('REVISION_HUB_PREMIUM', user, settings || {});
-        // Admins and sub-admins should default to PREMIUM mode
-        if (premiumAccess.hasAccess && (user.subscriptionTier !== 'FREE' || user.role === 'ADMIN' || user.isSubAdmin)) return 'PREMIUM';
+        if (isRevisionHubPro(user)) return 'PREMIUM';
         return 'FREE';
     });
 
@@ -883,47 +882,25 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
                         {/* Row 1: Content Mode and Score Mode Toggle */}
                         <div className="flex items-center gap-2.5 w-full">
                             {(() => {
-                                const isFreeUser = user.subscriptionTier === 'FREE';
                                 const isBasicUser = user.subscriptionLevel === 'BASIC';
-                                const isSunday = new Date().getDay() === 0;
-
-                                let showPremium = false;
-                                let showFree = false;
-
-                                if (user.role === 'ADMIN' || user.isSubAdmin || (user.subscriptionTier !== 'FREE' && user.subscriptionLevel !== 'BASIC')) {
-                                    showPremium = true;
-                                } else if (isBasicUser) {
-                                    if (isSunday) showPremium = true;
-                                    else showFree = true;
-                                } else if (isFreeUser) {
-                                    showFree = true;
-                                }
+                                const isLiteUser = !isProHub;
 
                                 return (
                                     <>
-                                        {showPremium && (
+                                        {isProHub ? (
                                             <button
                                                 onClick={() => setHubMode('PREMIUM')}
-                                                className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 ${
-                                                    hubMode === 'PREMIUM'
-                                                    ? 'bg-gradient-to-r from-[#9b66ff] to-[#bd8cff] shadow-md text-white'
-                                                    : 'bg-[#9b66ff]/20 text-[#9b66ff] border border-[#9b66ff]/40'
-                                                }`}
+                                                className="flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 bg-gradient-to-r from-[#9b66ff] to-[#bd8cff] shadow-md text-white"
                                             >
-                                                <Crown size={14} className={hubMode === 'PREMIUM' ? 'text-yellow-300' : 'text-[#9b66ff]'} /> PREMIUM
+                                                <Crown size={14} className="text-yellow-300" /> REVISION HUB PRO
                                             </button>
-                                        )}
-
-                                        {showFree && (
+                                        ) : (
                                             <button
-                                                onClick={() => setHubMode('FREE')}
-                                                className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 ${
-                                                    hubMode === 'FREE'
-                                                    ? 'bg-white/10 border border-white/20 text-white'
-                                                    : 'bg-transparent border border-white/20 text-white/70 hover:text-white'
-                                                }`}
+                                                onClick={() => onTabChange('STORE')}
+                                                className="flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30"
+                                                title="Upgrade to Ultra for Revision Hub Pro Notes"
                                             >
-                                                <BookOpen size={14} /> FREE
+                                                <Zap size={14} className="text-cyan-300" /> {isBasicUser || isLiteUser ? 'REVISION HUB LITE' : 'LITE'}
                                             </button>
                                         )}
                                     </>
@@ -981,7 +958,7 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
             )}
 
             {/* SESSIONS */}
-            {showTodayRevisionSession && hubMode === 'PREMIUM' && (
+            {showTodayRevisionSession && isProHub && (
                 <TodayRevisionView
                     user={user}
                     topics={pendingNotes}
@@ -1019,7 +996,7 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
                 />
             )}
 
-             {showTodayMcqSession && hubMode === 'PREMIUM' && (
+             {showTodayMcqSession && (isProHub || user.subscriptionLevel === 'BASIC') && (
                 <TodayMcqSession
                     user={user}
                     topics={pendingMcqs}
@@ -1143,20 +1120,35 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
             {/* 1. TODAY VIEW */}
             {activeFilter === 'TODAY' && (
                  <div className="relative z-10 space-y-6">
-                    {/* NOTES SECTION */}
+                    {/* NOTES SECTION (Pro Only — locked in Lite) */}
                     <div className="bg-white rounded-3xl border border-slate-100 p-5 shadow-sm">
                          <div className="flex justify-between items-center mb-4">
                             <h3 className="font-black text-slate-800 text-lg flex items-center gap-2">
                                 <BookOpen className="text-[var(--primary)]" size={20} /> Pending Notes
                             </h3>
-                            {/* FREE MODE INDICATOR */}
-                            {hubMode === 'FREE' && pendingNotes.length > 0 && (
-                                <div className="text-[10px] font-bold text-slate-500 italic bg-slate-100 px-2 py-1 rounded">
-                                    Self Study List
-                                </div>
+                            {!isProHub && (
+                                <span className="text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full flex items-center gap-1">
+                                    <Lock size={10} /> Pro Only
+                                </span>
                             )}
                         </div>
-                         {pendingNotes.length === 0 ? (
+                        {!isProHub ? (
+                            <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-center space-y-2.5">
+                                <p className="text-xs font-black text-amber-900">
+                                    🔒 Revision Notes sirf Revision Hub Pro (Ultra) mein milte hain
+                                </p>
+                                <p className="text-[11px] text-amber-800">
+                                    Revision Hub Lite mein aap niche Pending MCQs aur Topic Strength se apne kamjor topics dekh aur practice kar sakte hain.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => onTabChange('STORE')}
+                                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-xs font-black shadow-sm"
+                                >
+                                    Upgrade to Revision Hub Pro
+                                </button>
+                            </div>
+                        ) : pendingNotes.length === 0 ? (
                             <div className="text-center py-8 text-slate-500 text-xs font-bold">No notes due.</div>
                         ) : (
                              <div className="space-y-4">
@@ -1238,38 +1230,19 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
                                 </div>
                                 <div className="w-full pt-2">
                                     <button
-                                        onClick={() => {
-                                            if (hubMode === 'FREE') {
-                                                setAlertConfig({
-                                                    isOpen: true,
-                                                    type: 'INFO',
-                                                    title: 'Locked Content',
-                                                    message: 'Notes and MCQs are locked in Free Mode. Upgrade to Premium to start revising.'
-                                                });
-                                                return;
-                                            }
-                                            if (user.subscriptionLevel === 'BASIC' && now.getDay() !== 0) {
-                                                setAlertConfig({isOpen: true, type: 'INFO', title: 'Sunday Only', message: 'Basic Plan allows revision sessions only on Sundays.'});
-                                            } else {
-                                                setShowTodayRevisionSession(true);
-                                            }
-                                        }}
-                                        className={`w-full py-3 rounded-xl text-sm font-bold active:scale-95 transition-transform flex items-center justify-center gap-2 ${
-                                            hubMode === 'FREE'
-                                            ? 'bg-slate-200 text-slate-600 cursor-not-allowed shadow-none'
-                                            : 'bg-blue-600 text-white shadow-md shadow-blue-200 hover:bg-blue-700'
-                                        }`}
+                                        onClick={() => setShowTodayRevisionSession(true)}
+                                        className="w-full py-3 rounded-xl text-sm font-bold active:scale-95 transition-transform flex items-center justify-center gap-2 bg-blue-600 text-white shadow-md shadow-blue-200 hover:bg-blue-700"
                                     >
-                                        {hubMode === 'FREE' ? <Lock size={18} /> : <BookOpen size={18} />}
-                                        {hubMode === 'FREE' ? 'Content Locked' : 'Read All Notes'}
+                                        <BookOpen size={18} />
+                                        Read All Notes
                                     </button>
                                 </div>
                             </div>
                         )}
                     </div>
 
-                    {/* PENDING MCQs (Premium Only) */}
-                    {hubMode === 'PREMIUM' && (
+                    {/* PENDING MCQs (Pro + Basic Lite) */}
+                    {(isProHub || user.subscriptionLevel === 'BASIC') && (
                         <div className="bg-white rounded-3xl border border-slate-100 p-5 shadow-sm">
                             <div className="flex justify-between items-center mb-4">
                                 <h3 className="font-black text-slate-800 text-lg flex items-center gap-2">
@@ -1301,15 +1274,11 @@ const RevisionHubComponent: React.FC<Props> = ({ user, onTabChange, settings, on
                                     <div className="w-full pt-2">
                                         <button
                                             onClick={() => {
-                                                if (user.subscriptionLevel === 'BASIC' && now.getDay() !== 0) {
-                                                    setAlertConfig({isOpen: true, type: 'INFO', title: 'Sunday Only', message: 'Basic Plan allows revision sessions only on Sundays.'});
-                                                } else {
-                                                    mcqChapterRef.current = {
-                                                        name: pendingMcqs[0]?.chapterName || pendingMcqs[0]?.name || 'MCQ Session',
-                                                        subject: pendingMcqs[0]?.subjectName || '',
-                                                    };
-                                                    setShowTodayMcqSession(true);
-                                                }
+                                                mcqChapterRef.current = {
+                                                    name: pendingMcqs[0]?.chapterName || pendingMcqs[0]?.name || 'MCQ Session',
+                                                    subject: pendingMcqs[0]?.subjectName || '',
+                                                };
+                                                setShowTodayMcqSession(true);
                                             }}
                                             className="w-full py-3 bg-purple-600 text-white rounded-xl text-sm font-bold shadow-md shadow-purple-200 hover:bg-purple-700 active:scale-95 transition-transform flex items-center justify-center gap-2"
                                         >

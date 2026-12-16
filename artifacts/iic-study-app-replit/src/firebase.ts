@@ -123,20 +123,22 @@ if (typeof window !== 'undefined') {
     }
     if (msg.includes('FIRESTORE') && msg.includes('INTERNAL ASSERTION FAILED')) {
       event.preventDefault();
-      console.warn('[IIC] Firestore assertion error — clearing IndexedDB cache and reloading…');
-      const doReload = () => { try { localStorage.removeItem(_FSP_KEY); } catch {} window.location.reload(); };
+      console.warn('[IIC] Firestore assertion caught — clearing corrupt Firestore IndexedDB without crashing session.');
+      const lastRecovery = (() => {
+        try { return Number(sessionStorage.getItem('nsta_fs_recovered_ts') || '0'); } catch { return 0; }
+      })();
+      if (Date.now() - lastRecovery < 30000) return;
+      try { sessionStorage.setItem('nsta_fs_recovered_ts', String(Date.now())); } catch {}
+      try { localStorage.removeItem(_FSP_KEY); } catch {}
       try {
         (indexedDB as any).databases?.().then((dbs: { name?: string }[]) => {
-          const dels = dbs
+          dbs
             .filter(d => d.name && (d.name.includes('firestore') || d.name.includes('firebase')))
-            .map(d => new Promise<void>(res => {
-              const r = indexedDB.deleteDatabase(d.name!);
-              r.onsuccess = () => res();
-              r.onerror = () => res();
-            }));
-          Promise.all(dels).then(doReload).catch(doReload);
-        }).catch(doReload);
-      } catch { doReload(); }
+            .forEach(d => {
+              try { indexedDB.deleteDatabase(d.name!); } catch {}
+            });
+        }).catch(() => {});
+      } catch {}
     }
   });
 }
@@ -752,7 +754,48 @@ export const saveHomeworkEntryDirect = async (entry: any): Promise<void> => {
   console.log(`[IIC] saveHomeworkEntryDirect: ${id} saved`);
 };
 
-// ── MCQ Lessons (Supabase primary + Firebase fallback) ───────────────────────
+// ── MCQ Lessons (Supabase + RTDB + IndexedDB cache via localforage) ───────────
+const MCQ_LESSONS_IDB_KEY = 'nst_mcq_lessons_cache_idb';
+let _mcqLessonsMemCache: Record<string, any> | null = null;
+const _mcqLessonSubscribers = new Set<(lessons: any[]) => void>();
+let _mcqLessonsRtdbUnsub: (() => void) | null = null;
+let _mcqLessonsCacheLoaded = false;
+
+const evictLegacyMcqLocalStorage = () => {
+  try {
+    if (localStorage.getItem('nst_mcq_lessons_cache') !== null) {
+      localStorage.removeItem('nst_mcq_lessons_cache');
+    }
+  } catch {}
+};
+
+const readMcqLessonsCacheMap = async (): Promise<Record<string, any>> => {
+  if (_mcqLessonsMemCache) return _mcqLessonsMemCache;
+  evictLegacyMcqLocalStorage();
+  try {
+    const idbVal = await storage.getItem<Record<string, any>>(MCQ_LESSONS_IDB_KEY);
+    if (idbVal && typeof idbVal === 'object') {
+      _mcqLessonsMemCache = idbVal;
+      return idbVal;
+    }
+  } catch {}
+  return {};
+};
+
+const writeMcqLessonsCacheMap = async (map: Record<string, any>): Promise<void> => {
+  _mcqLessonsMemCache = map;
+  evictLegacyMcqLocalStorage();
+  try {
+    await storage.setItem(MCQ_LESSONS_IDB_KEY, map);
+  } catch {}
+};
+
+const sortMcqLessonsArray = (lessons: any[]): any[] => {
+  return [...lessons].sort((a: any, b: any) =>
+    String(b?.createdAt || '').localeCompare(String(a?.createdAt || ''))
+  );
+};
+
 export const saveMcqLesson = async (lesson: any): Promise<void> => {
   const id = lesson.id as string;
   const payload = sanitizeForFirestore(lesson);
@@ -763,10 +806,9 @@ export const saveMcqLesson = async (lesson: any): Promise<void> => {
   }
   await Promise.allSettled(firebaseOps);
   try {
-    const raw = localStorage.getItem('nst_mcq_lessons_cache');
-    const existingMap: Record<string, any> = raw ? JSON.parse(raw) : {};
+    const existingMap = { ...(await readMcqLessonsCacheMap()) };
     existingMap[id] = payload;
-    localStorage.setItem('nst_mcq_lessons_cache', JSON.stringify(existingMap));
+    await writeMcqLessonsCacheMap(existingMap);
   } catch (_) {}
   console.log(`[IIC] saveMcqLesson: ${id} saved (${lesson.mcqCount ?? (lesson.mcqs || []).length} MCQs)`);
 };
@@ -794,11 +836,8 @@ export const fetchMcqLesson = async (id: string): Promise<any | null> => {
     }
   } catch (_) {}
   try {
-    const raw = localStorage.getItem('nst_mcq_lessons_cache');
-    if (raw) {
-      const map = JSON.parse(raw);
-      if (map && map[id]) return map[id];
-    }
+    const map = await readMcqLessonsCacheMap();
+    if (map && map[id]) return map[id];
   } catch (_) {}
   return null;
 };
@@ -871,75 +910,89 @@ export const deleteMcqLesson = async (id: string): Promise<void> => {
     remove(ref(rtdb, `mcq_lessons/${id}`)),
   ]);
   try {
-    const raw = localStorage.getItem('nst_mcq_lessons_cache');
-    if (raw) {
-      const existingMap: Record<string, any> = JSON.parse(raw);
+    const existingMap = { ...(await readMcqLessonsCacheMap()) };
+    if (existingMap[id]) {
       delete existingMap[id];
-      localStorage.setItem('nst_mcq_lessons_cache', JSON.stringify(existingMap));
+      await writeMcqLessonsCacheMap(existingMap);
     }
   } catch (_) {}
   console.log(`[IIC] deleteMcqLesson: ${id} deleted`);
 };
 
 export const subscribeMcqLessons = (cb: (lessons: any[]) => void): (() => void) => {
+  let active = true;
   let initialDelivered = false;
+  _mcqLessonSubscribers.add(cb);
 
-  // 1. Immediate delivery from localStorage cache
-  try {
-    const raw = localStorage.getItem('nst_mcq_lessons_cache');
-    if (raw) {
-      const map: Record<string, any> = JSON.parse(raw);
-      const cached = Object.values(map || {}) as any[];
+  const emitAll = (lessons: any[]) => {
+    _mcqLessonSubscribers.forEach((listener) => {
+      try { listener(lessons); } catch {}
+    });
+  };
+
+  // 1. Immediate delivery from memory or IndexedDB cache (async, non-blocking)
+  if (_mcqLessonsMemCache && Object.keys(_mcqLessonsMemCache).length > 0) {
+    const cached = sortMcqLessonsArray(Object.values(_mcqLessonsMemCache));
+    cb(cached);
+    initialDelivered = true;
+  } else if (!_mcqLessonsCacheLoaded) {
+    _mcqLessonsCacheLoaded = true;
+    void readMcqLessonsCacheMap().then((map) => {
+      if (!active) return;
+      const cached = sortMcqLessonsArray(Object.values(map || {}));
       if (cached.length > 0) {
-        cached.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        cb(cached);
         initialDelivered = true;
+        cb(cached);
       }
-    }
-  } catch (_) {}
+    });
+  }
 
-  // 2. Real-time RTDB listener with Firestore fallback
-  const r = ref(rtdb, 'mcq_lessons');
-  const unsub = onValue(r, (snap) => {
-    if (snap.exists()) {
-      const val = snap.val();
-      const lessons = Object.values(val) as any[];
-      lessons.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-      try {
-        localStorage.setItem('nst_mcq_lessons_cache', JSON.stringify(val));
-      } catch (_) {}
-      cb(lessons);
-    } else {
-      // If RTDB empty, check Firestore
-      getDocs(collection(db, 'mcq_lessons')).then((snapFs) => {
-        if (!snapFs.empty) {
-          const fsLessons = snapFs.docs.map(d => d.data());
-          fsLessons.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          try {
+  // 2. Single multiplexed RTDB listener across all active subscribers
+  if (!_mcqLessonsRtdbUnsub) {
+    const r = ref(rtdb, 'mcq_lessons');
+    _mcqLessonsRtdbUnsub = onValue(r, (snap) => {
+      if (snap.exists()) {
+        const val = snap.val();
+        const lessons = sortMcqLessonsArray(Object.values(val || {}));
+        void writeMcqLessonsCacheMap(val || {});
+        emitAll(lessons);
+      } else {
+        getDocs(collection(db, 'mcq_lessons')).then((snapFs) => {
+          if (!snapFs.empty) {
+            const fsLessons = sortMcqLessonsArray(snapFs.docs.map(d => d.data()));
             const map: Record<string, any> = {};
             fsLessons.forEach((l: any) => { if (l && l.id) map[l.id] = l; });
-            localStorage.setItem('nst_mcq_lessons_cache', JSON.stringify(map));
-          } catch (_) {}
-          cb(fsLessons);
-        } else if (!initialDelivered) {
-          cb([]);
-        }
-      }).catch(() => {
-        if (!initialDelivered) cb([]);
-      });
-    }
-  }, (err) => {
-    console.warn('[subscribeMcqLessons] RTDB listener error, checking Firestore fallback:', err);
-    getDocs(collection(db, 'mcq_lessons')).then((snapFs) => {
-      if (!snapFs.empty) {
-        const fsLessons = snapFs.docs.map(d => d.data());
-        fsLessons.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        cb(fsLessons);
+            void writeMcqLessonsCacheMap(map);
+            emitAll(fsLessons);
+          } else if (!initialDelivered) {
+            emitAll([]);
+          }
+        }).catch(() => {
+          if (!initialDelivered) emitAll([]);
+        });
       }
-    }).catch(() => {});
-  });
+    }, (err) => {
+      console.warn('[subscribeMcqLessons] RTDB listener error, checking Firestore fallback:', err);
+      getDocs(collection(db, 'mcq_lessons')).then((snapFs) => {
+        if (!snapFs.empty) {
+          const fsLessons = sortMcqLessonsArray(snapFs.docs.map(d => d.data()));
+          emitAll(fsLessons);
+        }
+      }).catch(() => {});
+    });
+  }
 
-  return unsub;
+  return () => {
+    active = false;
+    _mcqLessonSubscribers.delete(cb);
+    if (_mcqLessonSubscribers.size === 0 && _mcqLessonsRtdbUnsub) {
+      _mcqLessonsRtdbUnsub();
+      _mcqLessonsRtdbUnsub = null;
+      // Release heavy lessons array from RAM when no UI view subscribes
+      _mcqLessonsMemCache = null;
+      _mcqLessonsCacheLoaded = false;
+    }
+  };
 };
 
 export const resetAllContent = async () => {

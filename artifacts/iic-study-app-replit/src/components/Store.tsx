@@ -479,6 +479,26 @@ const CompareMatrix: React.FC<CompareMatrixProps> = ({
           });
         }
       }
+      items = items.map(it => {
+        if (it.id === 'REVISION_HUB') {
+          const isLegacyBasic = !it.basic || it.basic === 'Free' || it.basic === '100 🪙';
+          const isLegacyUltra = !it.ultra || it.ultra === 'Free' || it.ultra === '100 🪙';
+          if (isLegacyBasic || isLegacyUltra) {
+            return {
+              ...it,
+              label: 'Revision Hub',
+              free: it.free === 'Sequential Page Reading' ? 'Sequential Page Reading (Lite)' : it.free,
+              basic: isLegacyBasic
+                ? (isCreditOff ? '⚡ Revision Hub Lite (Topics + MCQ, No Notes)' : '⚡ Revision Hub Lite (100 🪙 · No Notes)')
+                : it.basic,
+              ultra: isLegacyUltra
+                ? (isCreditOff ? '👑 Revision Hub Pro (Full Notes + Drill)' : '👑 Revision Hub Pro (100 🪙 · Full Notes)')
+                : it.ultra,
+            };
+          }
+        }
+        return it;
+      });
       return { ...grp, items };
     });
   };
@@ -526,7 +546,7 @@ const CompareMatrix: React.FC<CompareMatrixProps> = ({
     const isRed = val.includes('❌') || val.toLowerCase().includes('reduced');
     const isAmber = val.includes('🔓') || val.includes('🪙');
     const isDiamond = val.includes('💎') && !val.includes('🪙');
-    const isUltraPurple = tier === 'ultra' && (val.includes('Multiple') || val.includes('Unlimited') || val.includes('Diamonds') || val.includes('3,000') || val.includes('3,500') || val.includes('2.0x') || val.includes('10%') || val.includes('4 Slots') || val.includes('Instant') || isConfigurable);
+    const isUltraPurple = tier === 'ultra' && (val.includes('Multiple') || val.includes('Unlimited') || val.includes('Diamonds') || val.includes('3,000') || val.includes('3,500') || val.includes('2.0x') || val.includes('10%') || val.includes('4 Slots') || val.includes('Instant') || val.includes('Revision Hub Pro') || isConfigurable);
 
     let colorClass = 'text-slate-300 font-normal';
     if (isConfigurable) {
@@ -537,8 +557,8 @@ const CompareMatrix: React.FC<CompareMatrixProps> = ({
       colorClass = 'text-rose-400 font-bold';
     } else if (isUltraPurple) {
       colorClass = 'text-fuchsia-300 font-bold';
-    } else if (tier === 'basic' && val.includes('Instant')) {
-      colorClass = 'text-emerald-400 font-bold';
+    } else if (tier === 'basic' && (val.includes('Instant') || val.includes('Revision Hub Lite'))) {
+      colorClass = val.includes('Revision Hub Lite') ? 'text-cyan-300 font-bold' : 'text-emerald-400 font-bold';
     } else if (isFreeWithCheck || val === 'No Penalty') {
       colorClass = 'text-emerald-400 font-bold';
     } else if (isAmber) {
@@ -1196,6 +1216,7 @@ export const Store: React.FC<Props> = ({ user, settings, onUserUpdate, onBack, i
 
   const defaultBasicFeatures = [
     ...(!isGroupStudyHidden ? ['Group Study: Join Live Rooms & Battles'] : []),
+    '⚡ Revision Hub Lite (Weak Topics + MCQ · No Notes)',
     'Full Syllabus MCQs & Smart Notes',
     'Daily XP Limit: +66%',
     'XP Multiplier: 1.5X Boost',
@@ -1212,6 +1233,7 @@ export const Store: React.FC<Props> = ({ user, settings, onUserUpdate, onBack, i
 
   const defaultUltraFeatures = [
     ...(!isGroupStudyHidden ? ['👑 Group Study Pro: Host Live Classroom & Battles'] : []),
+    '👑 Revision Hub Pro (Full Notes + Weak Topics + Drill)',
     'Pedro Level 8 (Till Subscription)',
     'All Basic Features Included',
     '⚡ Ultra Mode (Reading Notes)',
@@ -1783,8 +1805,8 @@ export const Store: React.FC<Props> = ({ user, settings, onUserUpdate, onBack, i
                           {subActive
                             ? `Active VIP Plan · ${daysLeft} din baaki`
                             : isProTier
-                            ? 'Pro Pass: Unlimited MCQs, Notes, Flashcards & Boost'
-                            : 'Max Pass: All Ultra Features, 3000 MCQ/day, AI Super Tools'}
+                            ? 'Pro Pass: Unlimited MCQs, Revision Hub Lite (No Notes) & Boost'
+                            : 'Max Pass: Revision Hub Pro (With Notes), 3000 MCQ/day & AI Tools'}
                         </p>
                       </div>
                       <div className="text-right">

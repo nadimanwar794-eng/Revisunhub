@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft, BookOpen, RotateCcw, Clock, BarChart2, ChevronRight,
-  CheckCircle, XCircle, Zap, Calendar, BrainCircuit, Trophy, Plus, List, Slash, Bookmark,
+  CheckCircle, XCircle, Zap, Calendar, BrainCircuit, Trophy, Plus, List, Slash, Bookmark, Lock, Crown,
 } from 'lucide-react';
 import { playSoundCorrect, playSoundWrong, playSoundClick } from '../utils/soundEffects';
 import type { User, StudentTab, SystemSettings } from '../types';
@@ -12,6 +12,7 @@ import { MonthlyMarksheet } from './MonthlyMarksheet';
 import { PerformanceGraph } from './PerformanceGraph';
 import { subscribeMcqLessons, saveUserToLive, saveTestResult, saveUserHistory } from '../firebase';
 import { useAppTheme } from '../utils/themeContext';
+import { isRevisionHubPro } from '../utils/permissionUtils';
 import {
   recordAttempt, applyInitialSchedule, bucketKey, getAllBuckets,
 } from '../utils/revisionTrackerV2';
@@ -103,6 +104,8 @@ export const RevisionHubScreen: React.FC<Props> = ({
 }) => {
   const theme = useAppTheme();
   const primary = theme.primary || '#6366f1';
+  const isPro = isRevisionHubPro(user);
+  const isLite = !isPro;
   const [activeTab, setActiveTab]           = useState<HubTab>(autoStartMcq ? 'REVISION' : 'MCQ');
   const [showTopBar, setShowTopBar]                 = useState(true);
   const [localBottomNavVisible, setLocalBottomNavVisible] = useState(false);
@@ -583,7 +586,7 @@ export const RevisionHubScreen: React.FC<Props> = ({
     activeTab === 'MCQ' && mcqSelectedLesson  ? mcqSelectedLesson.lessonTitle :
     activeTab === 'MCQ' && mcqSelectedSubject ? `MCQ — ${mcqSelectedSubject}` :
     activeTab === 'MCQ' && mcqSelectedClass   ? (mcqSelectedClass === 'COMPETITION' ? 'Competition MCQs' : `Class ${mcqSelectedClass}`) :
-    'Revision Hub';
+    (isPro ? 'Revision Hub Pro' : 'Revision Hub Lite');
 
   const progress = sessionActive && sessionMcqs.length > 0
     ? ((sessionQIndex) / sessionMcqs.length) * 100
@@ -610,11 +613,29 @@ export const RevisionHubScreen: React.FC<Props> = ({
                 ? `Topic: ${currentQ?.topic || 'Topic Practice'}`
                 : (mcqSelectedClass && activeTab === 'MCQ')
                   ? 'MCQ Practice'
-                  : 'MCQ · Revision · History · Performance'}
+                  : isPro
+                    ? 'Pro · MCQ · Revision Notes · Performance'
+                    : 'Lite · Weak Topics & MCQ (No Notes)'}
             </p>
           </div>
 
           <div className="flex items-center gap-2">
+            {!sessionActive && !sessionDone && (
+              isPro ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-purple-100 text-purple-700 border border-purple-200 shrink-0">
+                  <Crown size={11} /> PRO
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onTabChange('STORE')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-cyan-50 text-cyan-700 border border-cyan-200 hover:bg-cyan-100 active:scale-95 transition shrink-0"
+                  title="Notes ke liye Revision Hub Pro (Ultra) upgrade karein"
+                >
+                  <Zap size={11} /> LITE · Get Pro
+                </button>
+              )
+            )}
             {sessionActive && (
               <button
                 type="button"
@@ -876,7 +897,9 @@ export const RevisionHubScreen: React.FC<Props> = ({
             <div className="rounded-2xl p-5 text-white text-center" style={{ background: `linear-gradient(135deg, ${primary}ee, ${primary})` }}>
               <BrainCircuit size={32} className="mx-auto mb-2 opacity-80" />
               <p className="text-lg font-black">Session Complete!</p>
-              <p className="text-xs opacity-70 mt-1">Revision schedule update ho gaya ✓</p>
+              <p className="text-xs opacity-70 mt-1">
+                {isPro ? 'Revision schedule update ho gaya ✓' : 'Weak topics & MCQ schedule save ho gaya ✓'}
+              </p>
             </div>
 
             {/* Per-topic results */}
@@ -903,10 +926,21 @@ export const RevisionHubScreen: React.FC<Props> = ({
 
                   {/* Schedule line */}
                   <div className="px-4 pb-3 flex items-center gap-4 text-[11px]">
-                    <div className="flex items-center gap-1.5 text-indigo-600">
-                      <BookOpen size={12} />
-                      <span className="font-bold">Notes: <span className="text-slate-600">Kal</span></span>
-                    </div>
+                    {isPro ? (
+                      <div className="flex items-center gap-1.5 text-indigo-600">
+                        <BookOpen size={12} />
+                        <span className="font-bold">Notes: <span className="text-slate-600">Kal</span></span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onTabChange('STORE')}
+                        className="flex items-center gap-1 text-amber-700 font-bold hover:underline"
+                      >
+                        <Lock size={11} />
+                        <span>Notes: Pro Only</span>
+                      </button>
+                    )}
                     <div className="flex items-center gap-1.5 text-emerald-600">
                       <Calendar size={12} />
                       <span className="font-bold">
@@ -965,7 +999,11 @@ export const RevisionHubScreen: React.FC<Props> = ({
             {/* Info box */}
             <div className="rounded-2xl px-4 py-3 text-xs leading-relaxed" style={{ background: `${primary}12`, border: `1px solid ${primary}25`, color: primary }}>
               <p className="font-black mb-1">📅 Performance Save Ho Gaya</p>
-              <p><strong>Revision Hub → Performance</strong> tab mein Weak / Average / Strong topics dekhein. <strong>Aaj Ka Kaam</strong> tab mein notes aur MCQ schedule milega.</p>
+              {isPro ? (
+                <p><strong>Revision Hub Pro → Performance</strong> tab mein Weak / Average / Strong topics dekhein. <strong>Aaj Ka Kaam</strong> tab mein notes aur MCQ schedule milega.</p>
+              ) : (
+                <p><strong>Revision Hub Lite → Performance</strong> tab mein apne Weak / Average / Strong topics dekhein aur <strong>Revision</strong> tab mein galat sawaalon ki MCQ practice karein. (Notes sirf Revision Hub Pro mein milte hain.)</p>
+              )}
             </div>
 
             <button
@@ -1262,7 +1300,11 @@ export const RevisionHubScreen: React.FC<Props> = ({
               {/* Info */}
               <div className="rounded-xl bg-amber-50 border border-amber-100 px-3 py-2.5 text-xs text-amber-700 flex gap-2">
                 <span>💡</span>
-                <span>MCQ complete karne ke baad topic-wise Weak/Average/Strong automatically save ho jayega.</span>
+                <span>
+                  {isPro
+                    ? 'MCQ complete karne ke baad topic-wise Weak/Average/Strong aur Revision Notes automatically schedule ho jayenge.'
+                    : 'MCQ complete karne ke baad kamjor (Weak/Average/Strong) topics automatically Revision Hub Lite mein save ho jayenge (Notes sirf Pro mein).'}
+                </span>
               </div>
 
               <button

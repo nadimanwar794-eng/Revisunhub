@@ -145,45 +145,39 @@ const McqQuestionDisplay: React.FC<Props> = ({
 
   return (
     <div className="mcq-question-display-root">
-      {/* ── QUESTION TYPE BADGE BAR (Exam-Grade Classifier) ── */}
+      {/* ── QUESTION TYPE METADATA LINE (Clean Unboxed Typography) ── */}
       {showTypeBadge && (
-        <div className="flex items-center gap-1.5 flex-wrap mb-2.5 select-none">
+        <div className={`flex items-center gap-1.5 flex-wrap mb-2 text-[11px] select-none ${
+          isDark ? 'text-slate-400' : 'text-slate-500'
+        }`}>
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-black border transition-all ${
-              isDark
-                ? `${config.bgDark} ${config.textDark} ${config.borderDark}`
-                : `${config.bgLight} ${config.textLight} ${config.borderLight} shadow-2xs`
+            className={`inline-flex items-center gap-1 font-bold ${
+              isDark ? config.textDark : config.textLight
             }`}
             title={config.description}
           >
-            <TypeIcon size={13} className="shrink-0" />
+            <TypeIcon size={12} className="shrink-0" />
             <span>{config.badgeLabel}</span>
-            <span className="opacity-60 text-[10px] hidden sm:inline font-mono">[{config.shortCode}]</span>
           </span>
 
-          <span
-            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
-              isDark
-                ? 'bg-slate-800/70 border-slate-700/60 text-slate-400'
-                : 'bg-slate-100/80 border-slate-200 text-slate-500'
-            }`}
-          >
-            🎯 {config.examTag}
+          <span aria-hidden="true" className="opacity-50">·</span>
+
+          <span className="font-medium truncate max-w-full">
+            {config.examTag}
           </span>
 
-          {/* Year / PYQ Exam Year Badge */}
           {(q.year || q.examYear || q.pyqInspired) && (
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black border transition-all ${
-                isDark
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-xs'
-                  : 'bg-amber-50 text-amber-800 border-amber-300 shadow-2xs'
-              }`}
-              title={`परीक्षा वर्ष / PYQ: ${q.examYear || q.year || q.pyqInspired}`}
-            >
-              <span>📅</span>
-              <span>{q.examYear || (q.year ? `वर्ष ${q.year}` : q.pyqInspired)}</span>
-            </span>
+            <>
+              <span aria-hidden="true" className="opacity-50">·</span>
+              <span
+                className={`font-bold tabular-nums ${
+                  isDark ? 'text-amber-300' : 'text-amber-700'
+                }`}
+                title={`परीक्षा वर्ष / PYQ: ${q.examYear || q.year || q.pyqInspired}`}
+              >
+                {q.examYear || (q.year ? `${q.year}` : q.pyqInspired)}
+              </span>
+            </>
           )}
         </div>
       )}

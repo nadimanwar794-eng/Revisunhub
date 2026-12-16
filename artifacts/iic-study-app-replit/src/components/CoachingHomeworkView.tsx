@@ -764,7 +764,7 @@ function CategorySection({ catKey, data, accent, onSendToMcqCommunity, user, onR
 }
 
 // Detail view for a single coaching
-function CoachingDetailView({
+export function CoachingDetailView({
   coaching, onClose, tierTheme, isDarkMode, settings, onSendToMcqCommunity, user, onReaderOpenChange
 }: {
   coaching: Coaching;
