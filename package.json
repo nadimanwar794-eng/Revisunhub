@@ -1,0 +1,45 @@
+{
+  "name": "workspace",
+  "version": "0.0.0",
+  "license": "MIT",
+  "private": true,
+  "workspaces": [
+    "artifacts/iic-study-app-replit",
+    "artifacts/api-server",
+    "artifacts/mockup-sandbox",
+    "lib/*",
+    "scripts"
+  ],
+  "scripts": {
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
+    "build": "NODE_ENV=production vite build artifacts/iic-study-app-replit --config artifacts/iic-study-app-replit/vite.config.ts",
+    "android:sync": "npm run build && ([ -d android ] || npx cap add android) && cp mobile/android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml && cp mobile/android-overrides/build.gradle android/app/build.gradle && cp mobile/android-overrides/styles.xml android/app/src/main/res/values/styles.xml && mkdir -p android/app/src/main/res/values-v35 && cp mobile/android-overrides/values-v35/styles.xml android/app/src/main/res/values-v35/styles.xml && cp mobile/android-overrides/MainActivity.java android/app/src/main/java/com/nsta/studyapp/MainActivity.java && npx cap sync android",
+    "typecheck:libs": "tsc --build",
+    "typecheck": "npm run typecheck:libs && tsc -p artifacts/iic-study-app-replit/tsconfig.json --noEmit",
+    "lint": "tsc --build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "katex": "^0.16.22",
+    "prettier": "^3.9.6",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.2"
+  },
+  "dependencies": {
+    "@capacitor/android": "7",
+    "@capacitor/app": "7",
+    "@capacitor/browser": "7",
+    "@capacitor/cli": "7",
+    "@capacitor/core": "7",
+    "@capacitor/splash-screen": "7",
+    "@capacitor/status-bar": "7",
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/express": "^5.0.6",
+    "@types/nodemailer": "^8.0.2",
+    "express": "^5.3.0",
+    "livekit-client": "^2.26.3",
+    "nodemailer": "^10.6.5"
+  }
+}
