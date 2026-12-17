@@ -10,11 +10,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { ref, onValue, off, update } from 'firebase/database';
 import { rtdb } from '../firebase';
+import { saveExternalCoachingLink, deleteCoaching, buildCoachingJoinLink } from '../coaching-firebase';
 import {
   ArrowLeft, Plus, Trash2, Save, Users, IndianRupee,
   ClipboardList, School, ChevronDown, ChevronUp,
   CheckCircle, XCircle, Pencil, X, FileText, Download,
-  BarChart2, Search, AlertCircle, BookOpen
+  BarChart2, Search, AlertCircle, BookOpen, Globe, Link2, Copy, Check, ExternalLink
 } from 'lucide-react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -109,7 +110,16 @@ interface Props {
   onBack?: () => void;
 }
 
-type Tab = 'BATCHES' | 'STUDENTS' | 'FEES' | 'TESTS';
+export interface ExternalCoachingItem {
+  id: string;
+  coachingId: string;
+  name: string;
+  externalAppUrl: string;
+  emoji?: string;
+  createdAt: string;
+}
+
+type Tab = 'BATCHES' | 'STUDENTS' | 'FEES' | 'TESTS' | 'EXTERNAL_LINKS';
 
 // Firebase base path
 const FB = 'coaching_manager';
@@ -123,6 +133,7 @@ export const CoachingManager: React.FC<Props> = ({ onBack }) => {
   const [students, setStudents] = useState<CoachingStudent[]>([]);
   const [fees,     setFees]     = useState<CoachingFeeRecord[]>([]);
   const [tests,    setTests]    = useState<CoachingTest[]>([]);
+  const [externalCoachings, setExternalCoachings] = useState<ExternalCoachingItem[]>([]);
 
   useEffect(() => {
     const listeners: Array<() => void> = [];
@@ -137,6 +148,7 @@ export const CoachingManager: React.FC<Props> = ({ onBack }) => {
     sub('students', setStudents);
     sub('fees',     setFees);
     sub('tests',    setTests);
+    sub('external_coachings', setExternalCoachings);
     return () => listeners.forEach(fn => fn());
   }, []);
 
@@ -181,10 +193,11 @@ export const CoachingManager: React.FC<Props> = ({ onBack }) => {
   };
 
   const TABS: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: 'BATCHES',  label: 'Classes',  icon: <School size={16} /> },
-    { id: 'STUDENTS', label: 'Students', icon: <Users size={16} /> },
-    { id: 'FEES',     label: 'Fees',     icon: <IndianRupee size={16} /> },
-    { id: 'TESTS',    label: 'Tests',    icon: <ClipboardList size={16} /> },
+    { id: 'BATCHES',        label: 'Classes',      icon: <School size={16} /> },
+    { id: 'STUDENTS',       label: 'Students',     icon: <Users size={16} /> },
+    { id: 'FEES',           label: 'Fees',         icon: <IndianRupee size={16} /> },
+    { id: 'TESTS',          label: 'Tests',        icon: <ClipboardList size={16} /> },
+    { id: 'EXTERNAL_LINKS', label: 'External App', icon: <Globe size={16} /> },
   ];
 
   return (
@@ -199,23 +212,23 @@ export const CoachingManager: React.FC<Props> = ({ onBack }) => {
         <div>
           <h3 className="text-xl font-black text-slate-800">🏫 Coaching Manager</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Students, fee collection, test results — sab ek jagah
+            Students, fees, tests aur external coaching link — sab ek jagah
           </p>
         </div>
-        <div className="ml-auto flex gap-2 text-[11px] font-bold text-slate-500">
+        <div className="ml-auto flex gap-2 text-[11px] font-bold text-slate-500 flex-wrap justify-end">
           <span className="bg-slate-100 px-2 py-1 rounded-lg">{batches.length} Classes</span>
           <span className="bg-slate-100 px-2 py-1 rounded-lg">{students.length} Students</span>
-          <span className="bg-slate-100 px-2 py-1 rounded-lg">{tests.length} Tests</span>
+          <span className="bg-slate-100 px-2 py-1 rounded-lg">{externalCoachings.length} External</span>
         </div>
       </div>
 
       {/* Sub-tabs */}
-      <div className="flex gap-1 bg-slate-100 rounded-xl p-1">
+      <div className="flex gap-1 bg-slate-100 rounded-xl p-1 overflow-x-auto">
         {TABS.map(t => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-[12px] font-black transition-all
+            className={`flex-1 min-w-[78px] flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-[12px] font-black transition-all whitespace-nowrap
               ${tab === t.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
           >
             {t.icon} {t.label}
@@ -224,10 +237,11 @@ export const CoachingManager: React.FC<Props> = ({ onBack }) => {
       </div>
 
       {/* Tab content */}
-      {tab === 'BATCHES'  && <BatchesTab  batches={batches} students={students} fees={fees} tests={tests} save={save} />}
-      {tab === 'STUDENTS' && <StudentsTab batches={batches} students={students} save={save} />}
-      {tab === 'FEES'     && <FeesTab     batches={batches} students={students} fees={fees} save={save} />}
-      {tab === 'TESTS'    && <TestsTab    batches={batches} students={students} tests={tests} save={save} />}
+      {tab === 'BATCHES'        && <BatchesTab  batches={batches} students={students} fees={fees} tests={tests} save={save} />}
+      {tab === 'STUDENTS'       && <StudentsTab batches={batches} students={students} save={save} />}
+      {tab === 'FEES'           && <FeesTab     batches={batches} students={students} fees={fees} save={save} />}
+      {tab === 'TESTS'          && <TestsTab    batches={batches} students={students} tests={tests} save={save} />}
+      {tab === 'EXTERNAL_LINKS' && <ExternalCoachingsTab items={externalCoachings} />}
     </div>
   );
 };
@@ -1077,6 +1091,253 @@ const TestsTab: React.FC<{
               })}
             </div>
           )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ─── External App Coachings Tab (Name + Link Only) ────────────────────────────
+const ExternalCoachingsTab: React.FC<{
+  items: ExternalCoachingItem[];
+}> = ({ items }) => {
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const [editItem, setEditItem] = useState<ExternalCoachingItem | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [previewItem, setPreviewItem] = useState<ExternalCoachingItem | null>(null);
+
+  const resetForm = () => {
+    setName('');
+    setUrl('');
+    setEditItem(null);
+    setError('');
+  };
+
+  const handleSave = async () => {
+    setError('');
+    if (!name.trim()) {
+      setError('Coaching ka naam daalein.');
+      return;
+    }
+    if (!url.trim()) {
+      setError('Dusre app ka coaching link daalein.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await saveExternalCoachingLink({
+        id: editItem?.coachingId || undefined,
+        name: name.trim(),
+        externalAppUrl: url.trim(),
+        emoji: '🌐',
+      });
+      const recId = editItem?.id || saved.id;
+      const rtdbItem: ExternalCoachingItem = {
+        id: recId,
+        coachingId: saved.id,
+        name: saved.name,
+        externalAppUrl: saved.externalAppUrl || url.trim(),
+        emoji: '🌐',
+        createdAt: editItem?.createdAt || new Date().toISOString(),
+      };
+      await update(ref(rtdb), {
+        [`${FB}/external_coachings/${recId}`]: rtdbItem,
+      });
+      resetForm();
+    } catch (err: any) {
+      setError(err?.message || 'Link save nahi ho saka. Valid URL daalein.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (item: ExternalCoachingItem) => {
+    try {
+      await update(ref(rtdb), {
+        [`${FB}/external_coachings/${item.id}`]: null,
+      });
+      if (item.coachingId) {
+        await deleteCoaching(item.coachingId).catch(() => {});
+      }
+    } catch {}
+  };
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {}
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
+        <div>
+          <h4 className="text-sm font-black text-sky-900">
+            {editItem ? '✏️ External Coaching Edit Karein' : '🌐 Dusre App Ki Coaching Add Karein (Name + Link)'}
+          </h4>
+          <p className="text-[11px] text-sky-700 mt-0.5">
+            Agar coaching kisi dusre app ya website par chalti hai to sirf Naam aur Link daalein — student ko woh isi app ke andar dikhegi.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div>
+            <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Coaching Ka Naam *</label>
+            <input
+              value={name}
+              onChange={e => { setName(e.target.value); if (error) setError(''); }}
+              placeholder="e.g. Success Point Online, PW Batch"
+              className="w-full p-2.5 border border-slate-200 rounded-lg text-sm outline-none focus:border-sky-500 bg-white"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Coaching App / Web Link *</label>
+            <input
+              type="url"
+              value={url}
+              onChange={e => { setUrl(e.target.value); if (error) setError(''); }}
+              placeholder="https://..."
+              className="w-full p-2.5 border border-slate-200 rounded-lg text-sm font-mono outline-none focus:border-sky-500 bg-white"
+            />
+          </div>
+        </div>
+
+        {error && (
+          <p className="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            {error}
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="bg-sky-600 text-white px-4 py-2 rounded-lg font-black text-sm hover:bg-sky-700 flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Save size={14} />
+            {saving ? 'Saving...' : editItem ? 'Update Coaching' : 'Save External Coaching'}
+          </button>
+          {editItem && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="bg-white border border-slate-200 text-slate-600 px-4 py-2 rounded-lg font-bold text-sm hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      </div>
+
+      {items.length === 0 ? (
+        <div className="text-center py-10 text-slate-400">
+          <Globe size={36} className="mx-auto mb-2 opacity-40" />
+          <p className="text-sm font-bold">Abhi koi External App Coaching add nahi hai</p>
+          <p className="text-xs mt-1">Upar Name aur Link daalkar add karein</p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {items.map(item => {
+            const joinLink = buildCoachingJoinLink(item.coachingId || item.id, item.name);
+            return (
+              <div key={item.id} className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center text-lg shrink-0">
+                    {item.emoji || '🌐'}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="font-black text-slate-800 text-sm truncate">{item.name}</p>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">
+                        EXTERNAL APP
+                      </span>
+                    </div>
+                    <p className="text-xs font-mono text-sky-600 truncate mt-0.5">{item.externalAppUrl}</p>
+                  </div>
+                  <div className="flex gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewItem(item)}
+                      className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-xs font-black hover:bg-sky-700 flex items-center gap-1"
+                    >
+                      <ExternalLink size={12} /> Open
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditItem(item);
+                        setName(item.name);
+                        setUrl(item.externalAppUrl);
+                        setError('');
+                      }}
+                      className="p-1.5 rounded-lg text-indigo-500 hover:bg-indigo-50"
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(item)}
+                      className="p-1.5 rounded-lg text-red-400 hover:bg-red-50"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-100 rounded-lg px-3 py-2 flex items-center gap-2">
+                  <Link2 size={13} className="text-violet-600 shrink-0" />
+                  <p className="text-[11px] font-mono text-slate-600 truncate flex-1">{joinLink}</p>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(item.id, joinLink)}
+                    className="px-2 py-1 rounded bg-violet-600 text-white text-[10px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    {copiedId === item.id ? <Check size={11} /> : <Copy size={11} />}
+                    {copiedId === item.id ? 'Copied' : 'Join Link'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {previewItem && (
+        <div className="fixed inset-0 bg-slate-950 z-50 flex flex-col">
+          <div className="bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center gap-3 text-white">
+            <button
+              type="button"
+              onClick={() => setPreviewItem(null)}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <span className="text-xl">{previewItem.emoji || '🌐'}</span>
+            <div className="flex-1 min-w-0">
+              <p className="font-black text-sm truncate">{previewItem.name}</p>
+              <p className="text-[11px] text-slate-400 truncate">{previewItem.externalAppUrl}</p>
+            </div>
+            <a
+              href={previewItem.externalAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold flex items-center gap-1 shrink-0"
+            >
+              <ExternalLink size={12} /> Full Open
+            </a>
+          </div>
+          <iframe
+            src={previewItem.externalAppUrl}
+            title={previewItem.name}
+            className="w-full flex-1 border-0 bg-white"
+            allow="camera; microphone; fullscreen; clipboard-read; clipboard-write"
+          />
         </div>
       )}
     </div>

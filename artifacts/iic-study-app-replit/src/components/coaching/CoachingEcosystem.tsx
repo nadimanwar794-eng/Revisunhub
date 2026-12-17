@@ -14,6 +14,7 @@ interface Props {
   isSuperAdmin: boolean;
   userCoachingId?: string | null;
   userCoachingName?: string | null;
+  userCoachingExternalUrl?: string | null;
   userPhone?: string;
   userDisplayId?: string;
   onBack?: () => void;
@@ -26,6 +27,7 @@ export const CoachingEcosystem: React.FC<Props> = ({
   isSuperAdmin,
   userCoachingId,
   userCoachingName,
+  userCoachingExternalUrl,
   userPhone,
   userDisplayId,
   onBack,
@@ -92,12 +94,13 @@ export const CoachingEcosystem: React.FC<Props> = ({
   }
 
   // Enrolled Student Portal
-  const resolvedCoachingId = userCoachingId || profile?.coachingId;
-  if (resolvedCoachingId) {
+  const resolvedCoachingId = userCoachingId || profile?.coachingId || (userCoachingExternalUrl ? "ext_direct" : "");
+  if (resolvedCoachingId || userCoachingExternalUrl) {
     return (
       <StudentCoachingPanel
         coachingId={resolvedCoachingId}
         coachingName={userCoachingName || undefined}
+        externalAppUrl={userCoachingExternalUrl || undefined}
         studentUid={uid}
         studentName={displayName}
         studentEmail={email}

@@ -1,5 +1,6 @@
 package com.nsta.studyapp;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
@@ -27,6 +28,7 @@ import java.util.Set;
 
 public class MainActivity extends BridgeActivity {
     private volatile boolean isScreenSecurityEnabled = true;
+    private volatile boolean isExamPinningActive = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -95,6 +97,47 @@ public class MainActivity extends BridgeActivity {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             }
         });
+    }
+
+    private boolean isInLockTaskModeSafe() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    return am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
+                }
+                return am.isInLockTaskMode();
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public void applyExamPinning(boolean enabled) {
+        isExamPinningActive = enabled;
+        runOnUiThread(() -> {
+            try {
+                if (enabled) {
+                    if (!isInLockTaskModeSafe() && !isFinishing() && !isDestroyed()) {
+                        startLockTask();
+                    }
+                } else {
+                    if (isInLockTaskModeSafe()) {
+                        stopLockTask();
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    @Override
+    public void onDestroy() {
+        if (isExamPinningActive || isInLockTaskModeSafe()) {
+            try {
+                stopLockTask();
+            } catch (Exception ignored) {}
+            isExamPinningActive = false;
+        }
+        super.onDestroy();
     }
 
     /**
@@ -649,6 +692,32 @@ public class MainActivity extends BridgeActivity {
             }
             JSObject res = new JSObject();
             res.put("enabled", enabled);
+            call.resolve(res);
+        }
+
+        @PluginMethod
+        public void setExamPinning(PluginCall call) {
+            boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+            boolean inLockTask = false;
+            if (getActivity() instanceof MainActivity) {
+                MainActivity activity = (MainActivity) getActivity();
+                activity.applyExamPinning(enabled);
+                inLockTask = activity.isInLockTaskModeSafe();
+            }
+            JSObject res = new JSObject();
+            res.put("enabled", enabled);
+            res.put("inLockTask", inLockTask);
+            call.resolve(res);
+        }
+
+        @PluginMethod
+        public void isExamPinned(PluginCall call) {
+            boolean pinned = false;
+            if (getActivity() instanceof MainActivity) {
+                pinned = ((MainActivity) getActivity()).isInLockTaskModeSafe();
+            }
+            JSObject res = new JSObject();
+            res.put("pinned", pinned);
             call.resolve(res);
         }
     }

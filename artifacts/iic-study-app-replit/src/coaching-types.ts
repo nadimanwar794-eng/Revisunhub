@@ -32,10 +32,14 @@ export interface CoachingSubscription {
   assignedAt?: string;
 }
 
+export type CoachingMode = 'INTERNAL' | 'EXTERNAL_APP';
+
 export interface CoachingCentre {
   id: string;
   name: string;
   code: string;          // short code e.g. "SUCCESS_PT"
+  coachingMode?: CoachingMode;
+  externalAppUrl?: string; // external web/app URL opened directly inside the app
   emoji?: string;
   address?: string;
   phone?: string;

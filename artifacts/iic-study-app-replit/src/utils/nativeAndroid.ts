@@ -8,6 +8,8 @@ import { installNativeAndroidTtsPolyfill } from './nativeAndroidTts';
 interface NstaScreenSecurityPlugin {
   setSecure(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
   isSecure(): Promise<{ enabled: boolean }>;
+  setExamPinning(options: { enabled: boolean }): Promise<{ enabled: boolean; inLockTask?: boolean }>;
+  isExamPinned(): Promise<{ pinned: boolean }>;
 }
 
 const NstaScreenSecurity = registerPlugin<NstaScreenSecurityPlugin>('NstaScreenSecurity');
@@ -165,6 +167,7 @@ export function registerNativeBackHandler(
 
 let _initialized = false;
 let _webGuardInitialized = false;
+let _examPinningRequested = false;
 
 /**
  * Toggles Android FLAG_SECURE (blocks screenshots & screen recording in the APK).
@@ -175,6 +178,22 @@ export async function setNativeScreenSecurity(enabled = true): Promise<void> {
     await NstaScreenSecurity.setSecure({ enabled });
   } catch {
     // Ignore if plugin is unavailable on older native wrappers
+  }
+}
+
+/**
+ * Toggles Android Screen Pinning (startLockTask / stopLockTask) inside the APK.
+ * Used exclusively during active Study Room live MCQ exams.
+ */
+export async function setNativeExamPinning(enabled: boolean): Promise<boolean> {
+  if (!isNativeAndroid()) return false;
+  if (!enabled && !_examPinningRequested) return false;
+  _examPinningRequested = enabled;
+  try {
+    const res = await NstaScreenSecurity.setExamPinning({ enabled });
+    return Boolean(res?.enabled);
+  } catch {
+    return false;
   }
 }
 

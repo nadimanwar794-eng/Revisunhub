@@ -3894,6 +3894,7 @@ const App: React.FC = () => {
                         isSuperAdmin={state.user.role === 'ADMIN' || state.user.role === 'SUB_ADMIN'}
                         userCoachingId={(state.user as any).coachingId}
                         userCoachingName={(state.user as any).coachingName}
+                        userCoachingExternalUrl={(state.user as any).coachingExternalUrl}
                         userPhone={(state.user as any).mobile}
                         userDisplayId={(state.user as any).displayId}
                         onBack={() => setState(prev => ({ ...prev, view: 'STUDENT_DASHBOARD' as any }))}

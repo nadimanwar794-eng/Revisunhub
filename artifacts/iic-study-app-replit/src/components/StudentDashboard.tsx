@@ -261,6 +261,8 @@ import {
   KeyRound,
   Building2,
   Link2,
+  Globe,
+  ExternalLink,
   Edit3,
   Image as ImageIcon,
 } from "lucide-react";
@@ -399,7 +401,7 @@ import { SchoolHomeCard } from './school/SchoolHomeCard';
 import { CoachingHomeCard } from './coaching/CoachingHomeCard';
 import { HomeAssemblyAnimation } from './HomeAssemblyAnimation';
 import { getSchool as getSchoolById, getSchoolUserProfile, getAllSchools, removeSchoolUserByUid } from '../school-firebase';
-import { getActiveCoachings, getCoachingUserProfile, syncStudentToCoachingRtdb, resolveCoachingByLink } from '../coaching-firebase';
+import { getActiveCoachings, getCoachingUserProfile, syncStudentToCoachingRtdb, resolveCoachingByLink, normalizeExternalCoachingUrl, type ActiveCoachingSummary } from '../coaching-firebase';
 import {
   loadBankManifest,
   preloadDefaultBankForClass,
@@ -2776,11 +2778,15 @@ export const StudentDashboard: React.FC<Props> = ({
   const [showSchoolPicker, setShowSchoolPicker] = useState(false);
   const [showCoachingPicker, setShowCoachingPicker] = useState(false);
   const [showClassPickerDrawer, setShowClassPickerDrawer] = useState(false);
-  const [rtdbCoachingList, setRtdbCoachingList] = useState<{ id: string; name: string; emoji?: string }[]>([]);
+  const [rtdbCoachingList, setRtdbCoachingList] = useState<ActiveCoachingSummary[]>([]);
   const [coachingPickerLoading, setCoachingPickerLoading] = useState(false);
+  const [coachingPickerTab, setCoachingPickerTab] = useState<'LINK' | 'EXTERNAL'>('LINK');
   const [coachingLinkInput, setCoachingLinkInput] = useState('');
   const [coachingLinkLoading, setCoachingLinkLoading] = useState(false);
   const [coachingLinkError, setCoachingLinkError] = useState('');
+  const [externalCoachingName, setExternalCoachingName] = useState('');
+  const [externalCoachingUrl, setExternalCoachingUrl] = useState('');
+  const [externalCoachingError, setExternalCoachingError] = useState('');
   const [isCoachingAdmin, setIsCoachingAdmin] = useState(false);
   const [adminCoachingId, setAdminCoachingId] = useState<string | null>(null);
   const [schoolPickerLoading, setSchoolPickerLoading] = useState(false);
@@ -3040,16 +3046,23 @@ export const StudentDashboard: React.FC<Props> = ({
         }
         resolveCoachingByLink(linkSource)
           .then(async (resolved) => {
-            const updated = { ...user, coachingId: resolved.id, coachingName: resolved.name } as any;
+            const updated = {
+              ...user,
+              coachingId: resolved.id,
+              coachingName: resolved.name,
+              coachingExternalUrl: resolved.externalAppUrl || null,
+            } as any;
             handleUserUpdate(updated);
             try { await saveUserToLive(updated); } catch {}
-            void syncStudentToCoachingRtdb(resolved.id, {
-              uid: user.id,
-              name: user.name || 'Student',
-              email: user.email,
-              phone: (user as any).mobile,
-              rollNo: (user as any).displayId,
-            });
+            if (!resolved.externalAppUrl && !resolved.id.startsWith('ext_')) {
+              void syncStudentToCoachingRtdb(resolved.id, {
+                uid: user.id,
+                name: user.name || 'Student',
+                email: user.email,
+                phone: (user as any).mobile,
+                rollNo: (user as any).displayId,
+              });
+            }
             try { showAlert(`✅ "${resolved.name}" coaching active ho gayi!`, 'SUCCESS'); } catch {}
           })
           .catch((err) => {
@@ -10235,17 +10248,24 @@ export const StudentDashboard: React.FC<Props> = ({
     try { await removeSchoolUserByUid(user.id); } catch {}
   };
 
-  const handleJoinCoaching = async (c: { id: string; name: string }) => {
-    const updated = { ...user, coachingId: c.id, coachingName: c.name } as any;
+  const handleJoinCoaching = async (c: { id: string; name: string; externalAppUrl?: string | null }) => {
+    const updated = {
+      ...user,
+      coachingId: c.id,
+      coachingName: c.name,
+      coachingExternalUrl: c.externalAppUrl || null,
+    } as any;
     handleUserUpdate(updated);
     try { await saveUserToLive(updated); } catch {}
-    void syncStudentToCoachingRtdb(c.id, {
-      uid: user.id,
-      name: user.name || 'Student',
-      email: user.email,
-      phone: (user as any).mobile,
-      rollNo: (user as any).displayId,
-    });
+    if (!c.externalAppUrl && !c.id.startsWith('ext_')) {
+      void syncStudentToCoachingRtdb(c.id, {
+        uid: user.id,
+        name: user.name || 'Student',
+        email: user.email,
+        phone: (user as any).mobile,
+        rollNo: (user as any).displayId,
+      });
+    }
     setShowCoachingPicker(false);
   };
 
@@ -10253,7 +10273,23 @@ export const StudentDashboard: React.FC<Props> = ({
     setCoachingLinkInput('');
     setCoachingLinkError('');
     setCoachingLinkLoading(false);
+    setExternalCoachingError('');
+    const existingExtUrl = (user as any).coachingExternalUrl || '';
+    if (existingExtUrl) {
+      setExternalCoachingName((user as any).coachingName || '');
+      setExternalCoachingUrl(existingExtUrl);
+      setCoachingPickerTab('EXTERNAL');
+    } else {
+      setExternalCoachingName('');
+      setExternalCoachingUrl('');
+      setCoachingPickerTab('LINK');
+    }
     setShowCoachingPicker(true);
+    setCoachingPickerLoading(true);
+    getActiveCoachings()
+      .then((list) => setRtdbCoachingList(list || []))
+      .catch(() => setRtdbCoachingList([]))
+      .finally(() => setCoachingPickerLoading(false));
   };
 
   const handleActivateCoachingByLink = async () => {
@@ -10276,8 +10312,34 @@ export const StudentDashboard: React.FC<Props> = ({
     }
   };
 
+  const handleActivateExternalCoaching = async (openImmediately = false) => {
+    const cleanName = externalCoachingName.trim();
+    if (!cleanName) {
+      setExternalCoachingError('Coaching ka naam daalein.');
+      return;
+    }
+    setExternalCoachingError('');
+    try {
+      const normalizedUrl = normalizeExternalCoachingUrl(externalCoachingUrl);
+      const id = `ext_${Date.now().toString(36)}`;
+      await handleJoinCoaching({
+        id,
+        name: cleanName,
+        externalAppUrl: normalizedUrl,
+      });
+      setExternalCoachingName('');
+      setExternalCoachingUrl('');
+      try { showAlert(`✅ "${cleanName}" coaching add ho gayi!`, 'SUCCESS'); } catch {}
+      if (openImmediately) {
+        onOpenCoaching?.();
+      }
+    } catch (err: any) {
+      setExternalCoachingError(err?.message || 'Valid coaching URL daalein (https://...).');
+    }
+  };
+
   const handleRemoveCoaching = async () => {
-    const updated = { ...user, coachingId: null, coachingName: null } as any;
+    const updated = { ...user, coachingId: null, coachingName: null, coachingExternalUrl: null } as any;
     handleUserUpdate(updated);
     try { await saveUserToLive(updated); } catch {}
   };
@@ -14938,10 +15000,11 @@ export const StudentDashboard: React.FC<Props> = ({
                   {/* Practice Set card moved to MCQ Hub */}
 
                   {/* ── COACHING CARD (HOME PAGE) ── */}
-                  {Boolean((user as any).coachingId || isCoachingAdmin) && (
+                  {Boolean((user as any).coachingId || (user as any).coachingExternalUrl || isCoachingAdmin) && (
                     <CoachingHomeCard
                       coachingId={(user as any).coachingId || adminCoachingId}
                       coachingName={(user as any).coachingName}
+                      externalAppUrl={(user as any).coachingExternalUrl}
                       studentUid={user.id}
                       studentEmail={user.email}
                       studentPhone={(user as any).mobile}
@@ -35016,89 +35079,237 @@ Explanation: Yahan explanation...`}</p>
         </div>
       )}
 
-      {/* ── GLOBAL LINK-BASED COACHING JOIN MODAL ── */}
+      {/* ── GLOBAL LINK & EXTERNAL APP COACHING MODAL ── */}
       {showCoachingPicker && (
         <div className="fixed inset-0 z-[500] flex flex-col" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
           <div className="flex-1" onClick={() => setShowCoachingPicker(false)} />
-          <div className="rounded-t-3xl overflow-hidden flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800" style={{ maxHeight: '78vh' }}>
+          <div className="rounded-t-3xl overflow-hidden flex flex-col bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800" style={{ maxHeight: '84vh' }}>
             {/* Header */}
             <div className="px-5 py-4 flex items-center gap-3 shrink-0 border-b border-slate-100 dark:border-slate-800">
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-purple-500/15 text-purple-600 dark:text-purple-400">
-                <Link2 size={18} />
+              <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${coachingPickerTab === 'EXTERNAL' ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400' : 'bg-purple-500/15 text-purple-600 dark:text-purple-400'}`}>
+                {coachingPickerTab === 'EXTERNAL' ? <Globe size={18} /> : <Link2 size={18} />}
               </div>
               <div className="flex-1">
-                <p className="text-sm font-black text-slate-900 dark:text-white">Link se Coaching Add Karein</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Coaching link paste karein — usi naam se active ho jayegi</p>
+                <p className="text-sm font-black text-slate-900 dark:text-white">
+                  {coachingPickerTab === 'EXTERNAL' ? 'Dusre App Ki Coaching Add Karein' : 'Coaching Join / Add Karein'}
+                </p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  {coachingPickerTab === 'EXTERNAL'
+                    ? 'Coaching ka Naam aur Link daalein — isi app ke andar khulegi'
+                    : 'Join link paste karein ya list se coaching chunein'}
+                </p>
               </div>
               <button onClick={() => setShowCoachingPicker(false)} className="w-8 h-8 rounded-full flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
                 <X size={16} />
               </button>
             </div>
 
+            {/* Mode Tabs */}
+            <div className="px-4 pt-3 shrink-0">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setCoachingPickerTab('LINK')}
+                  className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    coachingPickerTab === 'LINK'
+                      ? 'bg-white dark:bg-slate-900 text-purple-600 dark:text-purple-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <Link2 size={13} />
+                  <span>Join Link / List</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCoachingPickerTab('EXTERNAL')}
+                  className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    coachingPickerTab === 'EXTERNAL'
+                      ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <Globe size={13} />
+                  <span>External App (Name + Link)</span>
+                </button>
+              </div>
+            </div>
+
             {/* Body */}
             <div className="overflow-y-auto flex-1 p-4 space-y-3">
-              {(user as any).coachingId && (
+              {((user as any).coachingId || (user as any).coachingExternalUrl) && (
                 <div className="px-3.5 py-2.5 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/60 flex items-center gap-2.5">
                   <CheckCircle size={15} className="text-purple-600 dark:text-purple-400 shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">Abhi Active Coaching</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
+                      Abhi Active Coaching {(user as any).coachingExternalUrl ? '· External App' : ''}
+                    </p>
                     <p className="text-xs font-black text-slate-900 dark:text-white truncate">{(user as any).coachingName || 'Joined Coaching'}</p>
                   </div>
                 </div>
               )}
 
-              <div className="space-y-2">
-                <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Coaching Link Dalein
-                </label>
-                <input
-                  type="text"
-                  value={coachingLinkInput}
-                  onChange={(e) => {
-                    setCoachingLinkInput(e.target.value);
-                    if (coachingLinkError) setCoachingLinkError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleActivateCoachingByLink();
-                    }
-                  }}
-                  placeholder="https://.../?coaching=... yahan paste karein"
-                  className="w-full px-3.5 py-3 rounded-2xl text-xs font-medium bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 outline-none focus:border-purple-500"
-                  autoFocus
-                />
-                {coachingLinkError && (
-                  <p className="text-xs font-bold text-red-500 px-1">{coachingLinkError}</p>
-                )}
-              </div>
+              {coachingPickerTab === 'EXTERNAL' ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Coaching Ka Naam *
+                    </label>
+                    <input
+                      type="text"
+                      value={externalCoachingName}
+                      onChange={(e) => {
+                        setExternalCoachingName(e.target.value);
+                        if (externalCoachingError) setExternalCoachingError('');
+                      }}
+                      placeholder="e.g. Khan Sir, PW, Success Point..."
+                      className="w-full px-3.5 py-3 rounded-2xl text-xs font-semibold bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 outline-none focus:border-sky-500"
+                      autoFocus
+                    />
+                  </div>
 
-              <button
-                type="button"
-                onClick={() => void handleActivateCoachingByLink()}
-                disabled={coachingLinkLoading}
-                className="w-full py-3.5 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-violet-600 to-indigo-600 shadow-md active:scale-98 transition disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {coachingLinkLoading ? (
-                  <>
-                    <Loader2 size={16} className="animate-spin" />
-                    <span>Coaching Active Ho Rahi Hai...</span>
-                  </>
-                ) : (
-                  <>
-                    <Link2 size={16} />
-                    <span>Coaching Active Karein</span>
-                  </>
-                )}
-              </button>
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Dusre App / Website Ka Link *
+                    </label>
+                    <input
+                      type="url"
+                      value={externalCoachingUrl}
+                      onChange={(e) => {
+                        setExternalCoachingUrl(e.target.value);
+                        if (externalCoachingError) setExternalCoachingError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleActivateExternalCoaching(true);
+                        }
+                      }}
+                      placeholder="https://example.com/..."
+                      className="w-full px-3.5 py-3 rounded-2xl text-xs font-mono bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 outline-none focus:border-sky-500"
+                    />
+                  </div>
 
-              <p className="text-[11px] text-slate-400 text-center px-2">
-                Apne Coaching Admin se mila link yahan daalein. Link daalte hi coaching usi naam se Home page aur Profile me active ho jayegi.
-              </p>
+                  {externalCoachingError && (
+                    <p className="text-xs font-bold text-red-500 px-1">{externalCoachingError}</p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleActivateExternalCoaching(false)}
+                      className="py-3 rounded-2xl text-xs font-black bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 active:scale-98 transition cursor-pointer"
+                    >
+                      Save Karein
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleActivateExternalCoaching(true)}
+                      className="py-3 rounded-2xl text-xs font-black text-white bg-gradient-to-r from-sky-600 to-indigo-600 shadow-md active:scale-98 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ExternalLink size={14} />
+                      <span>Save &amp; Open App</span>
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400 text-center px-2">
+                    Link aur naam save karte hi coaching Home page par dikhegi aur click karne par isi app ke andar khulegi.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Coaching Link Ya Code Dalein
+                    </label>
+                    <input
+                      type="text"
+                      value={coachingLinkInput}
+                      onChange={(e) => {
+                        setCoachingLinkInput(e.target.value);
+                        if (coachingLinkError) setCoachingLinkError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleActivateCoachingByLink();
+                        }
+                      }}
+                      placeholder="https://.../?coaching=... yahan paste karein"
+                      className="w-full px-3.5 py-3 rounded-2xl text-xs font-medium bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 outline-none focus:border-purple-500"
+                      autoFocus
+                    />
+                    {coachingLinkError && (
+                      <p className="text-xs font-bold text-red-500 px-1">{coachingLinkError}</p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleActivateCoachingByLink()}
+                    disabled={coachingLinkLoading}
+                    className="w-full py-3.5 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-violet-600 to-indigo-600 shadow-md active:scale-98 transition disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {coachingLinkLoading ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>Coaching Active Ho Rahi Hai...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 size={16} />
+                        <span>Coaching Active Karein</span>
+                      </>
+                    )}
+                  </button>
+
+                  {coachingPickerLoading ? (
+                    <div className="py-3 flex items-center justify-center gap-2 text-xs text-slate-400">
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Available coachings load ho rahi hain...</span>
+                    </div>
+                  ) : rtdbCoachingList.length > 0 && (
+                    <div className="pt-2 space-y-1.5">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400 px-1">
+                        Available Coachings ({rtdbCoachingList.length})
+                      </p>
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                        {rtdbCoachingList.map((c) => {
+                          const isExt = c.coachingMode === 'EXTERNAL_APP' || Boolean(c.externalAppUrl);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => {
+                                void handleJoinCoaching(c).then(() => {
+                                  if (isExt) onOpenCoaching?.();
+                                });
+                              }}
+                              className="w-full px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 flex items-center gap-2.5 text-left active:scale-98 transition cursor-pointer hover:border-violet-400"
+                            >
+                              <span className="text-lg shrink-0">{c.emoji || (isExt ? '🌐' : '🏫')}</span>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs font-black text-slate-800 dark:text-white truncate">{c.name}</p>
+                                {isExt && (
+                                  <p className="text-[10px] text-sky-600 dark:text-sky-400 font-bold truncate">External Coaching App</p>
+                                )}
+                              </div>
+                              <ChevronRight size={14} className="text-slate-400 shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-slate-400 text-center px-2">
+                    Agar aapki coaching kisi dusre app par hai to upar &quot;External App (Name + Link)&quot; tab chunein.
+                  </p>
+                </>
+              )}
             </div>
 
             {/* None option */}
-            {(user as any).coachingId && (
+            {((user as any).coachingId || (user as any).coachingExternalUrl) && (
               <div className="p-3 pt-0 shrink-0">
                 <button
                   onClick={async () => { await handleRemoveCoaching(); setShowCoachingPicker(false); }}

@@ -1,5 +1,8 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { fileURLToPath } from 'url';
 import {
   getOtpServiceStatus,
@@ -16,6 +19,7 @@ import { fetchTtsAudioChunk } from './server/ttsProxy.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const execFileAsync = promisify(execFile);
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -145,6 +149,44 @@ async function startServer() {
     res.setHeader('Content-Type', result.contentType || 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.status(200).send(result.buffer);
+  });
+
+  // Compact (~11 MB) GitHub-ready ZIP including .github/workflows/build-android-apk.yml (no need to unzip/re-zip)
+  app.get('/api/download-code-zip', async (_req, res) => {
+    const outZipPath = '/tmp/nsta-github-code.zip';
+    const pyScript = `
+import os, zipfile
+root_dir = os.getcwd()
+out_path = ${JSON.stringify('/tmp/nsta-github-code.zip')}
+skip_dirs = {'node_modules', '.git', '.vite', '.vite-temp', 'dist', 'android', 'apk-output', 'resources', 'attached_assets', '.aistudio'}
+skip_prefixes = ('public/assets/aistudio', 'artifacts/iic-study-app-replit/public/downloads')
+with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    for root, dirs, files in os.walk(root_dir):
+        rel_root = os.path.relpath(root, root_dir)
+        if rel_root == '.':
+            rel_root = ''
+        dirs[:] = sorted([
+            d for d in dirs
+            if d not in skip_dirs and not any((rel_root + '/' + d if rel_root else d).startswith(p) for p in skip_prefixes)
+        ])
+        for f in sorted(files):
+            if f.endswith('.zip') or f.endswith('.tsbuildinfo'):
+                continue
+            rel_file = f if not rel_root else rel_root + '/' + f
+            if any(rel_file.startswith(p) for p in skip_prefixes):
+                continue
+            zf.write(os.path.join(root, f), rel_file)
+`;
+    try {
+      await execFileAsync('python3', ['-c', pyScript], { cwd: __dirname, timeout: 25000 });
+      const stat = fs.statSync(outZipPath);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="nsta-github-code.zip"');
+      res.setHeader('Content-Length', String(stat.size));
+      fs.createReadStream(outZipPath).pipe(res);
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Failed to build code archive' });
+    }
   });
 
   if (!IS_PROD) {

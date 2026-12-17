@@ -15,6 +15,7 @@ import {
   Calendar,
   ChevronRight,
   ClipboardList,
+  Globe,
   IndianRupee,
   MapPin,
   RefreshCw,
@@ -25,6 +26,7 @@ import {
 interface Props {
   coachingId?: string | null;
   coachingName?: string | null;
+  externalAppUrl?: string | null;
   studentUid?: string;
   studentEmail?: string;
   studentPhone?: string;
@@ -48,6 +50,7 @@ const currentMonthStr = () => {
 export const CoachingHomeCard: React.FC<Props> = ({
   coachingId,
   coachingName,
+  externalAppUrl,
   studentUid,
   studentEmail,
   studentPhone,
@@ -147,15 +150,28 @@ export const CoachingHomeCard: React.FC<Props> = ({
     ).length;
   }, [tests, matchedStudent]);
 
+  const resolvedExternalUrl = externalAppUrl || coaching?.externalAppUrl || "";
+  const isExternalCoaching = Boolean(
+    resolvedExternalUrl || coaching?.coachingMode === "EXTERNAL_APP"
+  );
+  const externalHost = useMemo(() => {
+    if (!resolvedExternalUrl) return "";
+    try {
+      return new URL(resolvedExternalUrl).hostname.replace(/^www\./, "");
+    } catch {
+      return resolvedExternalUrl;
+    }
+  }, [resolvedExternalUrl]);
+
   const displayName = coaching?.name || coachingName || rtdbName || "My Coaching";
-  const displayEmoji = coaching?.emoji || rtdbEmoji || "🏫";
+  const displayEmoji = coaching?.emoji || rtdbEmoji || (isExternalCoaching ? "🌐" : "🏫");
   const accent = coaching?.bannerColor || themePrimary || "#6366f1";
   const btnBg = themeBtnGrad || `linear-gradient(135deg, ${accent}, ${themePrimary})`;
   const chipBg = themeChipBg || (isDarkMode ? "rgba(255,255,255,0.08)" : `${accent}12`);
   const chipBdr = themeChipBorder || (isDarkMode ? "rgba(255,255,255,0.14)" : `${accent}25`);
   const chipTxt = themeChipText || (isDarkMode ? "#e2e8f0" : "#1e293b");
 
-  if (!coachingId && !isCoachingAdmin) return null;
+  if (!coachingId && !resolvedExternalUrl && !isCoachingAdmin) return null;
 
   return (
     <div id="home-coaching-card" className="space-y-2">
@@ -226,7 +242,12 @@ export const CoachingHomeCard: React.FC<Props> = ({
                   style={{ color: isDarkMode ? "#94a3b8" : "#64748b" }}
                 >
                   {coaching?.tagline ||
-                    (coaching?.address ? (
+                    (isExternalCoaching ? (
+                      <>
+                        <Globe size={10} className="shrink-0" />
+                        <span>App ke andar direct khulega{externalHost ? ` · ${externalHost}` : ""}</span>
+                      </>
+                    ) : coaching?.address ? (
                       <>
                         <MapPin size={10} className="shrink-0" />
                         <span>{coaching.address}</span>
@@ -253,6 +274,17 @@ export const CoachingHomeCard: React.FC<Props> = ({
                 <span className="px-2 py-0.5 rounded-lg flex items-center gap-1" style={{ background: chipBg, border: `1px solid ${chipBdr}`, color: chipTxt }}>
                   <ClipboardList size={10} /> {tests.length} Tests
                 </span>
+              </>
+            ) : isExternalCoaching ? (
+              <>
+                <span className="px-2 py-0.5 rounded-lg flex items-center gap-1" style={{ background: chipBg, border: `1px solid ${chipBdr}`, color: chipTxt }}>
+                  <Globe size={10} /> External Coaching App
+                </span>
+                {externalHost && (
+                  <span className="px-2 py-0.5 rounded-lg flex items-center gap-1 max-w-[200px] truncate" style={{ background: chipBg, border: `1px solid ${chipBdr}`, color: chipTxt }}>
+                    {externalHost}
+                  </span>
+                )}
               </>
             ) : (
               <>
@@ -301,7 +333,13 @@ export const CoachingHomeCard: React.FC<Props> = ({
               boxShadow: `0 4px 14px ${accent}35`,
             }}
           >
-            <span>{isCoachingAdmin ? "Manage Coaching" : "Open Coaching & My Data"}</span>
+            <span>
+              {isCoachingAdmin
+                ? "Manage Coaching"
+                : isExternalCoaching
+                ? "Open Coaching App"
+                : "Open Coaching & My Data"}
+            </span>
             <ChevronRight size={14} />
           </button>
           {!isCoachingAdmin && onChangeCoaching && (

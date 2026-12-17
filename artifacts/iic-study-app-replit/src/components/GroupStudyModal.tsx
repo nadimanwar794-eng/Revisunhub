@@ -119,6 +119,7 @@ import {
   DEFAULT_BANK_UPDATED_EVENT,
 } from '../services/defaultQuestionBank';
 import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
+import { setNativeExamPinning } from '../utils/nativeAndroid';
 import {
   getRemainingTestSeconds,
   RoomExpiryWatcher,
@@ -652,6 +653,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
   const [antiCheatNotice, setAntiCheatNotice] = useState<{ type: 'WARNING' | 'SKIPPED'; message: string } | null>(null);
   const lastStrikeTimestampRef = useRef<number>(0);
   const isCurrentlyAwayRef = useRef<boolean>(false);
+  const pinningGraceUntilRef = useRef<number>(0);
   const [minimizeWarningCount, setMinimizeWarningCount] = useState<number>(0);
   const [showMinimizeWarningModal, setShowMinimizeWarningModal] = useState<boolean>(false);
   const [isDisqualifiedFromRoom, setIsDisqualifiedFromRoom] = useState<boolean>(false);
@@ -732,7 +734,32 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
       return () => releaseExamLock('group_study_exam');
     }
     releaseExamLock('group_study_exam');
+    return undefined;
   }, [isOpen, isMcqRunning]);
+
+  // Pin Android APK exclusively while user is actively attempting Study Room MCQs
+  const hasSubmittedCurrentBattle = Boolean(
+    hasStudentSubmittedEarly ||
+    (user?.id && currentRoom?.liveMcq?.scores?.[user.id]?.submittedAt)
+  );
+  const shouldPinStudyExam = Boolean(
+    isOpen &&
+    isMcqRunning &&
+    !currentRoom?.isExpired &&
+    !hasSubmittedCurrentBattle
+  );
+
+  useEffect(() => {
+    if (!shouldPinStudyExam) {
+      void setNativeExamPinning(false);
+      return;
+    }
+    pinningGraceUntilRef.current = Date.now() + 7000;
+    void setNativeExamPinning(true);
+    return () => {
+      void setNativeExamPinning(false);
+    };
+  }, [shouldPinStudyExam]);
 
   // ── In-Room Lobby Lesson & Subject Chooser Filters (3rd Pic Screen) ──────
   const [battleDomain, setBattleDomain] = useState<'ACADEMIC' | 'COMPETITION'>('ACADEMIC');
@@ -1831,6 +1858,16 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     )
   );
   const currentMember = currentRoom?.members?.[user?.id] || (auth.currentUser?.uid ? currentRoom?.members?.[auth.currentUser.uid] : undefined);
+
+  useEffect(() => {
+    if (isMcqRunning) {
+      setShowMobileInvite(false);
+      if (!isHost) {
+        setShowMobileRoomInfo(false);
+        setShowMobileHostControls(false);
+      }
+    }
+  }, [isMcqRunning, isHost]);
   const currentEffectiveUid = auth.currentUser?.uid || user?.id || '';
   const onlineMemberIds = useMemo(() => {
     return Object.keys(currentRoom?.members || {}).sort();
@@ -2139,7 +2176,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
             }
             if (nextIdx !== -1) {
               setStudentActiveQIndex(nextIdx);
-              setPaceSecondsLeft(userPaceSeconds || 20);
+              setPaceResetCounter((c) => c + 1);
               setHasPaceAlertTriggered(false);
             }
           }
@@ -2163,6 +2200,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
     };
 
     const handleWindowBlur = () => {
+      if (Date.now() < pinningGraceUntilRef.current) return;
       triggerAppSwitchStrike();
     };
 
@@ -3345,7 +3383,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
       saveCachedRoom(updatedRoom);
       setCurrentRoom(updatedRoom);
       setStudentActiveQIndex(0);
-      setPaceSecondsLeft(userPaceSeconds || 20);
+      setPaceResetCounter((c) => c + 1);
       setHasPaceAlertTriggered(false);
       if (onActiveRoomChange) onActiveRoomChange(updatedRoom);
 
@@ -3670,8 +3708,6 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
     setSelectedOption(null);
     setHasAnsweredCurrentQ(false);
     setShowXpBanner(false);
-    setRevealSecondsLeft(2);
-    setMcqSecondsLeft(liveMcq.durationPerQuestion || 20);
     questionTimerRef.current = {
       key: `${currentRoom.id}:${nextIdx}`,
       startedAt: nextQuestionStartTime,
@@ -3907,12 +3943,12 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
             </div>
             <div className="min-w-0 flex flex-col justify-center">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className={`font-black text-xs sm:text-sm md:text-base tracking-wide truncate max-w-[95px] sm:max-w-[170px] md:max-w-[260px] ${
+                <span className={`font-black text-xs sm:text-sm md:text-base tracking-wide truncate max-w-[140px] sm:max-w-[220px] md:max-w-[280px] ${
                   roomTheme === 'white' ? 'text-slate-900' : 'text-white'
                 }`}>
                   {currentRoom ? ((currentRoom.name && currentRoom.name !== 'undefined') ? currentRoom.name : `${currentRoom.subject || 'Live'} Battle`) : 'Study Room · Live MCQ Arena'}
                 </span>
-                {currentRoom && (
+                {currentRoom && !(isMcqRunning && !isHost) && (
                   <span
                     className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black border shrink-0 ${
                       currentRoom.mcqType === 'REVISION_HUB'
@@ -3926,13 +3962,15 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   </span>
                 )}
               </div>
-              <p className={`text-[10px] sm:text-[11px] truncate max-w-[110px] sm:max-w-[220px] ${
-                roomTheme === 'white' ? 'text-slate-500' : 'text-slate-400'
-              }`}>
-                {currentRoom
-                  ? `${currentRoom.subject || 'General'} • ${Object.keys(currentRoom.members || {}).length} Online`
-                  : 'Live peer MCQ battles, instant XP & streak bonuses'}
-              </p>
+              {!(isMcqRunning && !isHost) && (
+                <p className={`text-[10px] sm:text-[11px] truncate max-w-[110px] sm:max-w-[220px] ${
+                  roomTheme === 'white' ? 'text-slate-500' : 'text-slate-400'
+                }`}>
+                  {currentRoom
+                    ? `${currentRoom.subject || 'General'} • ${Object.keys(currentRoom.members || {}).length} Online`
+                    : 'Live peer MCQ battles, instant XP & streak bonuses'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -3950,50 +3988,54 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               }
             }}
           >
-            {/* Room Theme Selector (Blue / Black / White) */}
-            <div className={`h-9 px-2 rounded-xl border flex items-center gap-1.5 shrink-0 ${
-              roomTheme === 'black'
-                ? 'bg-zinc-900 border-zinc-700'
-                : roomTheme === 'white'
-                ? 'bg-slate-100 border-slate-300'
-                : 'bg-slate-800/90 border-slate-700'
-            }`} title="Room Color: Blue, Black, ya White chunein">
-              <button
-                type="button"
-                onClick={() => toggleRoomTheme('blue')}
-                className={`w-5 h-5 rounded-full bg-indigo-600 transition-transform cursor-pointer ${roomTheme === 'blue' ? 'ring-2 ring-white scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
-                title="Blue Theme (Indigo Slate)"
-              />
-              <button
-                type="button"
-                onClick={() => toggleRoomTheme('black')}
-                className={`w-5 h-5 rounded-full bg-black border border-zinc-500 transition-transform cursor-pointer ${roomTheme === 'black' ? 'ring-2 ring-amber-400 scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
-                title="Black Theme (Pitch AMOLED)"
-              />
-              <button
-                type="button"
-                onClick={() => toggleRoomTheme('white')}
-                className={`w-5 h-5 rounded-full bg-white border border-slate-400 transition-transform cursor-pointer ${roomTheme === 'white' ? 'ring-2 ring-indigo-600 scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
-                title="White Theme (Clean Day White)"
-              />
-            </div>
-            {/* Rotate Screen Button (Always in Top Bar, Same Size as Other Buttons) */}
-            <button
-              type="button"
-              onClick={handleToggleRotate}
-              className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
-                isScreenRotated
-                  ? 'bg-purple-600/30 text-purple-200 border-purple-500/60 shadow-purple-500/20'
-                  : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700'
-              }`}
-              title={isScreenRotated ? 'Switch to Portrait' : 'Rotate Screen (Landscape / Portrait)'}
-              aria-label="Rotate Screen"
-            >
-              <RotateCw size={14} className={`shrink-0 transition-transform ${isScreenRotated ? 'rotate-90 text-purple-300' : ''}`} />
-              <span>Rotate</span>
-            </button>
+            {!(isMcqRunning && !isHost) && (
+              <>
+                {/* Room Theme Selector (Blue / Black / White) */}
+                <div className={`h-9 px-2 rounded-xl border flex items-center gap-1.5 shrink-0 ${
+                  roomTheme === 'black'
+                    ? 'bg-zinc-900 border-zinc-700'
+                    : roomTheme === 'white'
+                    ? 'bg-slate-100 border-slate-300'
+                    : 'bg-slate-800/90 border-slate-700'
+                }`} title="Room Color: Blue, Black, ya White chunein">
+                  <button
+                    type="button"
+                    onClick={() => toggleRoomTheme('blue')}
+                    className={`w-5 h-5 rounded-full bg-indigo-600 transition-transform cursor-pointer ${roomTheme === 'blue' ? 'ring-2 ring-white scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
+                    title="Blue Theme (Indigo Slate)"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleRoomTheme('black')}
+                    className={`w-5 h-5 rounded-full bg-black border border-zinc-500 transition-transform cursor-pointer ${roomTheme === 'black' ? 'ring-2 ring-amber-400 scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
+                    title="Black Theme (Pitch AMOLED)"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleRoomTheme('white')}
+                    className={`w-5 h-5 rounded-full bg-white border border-slate-400 transition-transform cursor-pointer ${roomTheme === 'white' ? 'ring-2 ring-indigo-600 scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
+                    title="White Theme (Clean Day White)"
+                  />
+                </div>
+                {/* Rotate Screen Button (Always in Top Bar, Same Size as Other Buttons) */}
+                <button
+                  type="button"
+                  onClick={handleToggleRotate}
+                  className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition shadow-sm cursor-pointer whitespace-nowrap shrink-0 ${
+                    isScreenRotated
+                      ? 'bg-purple-600/30 text-purple-200 border-purple-500/60 shadow-purple-500/20'
+                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  }`}
+                  title={isScreenRotated ? 'Switch to Portrait' : 'Rotate Screen (Landscape / Portrait)'}
+                  aria-label="Rotate Screen"
+                >
+                  <RotateCw size={14} className={`shrink-0 transition-transform ${isScreenRotated ? 'rotate-90 text-purple-300' : ''}`} />
+                  <span>Rotate</span>
+                </button>
+              </>
+            )}
 
-            {currentRoom && (
+            {currentRoom && isHost && (
               <button
                 type="button"
                 onClick={() => handleCopyCode()}
@@ -4032,7 +4074,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               </button>
             )}
 
-            {currentRoom && (
+            {currentRoom && !(isMcqRunning && !isHost) && (
               <button
                 type="button"
                 onClick={handleLeaveRoom}
@@ -4069,11 +4111,11 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 }
               }}
               className="h-9 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition shrink-0 cursor-pointer whitespace-nowrap"
-              title={currentRoom ? 'Leave Room' : 'Close'}
-              aria-label={currentRoom ? 'Leave Room' : 'Close'}
+              title={currentRoom ? 'Exit Test' : 'Close'}
+              aria-label={currentRoom ? 'Exit Test' : 'Close'}
             >
               <X size={15} className="shrink-0" />
-              <span>Close</span>
+              <span>{isMcqRunning && !isHost ? 'Exit' : 'Close'}</span>
             </button>
           </div>
         </div>
@@ -4506,56 +4548,58 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
           ─────────────────────────────────────────────────────────────────── */
           <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
             {/* Main Battle Stage */}
-            <div className="flex-1 flex flex-col overflow-y-auto p-4 md:p-6 border-b md:border-b-0 md:border-r border-slate-800">
-              {/* During active MCQ running: Ultra-compact Single Row Toolbar (Exactly 2 rows with top bar, Live Discussion removed during test) */}
+            <div className={`flex-1 flex flex-col overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800 ${
+              isMcqRunning && !isHost ? 'p-2.5 sm:p-4' : 'p-4 md:p-6'
+            }`}>
+              {/* During active MCQ running: Only host sees toolbar (Invite, Rules, Host Settings, Sawal Grid). Students see clean exam UI with Question, Options & Sawal Grid only. */}
               {isMcqRunning ? (
-                <div className="shrink-0 mb-2 px-2 py-1 sm:py-1.5 rounded-xl bg-slate-900/95 border border-slate-800 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar shadow-md">
-                  {/* Single Unified Row: Controls & Navigation */}
-                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-nowrap">
-                    {/* Invite Button */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileInvite(!showMobileInvite);
-                        if (!showMobileInvite) {
-                          setShowMobileRoomInfo(false);
-                          setShowMobileHostControls(false);
-                        }
-                      }}
-                      className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
-                        showMobileInvite
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
-                          : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
-                      }`}
-                      title="Invite Room Code & WhatsApp Share"
-                    >
-                      <Share2 size={12} className="text-emerald-400 shrink-0" />
-                      <span>Invite ({currentRoom.code || currentRoom.id?.slice(-6)})</span>
-                    </button>
+                isHost ? (
+                  <div className="shrink-0 mb-2 px-2 py-1 sm:py-1.5 rounded-xl bg-slate-900/95 border border-slate-800 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar shadow-md">
+                    {/* Single Unified Row: Controls & Navigation */}
+                    <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-nowrap">
+                      {/* Invite Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileInvite(!showMobileInvite);
+                          if (!showMobileInvite) {
+                            setShowMobileRoomInfo(false);
+                            setShowMobileHostControls(false);
+                          }
+                        }}
+                        className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                          showMobileInvite
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm'
+                            : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
+                        }`}
+                        title="Invite Room Code & WhatsApp Share"
+                      >
+                        <Share2 size={12} className="text-emerald-400 shrink-0" />
+                        <span>Invite ({currentRoom.code || currentRoom.id?.slice(-6)})</span>
+                      </button>
 
-                    {/* Rules Button */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowMobileRoomInfo(!showMobileRoomInfo);
-                        if (!showMobileRoomInfo) {
-                          setShowMobileInvite(false);
-                          setShowMobileHostControls(false);
-                        }
-                      }}
-                      className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
-                        showMobileRoomInfo
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm'
-                          : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
-                      }`}
-                      title="Scoring & Rules Dekhein"
-                    >
-                      <Info size={12} className="text-amber-400 shrink-0" />
-                      <span>Rules</span>
-                    </button>
+                      {/* Rules Button */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileRoomInfo(!showMobileRoomInfo);
+                          if (!showMobileRoomInfo) {
+                            setShowMobileInvite(false);
+                            setShowMobileHostControls(false);
+                          }
+                        }}
+                        className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                          showMobileRoomInfo
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-sm'
+                            : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
+                        }`}
+                        title="Scoring & Rules Dekhein"
+                      >
+                        <Info size={12} className="text-amber-400 shrink-0" />
+                        <span>Rules</span>
+                      </button>
 
-                    {/* Host Settings & Time Management (Admin / Host only) */}
-                    {isHost && (
+                      {/* Host Settings & Time Management (Admin / Host only) */}
                       <button
                         type="button"
                         onClick={() => {
@@ -4575,31 +4619,31 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         <Settings size={12} className="text-indigo-400 shrink-0" />
                         <span>Host Settings ⚙️</span>
                       </button>
-                    )}
 
-                    {/* Sawal Grid Toggle Button */}
-                    <button
-                      type="button"
-                      onClick={() => setShowQuestionPalette((prev) => !prev)}
-                      className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
-                        showQuestionPalette
-                          ? 'bg-indigo-600 text-white border-indigo-400 shadow-sm'
-                          : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
-                      }`}
-                      title="Question Grid kholein ya band karein"
-                    >
-                      <LayoutGrid size={12} className="text-indigo-400 shrink-0" />
-                      <span>Sawal Grid ({Object.keys(localBattleStats.answers).length}/{currentRoom.liveMcq?.totalQuestions || currentRoom.liveMcq?.questions?.length || 0})</span>
-                    </button>
-                  </div>
+                      {/* Sawal Grid Toggle Button */}
+                      <button
+                        type="button"
+                        onClick={() => setShowQuestionPalette((prev) => !prev)}
+                        className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
+                          showQuestionPalette
+                            ? 'bg-indigo-600 text-white border-indigo-400 shadow-sm'
+                            : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
+                        }`}
+                        title="Question Grid kholein ya band karein"
+                      >
+                        <LayoutGrid size={12} className="text-indigo-400 shrink-0" />
+                        <span>Sawal Grid ({Object.keys(localBattleStats.answers).length}/{currentRoom.liveMcq?.totalQuestions || currentRoom.liveMcq?.questions?.length || 0})</span>
+                      </button>
+                    </div>
 
-                  {/* Right Side: Live Pulse Badge (Live Discussion completely removed during active test) */}
-                  <div className="flex items-center gap-1 shrink-0 ml-auto pl-1">
-                    <span className="font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-500/40 px-2 py-0.5 rounded-md text-[10px] font-black flex items-center gap-1 shrink-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" /> Live
-                    </span>
+                    {/* Right Side: Live Pulse Badge */}
+                    <div className="flex items-center gap-1 shrink-0 ml-auto pl-1">
+                      <span className="font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-500/40 px-2 py-0.5 rounded-md text-[10px] font-black flex items-center gap-1 shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" /> Live
+                      </span>
+                    </div>
                   </div>
-                </div>
+                ) : null
               ) : (
                 <>
                   {/* Top Banner: Host Controls & Room Status */}
@@ -4663,49 +4707,49 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     </div>
                   </div>
 
-                  {/* Invite & Share Bar: All Buttons in Single Line */}
-                  <div className="mb-4 p-2.5 sm:p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
-                      <span className="text-xs font-bold text-slate-300">👥 Doston ko bulayein:</span>
-                      <span className="font-mono text-xs font-black text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded-lg border border-amber-500/30">
-                        🔑 Code: {(currentRoom.code || currentRoom.id?.slice(-6) || 'STUDY1').toUpperCase()}
-                      </span>
-                      {currentRoom.password && (
-                        <span className="font-mono text-xs font-black text-amber-300 bg-amber-950/40 px-2 py-0.5 rounded-lg border border-amber-500/30">
-                          🔒 PW: {currentRoom.password}
+                  {/* Invite & Share Bar: Host only so students never see room code/invite links */}
+                  {isHost && (
+                    <div className="mb-4 p-2.5 sm:p-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
+                        <span className="text-xs font-bold text-slate-300">👥 Doston ko bulayein:</span>
+                        <span className="font-mono text-xs font-black text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded-lg border border-amber-500/30">
+                          🔑 Code: {(currentRoom.code || currentRoom.id?.slice(-6) || 'STUDY1').toUpperCase()}
                         </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(currentRoom)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 active:scale-95 transition cursor-pointer shrink-0"
-                        title="Room Code aur Password copy karein"
-                      >
-                        {copiedCode ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                        <span>{copiedCode ? 'Copied' : 'Copy Details'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSendAppInviteNotification(currentRoom)}
-                        disabled={sendingInviteNotif || inviteNotifSent}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-md active:scale-95 transition cursor-pointer shrink-0 disabled:opacity-80"
-                        title="Class ke sabhi doston ko direct App Push Notification bhejein (WhatsApp ki zaroorat nahi)"
-                      >
-                        <Radio size={13} className={sendingInviteNotif ? "animate-spin text-amber-300" : inviteNotifSent ? "text-emerald-300" : "text-amber-300"} />
-                        <span>{sendingInviteNotif ? "Bhej raha hai..." : inviteNotifSent ? "✅ Sent to Class!" : "📢 App Notification Bhejo"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleShareToWhatsApp(currentRoom)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer shrink-0"
-                        title="Doston ko WhatsApp par invite karein (Code aur Password dono jayega)"
-                      >
-                        <FaWhatsapp size={14} className="text-emerald-100" />
-                        <span>WhatsApp Share</span>
-                      </button>
-                      {isHost && (
+                        {currentRoom.password && (
+                          <span className="font-mono text-xs font-black text-amber-300 bg-amber-950/40 px-2 py-0.5 rounded-lg border border-amber-500/30">
+                            🔒 PW: {currentRoom.password}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCode(currentRoom)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700 active:scale-95 transition cursor-pointer shrink-0"
+                          title="Room Code aur Password copy karein"
+                        >
+                          {copiedCode ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                          <span>{copiedCode ? 'Copied' : 'Copy Details'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSendAppInviteNotification(currentRoom)}
+                          disabled={sendingInviteNotif || inviteNotifSent}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-md active:scale-95 transition cursor-pointer shrink-0 disabled:opacity-80"
+                          title="Class ke sabhi doston ko direct App Push Notification bhejein (WhatsApp ki zaroorat nahi)"
+                        >
+                          <Radio size={13} className={sendingInviteNotif ? "animate-spin text-amber-300" : inviteNotifSent ? "text-emerald-300" : "text-amber-300"} />
+                          <span>{sendingInviteNotif ? "Bhej raha hai..." : inviteNotifSent ? "✅ Sent to Class!" : "📢 App Notification Bhejo"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleShareToWhatsApp(currentRoom)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer shrink-0"
+                          title="Doston ko WhatsApp par invite karein (Code aur Password dono jayega)"
+                        >
+                          <FaWhatsapp size={14} className="text-emerald-100" />
+                          <span>WhatsApp Share</span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => setActiveTab('MCQ')}
@@ -4715,14 +4759,14 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           <Play size={13} className="fill-current" />
                           <span>Start Live MCQ</span>
                         </button>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </>
               )}
 
-              {/* Collapsible Info during active MCQ */}
-              {isMcqRunning && showMobileRoomInfo && (
+              {/* Collapsible Info during active MCQ (Host only) */}
+              {isMcqRunning && isHost && showMobileRoomInfo && (
                 <div className="mb-3 p-3 rounded-2xl bg-slate-900 border border-amber-500/40 text-white text-xs space-y-1.5 animate-in slide-in-from-top duration-150">
                   <div className="flex items-center justify-between">
                     <span className="text-amber-400 font-black flex items-center gap-1">
@@ -4737,8 +4781,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 </div>
               )}
 
-              {/* Collapsible Invite during active MCQ */}
-              {isMcqRunning && showMobileInvite && (
+              {/* Collapsible Invite during active MCQ (Host only) */}
+              {isMcqRunning && isHost && showMobileInvite && (
                 <div className="mb-3 p-3 rounded-2xl bg-slate-900 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-2 animate-in slide-in-from-top duration-150">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-slate-300">Room Code:</span>
@@ -4866,7 +4910,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 </div>
               )}
 
-              {/* Room Mode Tabs: MCQ vs LEADERBOARD vs MEMBERS - Hidden during active MCQ on mobile to save vertical space */}
+              {/* Room Mode Tabs: MCQ vs LEADERBOARD vs MEMBERS - Hidden during active MCQ */}
               {!isMcqRunning && (
                 <div className="flex items-center justify-between mb-4 bg-slate-950/60 p-2 rounded-2xl border border-slate-800 shrink-0">
                   <div className="flex items-center gap-1.5">
@@ -4907,9 +4951,11 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     </button>
                   </div>
 
-                  <div className="text-[11px] font-mono text-slate-400">
-                    Room: <b className="text-slate-200">{currentRoom.code}</b>
-                  </div>
+                  {isHost && (
+                    <div className="text-[11px] font-mono text-slate-400">
+                      Room: <b className="text-slate-200">{currentRoom.code}</b>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -5411,16 +5457,18 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 </p>
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(currentRoom.code || '');
-                                alert(`Room Code ${currentRoom.code} copy ho gaya! Doston ko bulayein.`);
-                              }}
-                              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
-                            >
-                              <Copy size={12} /> Code: {currentRoom.code}
-                            </button>
+                            {isHost && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(currentRoom.code || '');
+                                  alert(`Room Code ${currentRoom.code} copy ho gaya! Doston ko bulayein.`);
+                                }}
+                                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                              >
+                                <Copy size={12} /> Code: {currentRoom.code}
+                              </button>
+                            )}
                           </div>
 
                           {/* Kon Kon Aaye Hain (Members List) */}
@@ -5621,55 +5669,75 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             <>
                               {/* Progress & Countdown Header */}
                               <div className="space-y-2">
-                                <div className="flex items-center justify-between text-xs font-bold text-slate-300">
-                                  <span className={isProjector ? 'text-sm font-black text-cyan-300' : ''}>
-                                    Question {qIdx + 1} of {totalQuestions}
-                                    {isRevision && (
+                                <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-300">
+                                  <span className={isProjector ? 'text-sm font-black text-cyan-300 shrink-0' : 'shrink-0'}>
+                                    Q {qIdx + 1}/{totalQuestions}
+                                    {isHost && isRevision && (
                                       <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-500/30 text-purple-300 border border-purple-500/50">
                                         ⚡ MCQ + Sprint
                                       </span>
                                     )}
                                   </span>
 
-                                  {/* Timer Badge */}
-                                  <div className="flex items-center gap-2">
+                                  {/* Timer Badge & Clean Student Exam Controls */}
+                                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
                                     {isSelfPaced ? (
                                       <div className="flex items-center gap-1.5 flex-wrap justify-end">
                                         {/* Overall Exam Timer */}
                                         <SelfPacedExamTimerBadge liveMcq={currentRoom.liveMcq} />
 
-                                        {/* Ideal Question Pace Badge (User controls their own pace) */}
-                                        <PaceTimerButton
-                                          paceSeconds={userPaceSeconds || 20}
-                                          resetToken={`${studentActiveQIndex}:${paceResetCounter}`}
-                                          vibrateEnabled={userVibrateAlert}
-                                          isMixMode={currentRoom.liveMcq?.timerMode === 'MIX'}
-                                          onPaceAlert={() => setHasPaceAlertTriggered(true)}
-                                          onClick={() => setShowPaceSettingsModal(true)}
-                                        />
+                                        {isHost && (
+                                          <>
+                                            {/* Ideal Question Pace Badge (Host/admin preview) */}
+                                            <PaceTimerButton
+                                              paceSeconds={userPaceSeconds || 20}
+                                              resetToken={`${studentActiveQIndex}:${paceResetCounter}`}
+                                              vibrateEnabled={userVibrateAlert}
+                                              isMixMode={currentRoom.liveMcq?.timerMode === 'MIX'}
+                                              onPaceAlert={() => setHasPaceAlertTriggered(true)}
+                                              onClick={() => setShowPaceSettingsModal(true)}
+                                            />
 
-                                        {/* Direct Phone Vibration Alert Toggle (In user's hands) */}
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const nextVal = !userVibrateAlert;
-                                            setUserVibrateAlert(nextVal);
-                                            try {
-                                              localStorage.setItem('study_user_vibrate_alert', String(nextVal));
-                                              if (nextVal && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-                                                navigator.vibrate(60);
-                                              }
-                                            } catch {}
-                                          }}
-                                          className={`px-2 py-1 rounded-xl text-[11px] font-black border transition cursor-pointer flex items-center gap-1 select-none active:scale-95 ${
-                                            userVibrateAlert
-                                              ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 hover:bg-purple-500/30'
-                                              : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-300'
-                                          }`}
-                                          title={userVibrateAlert ? 'Vibration Alert is ON (Click to Mute)' : 'Vibration is Muted (Click to turn ON)'}
-                                        >
-                                          <span>{userVibrateAlert ? '📳 Vibrate ON' : '🔕 Mute'}</span>
-                                        </button>
+                                            {/* Direct Phone Vibration Alert Toggle */}
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const nextVal = !userVibrateAlert;
+                                                setUserVibrateAlert(nextVal);
+                                                try {
+                                                  localStorage.setItem('study_user_vibrate_alert', String(nextVal));
+                                                  if (nextVal && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                                                    navigator.vibrate(60);
+                                                  }
+                                                } catch {}
+                                              }}
+                                              className={`px-2 py-1 rounded-xl text-[11px] font-black border transition cursor-pointer flex items-center gap-1 select-none active:scale-95 ${
+                                                userVibrateAlert
+                                                  ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 hover:bg-purple-500/30'
+                                                  : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-300'
+                                              }`}
+                                              title={userVibrateAlert ? 'Vibration Alert is ON (Click to Mute)' : 'Vibration is Muted (Click to turn ON)'}
+                                            >
+                                              <span>{userVibrateAlert ? '📳 Vibrate ON' : '🔕 Mute'}</span>
+                                            </button>
+                                          </>
+                                        )}
+
+                                        {!isHost && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setShowQuestionPalette((prev) => !prev)}
+                                            className={`px-2.5 py-1 rounded-xl text-xs font-black border transition cursor-pointer flex items-center gap-1 ${
+                                              showQuestionPalette
+                                                ? 'bg-indigo-600 text-white border-indigo-400 shadow'
+                                                : 'bg-slate-800/90 hover:bg-slate-700 text-indigo-300 border-indigo-500/40'
+                                            }`}
+                                            title="Sawal Grid kholein ya band karein"
+                                          >
+                                            <LayoutGrid size={13} />
+                                            <span>Grid ({answeredQuestionsCount}/{totalQuestions})</span>
+                                          </button>
+                                        )}
 
                                         {/* Quick Finish Button */}
                                         <button
@@ -5677,14 +5745,31 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                           onClick={() => setShowSubmitConfirmModal(true)}
                                           className="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs transition cursor-pointer shadow flex items-center gap-1"
                                         >
-                                          <CheckCircle2 size={13} /> Submit Test
+                                          <CheckCircle2 size={13} /> Submit
                                         </button>
                                       </div>
                                     ) : (
                                       <>
-                                        <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-                                          {answeredCount}/{totalMembersCount} Answered
-                                        </span>
+                                        {isHost && (
+                                          <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
+                                            {answeredCount}/{totalMembersCount} Answered
+                                          </span>
+                                        )}
+                                        {!isHost && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setShowQuestionPalette((prev) => !prev)}
+                                            className={`px-2.5 py-1 rounded-xl text-xs font-black border transition cursor-pointer flex items-center gap-1 ${
+                                              showQuestionPalette
+                                                ? 'bg-indigo-600 text-white border-indigo-400 shadow'
+                                                : 'bg-slate-800/90 hover:bg-slate-700 text-indigo-300 border-indigo-500/40'
+                                            }`}
+                                            title="Sawal Grid kholein ya band karein"
+                                          >
+                                            <LayoutGrid size={13} />
+                                            <span>Grid ({answeredQuestionsCount}/{totalQuestions})</span>
+                                          </button>
+                                        )}
                                         {isReveal ? (
                                           <RevealCountdownBadge
                                             questionKey={currentQuestionKey}
@@ -5819,8 +5904,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 </div>
                               )}
 
-                              {/* Mix Mode Alert Banner if pace is reached */}
-                              {isSelfPaced && hasPaceAlertTriggered && (
+                              {/* Mix Mode Alert Banner if pace is reached (Host only) */}
+                              {isHost && isSelfPaced && hasPaceAlertTriggered && (
                                 <div className="p-2.5 rounded-xl bg-purple-950/40 border border-purple-500/40 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-200 animate-in fade-in duration-150">
                                   <span className="flex items-center gap-1.5 font-bold">
                                     <Smartphone size={14} className="text-purple-400 animate-pulse" />
@@ -5855,7 +5940,11 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               )}
 
                               {/* ── SCROLLABLE QUESTION & OPTIONS CONTAINER (Prevents Layout Shifting) ── */}
-                              <div className="flex-1 overflow-y-auto px-0.5 py-1 space-y-3.5 max-h-[calc(100vh-320px)] sm:max-h-[calc(100vh-300px)]">
+                              <div className={`flex-1 overflow-y-auto px-0.5 py-1 space-y-3.5 ${
+                                !isHost
+                                  ? 'max-h-[calc(100vh-220px)] sm:max-h-[calc(100vh-210px)]'
+                                  : 'max-h-[calc(100vh-320px)] sm:max-h-[calc(100vh-300px)]'
+                              }`}>
                                 {/* Question Card */}
                                 <div
                                   className={`rounded-2xl p-4 sm:p-5 shadow-xl transition-all ${
@@ -5864,30 +5953,32 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       : 'bg-slate-800/90 border border-slate-700'
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2 mb-2">
-                                    <span
-                                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                        isProjector
-                                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                      }`}
-                                    >
-                                      Live MCQ #{qIdx + 1}
-                                    </span>
-                                    <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
-                                      {isAntiCheatActive && (
-                                        <>
-                                          <span className="text-emerald-400/90 flex items-center gap-1">
-                                            <ShieldCheck size={12} /> Protected · {user?.name || 'Student'}
-                                          </span>
-                                          <span aria-hidden="true">·</span>
-                                        </>
-                                      )}
-                                      <span>
-                                        Sahi: <b className="text-emerald-400">+5 XP</b> · Galat: <b className="text-rose-400">-2 XP</b>
+                                  {isHost && (
+                                    <div className="flex items-center justify-between gap-2 mb-2">
+                                      <span
+                                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                                          isProjector
+                                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                                            : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                        }`}
+                                      >
+                                        Live MCQ #{qIdx + 1}
                                       </span>
+                                      <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
+                                        {isAntiCheatActive && (
+                                          <>
+                                            <span className="text-emerald-400/90 flex items-center gap-1">
+                                              <ShieldCheck size={12} /> Protected · {user?.name || 'Student'}
+                                            </span>
+                                            <span aria-hidden="true">·</span>
+                                          </>
+                                        )}
+                                        <span>
+                                          Sahi: <b className="text-emerald-400">+5 XP</b> · Galat: <b className="text-rose-400">-2 XP</b>
+                                        </span>
+                                      </div>
                                     </div>
-                                  </div>
+                                  )}
 
                                   {isCurrentQLockedSkip && !isReveal && (
                                     <div className="mb-2.5 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 flex items-center gap-2 text-xs text-rose-200">
@@ -5914,7 +6005,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         correctAnswer: (q as any).correctAnswer ?? (q as any).correctIndex ?? 0,
                                       } as any}
                                       variant="dark"
-                                      showTypeBadge={true}
+                                      showTypeBadge={isHost}
                                       questionClassName={
                                         isProjector
                                           ? 'text-lg sm:text-2xl font-black text-cyan-50 leading-relaxed'
@@ -5994,7 +6085,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       {autoAdvanceEnabled && (
                                         <RevealInlineBadge
                                           questionKey={currentQuestionKey}
-                                          autoAdvance={currentRoom.liveMcq?.autoAdvance !== false && autoAdvanceEnabled !== false}
+                                          autoAdvance={currentRoom.liveMcq?.autoAdvance !== false}
                                         />
                                       )}
                                     </div>

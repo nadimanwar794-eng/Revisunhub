@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
+.vite-temp/
+android/
+apk-output/
+resources/
+public/assets/aistudio/
+attached_assets/
+Nsa.zip
+.vite/
+*.zip
+artifacts/*/public/downloads/

@@ -11,6 +11,7 @@ import React, { useState, useEffect } from "react";
 import {
   subscribeToAllCoachings,
   saveCoaching,
+  saveExternalCoachingLink,
   updateCoaching,
   deleteCoaching,
   assignCoachingAdminByEmail,
@@ -20,13 +21,13 @@ import {
   buildCoachingJoinLink,
 } from "../../coaching-firebase";
 import { CoachingAdminPanel } from "./CoachingAdminPanel";
-import type { CoachingCentre, CoachingSubscription, CoachingSubscriptionTier } from "../../coaching-types";
+import type { CoachingCentre, CoachingMode, CoachingSubscription, CoachingSubscriptionTier } from "../../coaching-types";
 import { COACHING_SUBSCRIPTION_PLANS } from "../../coaching-types";
 import {
   ArrowLeft, Plus, Trash2, Settings, Lock, Unlock, X, CheckCircle,
   AlertCircle, Users, IndianRupee, Clock, Shield, Eye, EyeOff,
   RefreshCw, ChevronRight, Building2, UserPlus, UserMinus, Crown,
-  Link2, Copy, Check
+  Link2, Copy, Check, Globe, ExternalLink
 } from "lucide-react";
 
 const EMOJIS = ["🏫", "🏛️", "📚", "✏️", "🎓", "📝", "🌟", "⭐", "🔥", "💡", "🚀", "💎"];
@@ -79,6 +80,7 @@ function CoachingCard({
   onMarkPaid,
   onSuspend,
   onControl,
+  onPreviewExternal,
 }: {
   coaching: CoachingCentre;
   onEdit: () => void;
@@ -88,9 +90,11 @@ function CoachingCard({
   onMarkPaid: () => void;
   onSuspend: () => void;
   onControl: () => void;
+  onPreviewExternal: () => void;
 }) {
   const [copiedLink, setCopiedLink] = useState(false);
   const joinLink = buildCoachingJoinLink(coaching.id, coaching.name);
+  const isExternal = coaching.coachingMode === "EXTERNAL_APP" || Boolean(coaching.externalAppUrl);
   const handleCopyLink = async () => {
     try {
       await navigator.clipboard.writeText(joinLink);
@@ -121,51 +125,69 @@ function CoachingCard({
             className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0"
             style={{ background: (coaching.bannerColor || "#6366f1") + "20" }}
           >
-            {coaching.emoji || "🏫"}
+            {coaching.emoji || (isExternal ? "🌐" : "🏫")}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-black text-slate-800 text-base leading-tight">{coaching.name}</h3>
+              {isExternal && (
+                <span className="text-[10px] bg-sky-100 text-sky-700 px-1.5 py-0.5 rounded font-black inline-flex items-center gap-1">
+                  <Globe size={10} /> EXTERNAL APP
+                </span>
+              )}
               {coaching.locked && (
                 <span className="text-[10px] bg-red-100 text-red-600 px-1.5 py-0.5 rounded font-bold">LOCKED</span>
               )}
             </div>
             <p className="text-[11px] text-slate-400 font-mono">{coaching.code}</p>
-            <p className="text-xs text-slate-500 truncate">{coaching.adminEmail}</p>
+            {isExternal && coaching.externalAppUrl ? (
+              <p className="text-xs text-sky-600 font-medium truncate">{coaching.externalAppUrl}</p>
+            ) : (
+              <p className="text-xs text-slate-500 truncate">{coaching.adminEmail}</p>
+            )}
           </div>
           <StatusBadge status={sub.status} />
         </div>
 
-        {/* Subscription */}
-        <div className="bg-slate-50 rounded-xl p-3 space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-500 font-bold">Subscription</span>
-            <div className="flex items-center gap-1.5">
-              {sub.tier && TIER_BADGE[sub.tier] ? (
-                <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${TIER_BADGE[sub.tier].color}`}>
-                  {TIER_BADGE[sub.tier].label}
-                </span>
-              ) : null}
-              {sub.lastPaidAmount ? (
-                <span className="font-black text-slate-700">₹{sub.lastPaidAmount}</span>
-              ) : null}
-            </div>
+        {/* Subscription or External App Info */}
+        {isExternal ? (
+          <div className="bg-sky-50/80 border border-sky-100 rounded-xl p-3 space-y-1">
+            <p className="text-[10px] font-black uppercase tracking-wider text-sky-700">
+              External App Link (App ke andar khulega)
+            </p>
+            <p className="text-xs font-mono text-slate-700 break-all">{coaching.externalAppUrl}</p>
           </div>
-          {paidUntil ? (
-            <div className="flex items-center gap-1.5">
-              <Clock size={11} className={isExpiringSoon ? "text-orange-500" : "text-emerald-500"} />
-              <span className={`text-[11px] font-bold ${isExpiringSoon ? "text-orange-600" : "text-emerald-600"}`}>
-                Valid until: {paidUntil.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
-                {isExpiringSoon && " ⚠️"}
-              </span>
+        ) : (
+          <div className="bg-slate-50 rounded-xl p-3 space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500 font-bold">Subscription</span>
+              <div className="flex items-center gap-1.5">
+                {sub.tier && TIER_BADGE[sub.tier] ? (
+                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${TIER_BADGE[sub.tier].color}`}>
+                    {TIER_BADGE[sub.tier].label}
+                  </span>
+                ) : null}
+                {sub.lastPaidAmount ? (
+                  <span className="font-black text-slate-700">₹{sub.lastPaidAmount}</span>
+                ) : null}
+              </div>
             </div>
-          ) : (
-            <p className="text-[11px] text-red-500 font-bold">⚠️ Koi subscription active nahi</p>
-          )}
-          {sub.paymentNotes && (
-            <p className="text-[10px] text-slate-400 italic">{sub.paymentNotes}</p>
-          )}
-        </div>
+            {paidUntil ? (
+              <div className="flex items-center gap-1.5">
+                <Clock size={11} className={isExpiringSoon ? "text-orange-500" : "text-emerald-500"} />
+                <span className={`text-[11px] font-bold ${isExpiringSoon ? "text-orange-600" : "text-emerald-600"}`}>
+                  Valid until: {paidUntil.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                  {isExpiringSoon && " ⚠️"}
+                </span>
+              </div>
+            ) : (
+              <p className="text-[11px] text-red-500 font-bold">⚠️ Koi subscription active nahi</p>
+            )}
+            {sub.paymentNotes && (
+              <p className="text-[10px] text-slate-400 italic">{sub.paymentNotes}</p>
+            )}
+          </div>
+        )}
 
         {/* Student Join Link */}
         <div className="bg-violet-50/70 border border-violet-100 rounded-xl p-2.5 flex items-center gap-2">
@@ -184,13 +206,22 @@ function CoachingCard({
           </button>
         </div>
 
-        {/* Control — super admin opens this coaching's own batches/homework/fees panel directly */}
-        <button
-          onClick={onControl}
-          className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl text-xs font-black hover:from-indigo-500 hover:to-violet-500 active:scale-95 transition-all shadow-sm"
-        >
-          <Eye size={13} /> Coaching Control Kholo
-        </button>
+        {/* Control / Preview */}
+        {isExternal ? (
+          <button
+            onClick={onPreviewExternal}
+            className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 text-white rounded-xl text-xs font-black hover:from-sky-500 hover:to-indigo-500 active:scale-95 transition-all shadow-sm"
+          >
+            <Globe size={13} /> App Ke Andar Preview Kholo
+          </button>
+        ) : (
+          <button
+            onClick={onControl}
+            className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-xl text-xs font-black hover:from-indigo-500 hover:to-violet-500 active:scale-95 transition-all shadow-sm"
+          >
+            <Eye size={13} /> Coaching Control Kholo
+          </button>
+        )}
 
         {/* Actions */}
         <div className="grid grid-cols-2 gap-2">
@@ -255,10 +286,12 @@ export const CoachingSuperAdminPanel: React.FC<Props> = ({ adminUid, onBack }) =
   const [tab, setTab] = useState<Tab>("COACHINGS");
 
   // Form state
+  const [coachingMode, setCoachingMode] = useState<CoachingMode>("INTERNAL");
   const [form, setForm] = useState({
     name: "", code: "", emoji: "🏫", bannerColor: "#6366f1",
-    adminEmail: "", tagline: "", address: "", phone: "",
+    adminEmail: "", tagline: "", address: "", phone: "", externalAppUrl: "",
   });
+  const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
 
@@ -274,8 +307,9 @@ export const CoachingSuperAdminPanel: React.FC<Props> = ({ adminUid, onBack }) =
   const [adminRole, setAdminRole] = useState<"COACHING_ADMIN" | "COACHING_SUB_ADMIN">("COACHING_ADMIN");
   const [adminSaving, setAdminSaving] = useState(false);
 
-  // Coaching Control — super admin opens a coaching's own batches/homework/fees panel directly
+  // Coaching Control / External Preview
   const [controlCoaching, setControlCoaching] = useState<CoachingCentre | null>(null);
+  const [previewExternalCoaching, setPreviewExternalCoaching] = useState<CoachingCentre | null>(null);
 
   useEffect(() => {
     const unsub = subscribeToAllCoachings(
@@ -300,11 +334,45 @@ export const CoachingSuperAdminPanel: React.FC<Props> = ({ adminUid, onBack }) =
   }, []);
 
   const resetForm = () => {
-    setForm({ name: "", code: "", emoji: "🏫", bannerColor: "#6366f1", adminEmail: "", tagline: "", address: "", phone: "" });
+    setCoachingMode("INTERNAL");
+    setForm({ name: "", code: "", emoji: "🏫", bannerColor: "#6366f1", adminEmail: "", tagline: "", address: "", phone: "", externalAppUrl: "" });
+    setFormError("");
     setEditId(null);
   };
 
   const handleSave = async () => {
+    setFormError("");
+    if (coachingMode === "EXTERNAL_APP") {
+      if (!form.name.trim()) {
+        setFormError("Coaching ka naam zaroor daalein.");
+        return;
+      }
+      if (!form.externalAppUrl.trim()) {
+        setFormError("Dusre app ka coaching link zaroor daalein.");
+        return;
+      }
+      setSaving(true);
+      try {
+        const existing = editId ? coachings.find(c => c.id === editId) || null : null;
+        await saveExternalCoachingLink({
+          id: editId || undefined,
+          name: form.name.trim(),
+          externalAppUrl: form.externalAppUrl.trim(),
+          emoji: form.emoji === "🏫" && !editId ? "🌐" : form.emoji,
+          bannerColor: form.bannerColor,
+          createdBy: adminUid,
+          existing,
+        });
+        resetForm();
+        setTab("COACHINGS");
+      } catch (err: any) {
+        setFormError(err?.message || "Link save nahi ho saka. Sahi URL check karein.");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (!form.name.trim() || !form.code.trim()) return;
     setSaving(true);
     try {
@@ -313,6 +381,7 @@ export const CoachingSuperAdminPanel: React.FC<Props> = ({ adminUid, onBack }) =
         id,
         name: form.name.trim(),
         code: form.code.trim().toUpperCase().replace(/\s+/g, "_"),
+        coachingMode: "INTERNAL",
         emoji: form.emoji,
         bannerColor: form.bannerColor,
         adminEmail: form.adminEmail.trim().toLowerCase(),
@@ -337,11 +406,15 @@ export const CoachingSuperAdminPanel: React.FC<Props> = ({ adminUid, onBack }) =
   };
 
   const handleEdit = (c: CoachingCentre) => {
+    const mode: CoachingMode = c.coachingMode === "EXTERNAL_APP" || Boolean(c.externalAppUrl) ? "EXTERNAL_APP" : "INTERNAL";
+    setCoachingMode(mode);
+    setFormError("");
     setForm({
-      name: c.name, code: c.code, emoji: c.emoji || "🏫",
+      name: c.name, code: c.code, emoji: c.emoji || (mode === "EXTERNAL_APP" ? "🌐" : "🏫"),
       bannerColor: c.bannerColor || "#6366f1",
       adminEmail: c.adminEmail, tagline: c.tagline || "",
       address: c.address || "", phone: c.phone || "",
+      externalAppUrl: c.externalAppUrl || "",
     });
     setEditId(c.id);
     setTab("ADD");
@@ -538,6 +611,7 @@ service cloud.firestore {
                   onMarkPaid={() => setPaidModal({ coaching: c })}
                   onSuspend={() => handleSuspend(c)}
                   onControl={() => setControlCoaching(c)}
+                  onPreviewExternal={() => setPreviewExternalCoaching(c)}
                 />
               ))
             )}
@@ -551,6 +625,67 @@ service cloud.firestore {
               {editId ? "Coaching Edit Karo" : "Nayi Coaching Add Karo"}
             </h2>
 
+            {/* Mode Switcher: App Coaching vs External App (Name + Link) */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
+              <button
+                type="button"
+                onClick={() => { setCoachingMode("INTERNAL"); setFormError(""); }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                  coachingMode === "INTERNAL"
+                    ? "bg-white text-violet-700 shadow-sm"
+                    : "text-slate-500"
+                }`}
+              >
+                <Building2 size={14} /> App Coaching
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCoachingMode("EXTERNAL_APP");
+                  setFormError("");
+                  setForm(p => ({ ...p, emoji: p.emoji === "🏫" ? "🌐" : p.emoji }));
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                  coachingMode === "EXTERNAL_APP"
+                    ? "bg-white text-sky-700 shadow-sm"
+                    : "text-slate-500"
+                }`}
+              >
+                <Globe size={14} /> External App (Link)
+              </button>
+            </div>
+
+            {coachingMode === "EXTERNAL_APP" ? (
+              <div className="space-y-3">
+                <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-800 font-semibold">
+                  🌐 Dusre app ya website par chalne wali coaching ka sirf <b>Naam</b> aur <b>Link</b> daalein — student ko woh coaching isi app ke andar khuli dikhegi.
+                </div>
+                <label className="block">
+                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Coaching Ka Naam *</span>
+                  <input
+                    value={form.name}
+                    onChange={e => { setForm(p => ({ ...p, name: e.target.value })); if (formError) setFormError(""); }}
+                    placeholder="e.g. Khan Global Studies, PW Batch"
+                    className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm outline-none focus:border-sky-400"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">External Coaching App Link *</span>
+                  <input
+                    type="url"
+                    value={form.externalAppUrl}
+                    onChange={e => { setForm(p => ({ ...p, externalAppUrl: e.target.value })); if (formError) setFormError(""); }}
+                    placeholder="https://example-coaching.com/..."
+                    className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2.5 text-sm font-mono outline-none focus:border-sky-400"
+                  />
+                </label>
+                {formError && (
+                  <p className="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                    {formError}
+                  </p>
+                )}
+              </div>
+            ) : (
             <div className="space-y-3">
               <label className="block">
                 <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Coaching Name *</span>
@@ -632,23 +767,28 @@ service cloud.firestore {
                 </div>
               </div>
 
-              {/* Color picker */}
-              <div>
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Banner Color</span>
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {COLORS.map(c => (
-                    <button
-                      key={c}
-                      onClick={() => setForm(p => ({ ...p, bannerColor: c }))}
-                      className={`w-8 h-8 rounded-xl transition-all ${
-                        form.bannerColor === c ? "ring-2 ring-offset-1 ring-violet-500 scale-110" : ""
-                      }`}
-                      style={{ background: c }}
-                    />
-                  ))}
-                </div>
-              </div>
+                {coachingMode === "INTERNAL" && (
+                  <>
+                    {/* Color picker */}
+                    <div>
+                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider">Banner Color</span>
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        {COLORS.map(c => (
+                          <button
+                            key={c}
+                            onClick={() => setForm(p => ({ ...p, bannerColor: c }))}
+                            className={`w-8 h-8 rounded-xl transition-all ${
+                              form.bannerColor === c ? "ring-2 ring-offset-1 ring-violet-500 scale-110" : ""
+                            }`}
+                            style={{ background: c }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
             </div>
+            )}
 
             <div className="flex gap-3">
               <button
@@ -659,16 +799,55 @@ service cloud.firestore {
               </button>
               <button
                 onClick={handleSave}
-                disabled={!form.name.trim() || !form.code.trim() || saving}
-                className="flex-1 py-3 bg-violet-600 text-white font-bold rounded-2xl text-sm disabled:opacity-50 flex items-center justify-center gap-2"
+                disabled={
+                  saving ||
+                  !form.name.trim() ||
+                  (coachingMode === "INTERNAL" ? !form.code.trim() : !form.externalAppUrl.trim())
+                }
+                className={`flex-1 py-3 text-white font-bold rounded-2xl text-sm disabled:opacity-50 flex items-center justify-center gap-2 ${
+                  coachingMode === "EXTERNAL_APP" ? "bg-sky-600" : "bg-violet-600"
+                }`}
               >
                 {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : null}
-                {editId ? "Update" : "Create Coaching"}
+                {editId ? "Update" : coachingMode === "EXTERNAL_APP" ? "Save External Coaching" : "Create Coaching"}
               </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* ── External Coaching Preview Modal ── */}
+      {previewExternalCoaching && previewExternalCoaching.externalAppUrl && (
+        <div className="fixed inset-0 bg-slate-950 z-50 flex flex-col">
+          <div className="bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center gap-3 text-white">
+            <button
+              onClick={() => setPreviewExternalCoaching(null)}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <span className="text-xl">{previewExternalCoaching.emoji || "🌐"}</span>
+            <div className="flex-1 min-w-0">
+              <p className="font-black text-sm truncate">{previewExternalCoaching.name}</p>
+              <p className="text-[11px] text-slate-400 truncate">{previewExternalCoaching.externalAppUrl}</p>
+            </div>
+            <a
+              href={previewExternalCoaching.externalAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold flex items-center gap-1 shrink-0"
+            >
+              <ExternalLink size={12} /> Full Open
+            </a>
+          </div>
+          <iframe
+            src={previewExternalCoaching.externalAppUrl}
+            title={previewExternalCoaching.name}
+            className="w-full flex-1 border-0 bg-white"
+            allow="camera; microphone; fullscreen; clipboard-read; clipboard-write"
+          />
+        </div>
+      )}
 
       {/* ── Mark Paid Modal ── */}
       {paidModal && (

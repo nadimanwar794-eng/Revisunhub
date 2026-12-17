@@ -20,10 +20,13 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  ExternalLink,
+  Globe,
   IndianRupee,
   Loader2,
   MapPin,
   Phone,
+  RefreshCw,
   User,
   Users,
 } from "lucide-react";
@@ -31,6 +34,7 @@ import {
 interface Props {
   coachingId: string;
   coachingName?: string;
+  externalAppUrl?: string | null;
   studentUid: string;
   studentName: string;
   studentEmail?: string;
@@ -63,6 +67,7 @@ const getGrade = (marks: number | null, max: number) => {
 export const StudentCoachingPanel: React.FC<Props> = ({
   coachingId,
   coachingName,
+  externalAppUrl,
   studentUid,
   studentName,
   studentEmail,
@@ -79,10 +84,26 @@ export const StudentCoachingPanel: React.FC<Props> = ({
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<StudentTab>("OVERVIEW");
   const [openHomework, setOpenHomework] = useState(false);
+  const [iframeKey, setIframeKey] = useState(0);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
 
-  // Ensure student is synced into RTDB student roster on visit
+  const resolvedExternalUrl = useMemo(() => {
+    const candidate = coaching?.externalAppUrl || externalAppUrl || "";
+    if (!candidate) return "";
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(candidate.trim()) ? candidate.trim() : `https://${candidate.trim()}`);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.toString();
+      }
+      return "";
+    } catch {
+      return "";
+    }
+  }, [coaching?.externalAppUrl, externalAppUrl]);
+
+  // Ensure student is synced into RTDB student roster on visit (skip for pure external link coachings)
   useEffect(() => {
-    if (!coachingId || !studentUid) return;
+    if (!coachingId || !studentUid || resolvedExternalUrl || coachingId.startsWith("ext_")) return;
     void syncStudentToCoachingRtdb(coachingId, {
       uid: studentUid,
       name: studentName,
@@ -90,7 +111,7 @@ export const StudentCoachingPanel: React.FC<Props> = ({
       phone: studentPhone,
       rollNo: studentDisplayId,
     });
-  }, [coachingId, studentUid, studentName, studentEmail, studentPhone, studentDisplayId]);
+  }, [coachingId, studentUid, studentName, studentEmail, studentPhone, studentDisplayId, resolvedExternalUrl]);
 
   useEffect(() => {
     if (!coachingId) return;
@@ -198,9 +219,9 @@ export const StudentCoachingPanel: React.FC<Props> = ({
 
   const accent = coaching?.bannerColor || "#6366f1";
   const displayName = coaching?.name || coachingName || rtdbMeta?.name || "My Coaching";
-  const displayEmoji = coaching?.emoji || rtdbMeta?.emoji || "🏫";
+  const displayEmoji = coaching?.emoji || rtdbMeta?.emoji || (resolvedExternalUrl ? "🌐" : "🏫");
 
-  if (loading && !coaching && !rtdbMeta) {
+  if (loading && !coaching && !rtdbMeta && !resolvedExternalUrl) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
@@ -222,6 +243,88 @@ export const StudentCoachingPanel: React.FC<Props> = ({
               Wapas Jao
             </button>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (resolvedExternalUrl) {
+    let externalHost = resolvedExternalUrl;
+    try {
+      externalHost = new URL(resolvedExternalUrl).hostname.replace(/^www\./, "");
+    } catch {}
+
+    return (
+      <div className="fixed inset-0 z-40 flex flex-col bg-slate-950">
+        {/* Top Bar */}
+        <div className="bg-slate-900 border-b border-slate-800 px-3 py-2.5 flex items-center gap-2.5 text-white shrink-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 transition shrink-0"
+            >
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0"
+            style={{ background: `${accent}28` }}
+          >
+            {displayEmoji}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-black text-sm text-white truncate">{displayName}</h1>
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30 text-[9px] font-black shrink-0 inline-flex items-center gap-0.5">
+                <Globe size={9} /> App
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 truncate">{externalHost}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIframeLoaded(false);
+              setIframeKey((k) => k + 1);
+            }}
+            title="Reload Coaching Page"
+            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 active:scale-95 transition shrink-0"
+          >
+            <RefreshCw size={15} />
+          </button>
+          <a
+            href={resolvedExternalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-2.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0 active:scale-95 transition"
+          >
+            <ExternalLink size={13} />
+            <span>Full Open</span>
+          </a>
+        </div>
+
+        {/* Embedded App Surface */}
+        <div className="relative flex-1 bg-white">
+          {!iframeLoaded && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 text-white z-10 pointer-events-none gap-2.5 px-6 text-center">
+              <Loader2 className="w-8 h-8 animate-spin text-sky-400" />
+              <p className="text-xs font-bold text-slate-200">
+                {displayName} load ho raha hai...
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Agar site screen ke andar block kare, upar &quot;Full Open&quot; button dabaye
+              </p>
+            </div>
+          )}
+          <iframe
+            key={iframeKey}
+            src={resolvedExternalUrl}
+            title={displayName}
+            onLoad={() => setIframeLoaded(true)}
+            className="w-full h-full border-0 bg-white"
+            allow="camera; microphone; fullscreen; clipboard-read; clipboard-write"
+          />
         </div>
       </div>
     );

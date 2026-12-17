@@ -5,7 +5,7 @@ import {
 } from "firebase/firestore";
 import { ref, get as rtdbGet, set as rtdbSet, update as rtdbUpdate } from "firebase/database";
 import { db, rtdb } from "./firebase";
-import type { CoachingCentre, CoachingUserProfile } from "./coaching-types";
+import type { CoachingCentre, CoachingMode, CoachingUserProfile } from "./coaching-types";
 
 const sanitize = (obj: any): any => {
   if (obj === null || obj === undefined) return null;
@@ -24,10 +24,92 @@ const d = (path: string) => doc(db, path);
 export const generateCoachingId = () =>
   Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
+export const normalizeExternalCoachingUrl = (rawInput: string): string => {
+  const trimmed = (rawInput || "").trim();
+  if (!trimmed) {
+    throw new Error("Coaching ka valid link daalein.");
+  }
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) {
+    throw new Error("Yeh link safe nahi hai. https:// wala link daalein.");
+  }
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    throw new Error("Sahi coaching link daalein (jaise https://example.com).");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Sirf http:// ya https:// coaching link allowed hai.");
+  }
+  if (!parsed.hostname || (!parsed.hostname.includes(".") && parsed.hostname !== "localhost")) {
+    throw new Error("Sahi coaching website/app URL daalein.");
+  }
+  return parsed.toString();
+};
+
+const comparableUrl = (raw: string): string => {
+  try {
+    const u = new URL(/^https?:\/\//i.test(raw.trim()) ? raw.trim() : `https://${raw.trim()}`);
+    return `${u.origin}${u.pathname.replace(/\/+$/, "")}${u.search}`.toLowerCase();
+  } catch {
+    return (raw || "").trim().replace(/\/+$/, "").toLowerCase();
+  }
+};
+
 // ── COACHING CENTRES ─────────────────────────────────────────────────────────
 
 export const saveCoaching = async (c: CoachingCentre) => {
   await setDoc(d(`coachings/${c.id}`), sanitize(c));
+};
+
+export const saveExternalCoachingLink = async (params: {
+  id?: string;
+  name: string;
+  externalAppUrl: string;
+  emoji?: string;
+  bannerColor?: string;
+  createdBy?: string;
+  existing?: Partial<CoachingCentre> | null;
+}): Promise<CoachingCentre> => {
+  const cleanName = (params.name || "").trim();
+  if (!cleanName) {
+    throw new Error("Coaching ka naam daalein.");
+  }
+  const normalizedUrl = normalizeExternalCoachingUrl(params.externalAppUrl);
+  const id = params.id || `ext_${generateCoachingId()}`;
+  const slug = cleanName
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 14) || "COACHING";
+  const code = params.existing?.code || `EXT_${slug}`;
+  const now = new Date().toISOString();
+
+  const payload: CoachingCentre = {
+    id,
+    name: cleanName,
+    code,
+    coachingMode: "EXTERNAL_APP",
+    externalAppUrl: normalizedUrl,
+    emoji: params.emoji || params.existing?.emoji || "🌐",
+    bannerColor: params.bannerColor || params.existing?.bannerColor || "#6366f1",
+    adminEmail: params.existing?.adminEmail || "",
+    tagline: params.existing?.tagline || "External Coaching App",
+    address: params.existing?.address || "",
+    phone: params.existing?.phone || "",
+    subscription: params.existing?.subscription || {
+      status: "active",
+      monthlyAmount: 0,
+      assignedAt: now,
+    },
+    active: true,
+    locked: params.existing?.locked || false,
+    createdAt: params.existing?.createdAt || now,
+    createdBy: params.createdBy || params.existing?.createdBy || "admin",
+  };
+  await saveCoaching(payload);
+  return payload;
 };
 
 export const getCoaching = async (id: string): Promise<CoachingCentre | null> => {
@@ -43,17 +125,31 @@ export const deleteCoaching = async (id: string) => {
   await deleteDoc(d(`coachings/${id}`));
 };
 
-// Active coachings list for student picker (Firestore + RTDB coaching_homework fallback)
-export const getActiveCoachings = async (): Promise<{ id: string; name: string; emoji?: string }[]> => {
-  const byId = new Map<string, { id: string; name: string; emoji?: string }>();
+export interface ActiveCoachingSummary {
+  id: string;
+  name: string;
+  emoji?: string;
+  coachingMode?: CoachingMode;
+  externalAppUrl?: string;
+}
+
+// Active coachings list for student picker (Firestore + RTDB fallbacks)
+export const getActiveCoachings = async (): Promise<ActiveCoachingSummary[]> => {
+  const byId = new Map<string, ActiveCoachingSummary>();
   try {
     const snap = await getDocs(col('coachings'));
     snap.docs
-      .map(d => d.data() as CoachingCentre)
+      .map(docSnap => docSnap.data() as CoachingCentre)
       .filter(c => c && !c.locked && c.active !== false && c.subscription?.status !== 'suspended')
       .forEach(c => {
         if (c.id && c.name) {
-          byId.set(c.id, { id: c.id, name: c.name, emoji: c.emoji });
+          byId.set(c.id, {
+            id: c.id,
+            name: c.name,
+            emoji: c.emoji,
+            coachingMode: c.coachingMode,
+            externalAppUrl: c.externalAppUrl,
+          });
         }
       });
   } catch (err) {
@@ -68,12 +164,35 @@ export const getActiveCoachings = async (): Promise<{ id: string; name: string; 
         const id = raw?.id || key;
         const name = raw?.name;
         if (id && name && !byId.has(id)) {
-          byId.set(id, { id, name, emoji: raw?.emoji || '🏫' });
+          byId.set(id, { id, name, emoji: raw?.emoji || '🏫', coachingMode: 'INTERNAL' });
         }
       });
     }
   } catch (err) {
     console.warn("[coaching-firebase] RTDB coaching_homework read failed:", err);
+  }
+
+  try {
+    const extSnap = await rtdbGet(ref(rtdb, 'coaching_manager/external_coachings'));
+    if (extSnap.exists()) {
+      const val = extSnap.val() || {};
+      Object.entries(val).forEach(([key, raw]: [string, any]) => {
+        const id = raw?.coachingId || raw?.id || key;
+        const name = raw?.name;
+        const url = raw?.externalAppUrl || raw?.url;
+        if (id && name && url && !byId.has(id)) {
+          byId.set(id, {
+            id,
+            name,
+            emoji: raw?.emoji || '🌐',
+            coachingMode: 'EXTERNAL_APP',
+            externalAppUrl: url,
+          });
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("[coaching-firebase] RTDB external_coachings read failed:", err);
   }
 
   return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name));
@@ -156,10 +275,10 @@ export const parseCoachingJoinInput = (
   return { idOrCode: trimmed, isExplicitLink: false };
 };
 
-// Resolve a coaching by link, id, short code, or exact name from Firestore + RTDB
+// Resolve a coaching by link, id, short code, exact name, or external app URL from Firestore + RTDB
 export const resolveCoachingByLink = async (
   rawInput: string
-): Promise<{ id: string; name: string; emoji?: string }> => {
+): Promise<ActiveCoachingSummary> => {
   const parsed = parseCoachingJoinInput(rawInput);
   if (!parsed || !parsed.idOrCode) {
     throw new Error('Valid coaching link dalein.');
@@ -168,6 +287,7 @@ export const resolveCoachingByLink = async (
   const key = parsed.idOrCode.trim();
   const keyUpper = key.toUpperCase();
   const keyLower = key.toLowerCase();
+  const rawComparable = comparableUrl(rawInput);
 
   // 1. Try direct Firestore document by ID
   try {
@@ -181,14 +301,16 @@ export const resolveCoachingByLink = async (
       return {
         id: c.id || directSnap.id,
         name: c.name || parsed.nameHint || 'My Coaching',
-        emoji: c.emoji || '🏫',
+        emoji: c.emoji || (c.coachingMode === 'EXTERNAL_APP' ? '🌐' : '🏫'),
+        coachingMode: c.coachingMode,
+        externalAppUrl: c.externalAppUrl,
       };
     }
   } catch (err: any) {
     if (err?.message?.includes('locked') || err?.message?.includes('active nahi')) throw err;
   }
 
-  // 2. Scan Firestore coachings by id, short code, or exact coaching name
+  // 2. Scan Firestore coachings by id, short code, exact coaching name, or matching externalAppUrl
   try {
     const snap = await getDocs(col('coachings'));
     const docs = snap.docs.map(docSnap => ({ docId: docSnap.id, ...(docSnap.data() as CoachingCentre) }));
@@ -197,7 +319,8 @@ export const resolveCoachingByLink = async (
         c.id === key ||
         c.docId === key ||
         (c.code || '').trim().toUpperCase() === keyUpper ||
-        (c.name || '').trim().toLowerCase() === keyLower
+        (c.name || '').trim().toLowerCase() === keyLower ||
+        (Boolean(c.externalAppUrl) && comparableUrl(c.externalAppUrl || '') === rawComparable)
     );
     if (match) {
       if (match.locked) throw new Error('Yeh coaching abhi locked hai. Coaching admin se contact karein.');
@@ -207,14 +330,47 @@ export const resolveCoachingByLink = async (
       return {
         id: match.id || match.docId,
         name: match.name || parsed.nameHint || 'My Coaching',
-        emoji: match.emoji || '🏫',
+        emoji: match.emoji || (match.coachingMode === 'EXTERNAL_APP' ? '🌐' : '🏫'),
+        coachingMode: match.coachingMode,
+        externalAppUrl: match.externalAppUrl,
       };
     }
   } catch (err: any) {
     if (err?.message?.includes('locked') || err?.message?.includes('active nahi')) throw err;
   }
 
-  // 3. Fallback: RTDB coaching_homework/{id} or scan by id/name
+  // 3. Fallback: RTDB coaching_manager/external_coachings
+  try {
+    const extSnap = await rtdbGet(ref(rtdb, 'coaching_manager/external_coachings'));
+    if (extSnap.exists()) {
+      const val = extSnap.val() || {};
+      const entry = Object.entries(val).find(([k, raw]: [string, any]) => {
+        if (!raw) return false;
+        const u = raw.externalAppUrl || raw.url || '';
+        return (
+          k === key ||
+          raw.id === key ||
+          raw.coachingId === key ||
+          (raw.name || '').trim().toLowerCase() === keyLower ||
+          (Boolean(u) && comparableUrl(u) === rawComparable)
+        );
+      });
+      if (entry) {
+        const [k, raw]: [string, any] = entry;
+        return {
+          id: raw?.coachingId || raw?.id || k,
+          name: raw?.name || parsed.nameHint || 'External Coaching',
+          emoji: raw?.emoji || '🌐',
+          coachingMode: 'EXTERNAL_APP',
+          externalAppUrl: raw?.externalAppUrl || raw?.url,
+        };
+      }
+    }
+  } catch {
+    // Ignore RTDB fallback errors
+  }
+
+  // 4. Fallback: RTDB coaching_homework/{id} or scan by id/name
   try {
     const directRtdb = await rtdbGet(ref(rtdb, `coaching_homework/${key}`));
     if (directRtdb.exists()) {
@@ -223,6 +379,7 @@ export const resolveCoachingByLink = async (
         id: val.id || key,
         name: val.name || parsed.nameHint || 'My Coaching',
         emoji: val.emoji || '🏫',
+        coachingMode: 'INTERNAL',
       };
     }
 
@@ -244,6 +401,7 @@ export const resolveCoachingByLink = async (
           id: raw?.id || k,
           name: raw?.name || parsed.nameHint || 'My Coaching',
           emoji: raw?.emoji || '🏫',
+          coachingMode: 'INTERNAL',
         };
       }
     }
