@@ -189,17 +189,41 @@ with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf
     }
   });
 
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true });
+  });
+
   if (!IS_PROD) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      configFile: path.resolve(__dirname, 'artifacts/iic-study-app-replit/vite.config.ts'),
-      server: {
-        middlewareMode: true,
-        hmr: false,
-      },
-      appType: 'spa',
+    let viteReadyPromise: Promise<any> | null = null;
+    const getVite = () => {
+      if (!viteReadyPromise) {
+        viteReadyPromise = import('vite').then(({ createServer: createViteServer }) =>
+          createViteServer({
+            configFile: path.resolve(__dirname, 'artifacts/iic-study-app-replit/vite.config.ts'),
+            server: {
+              middlewareMode: true,
+              hmr: false,
+            },
+            appType: 'spa',
+          })
+        );
+      }
+      return viteReadyPromise;
+    };
+
+    // Start warming Vite immediately in background without delaying port 3000 binding
+    getVite().catch((err) => {
+      console.error('[NSTA Server] Vite initialization error:', err);
     });
-    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await getVite();
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'artifacts/iic-study-app-replit/dist/public');
     app.use(express.static(distDir));
