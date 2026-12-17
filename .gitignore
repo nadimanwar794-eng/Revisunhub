@@ -7,7 +7,10 @@ dist/
 .vite-temp/
 android/
 apk-output/
+apk-release/
 resources/
+mobile/android-web-shell/
+.aistudio/
 public/assets/aistudio/
 attached_assets/
 Nsa.zip

@@ -58,6 +58,10 @@ interface Props {
   /** Called before starting a Revision Hub MCQ session; call confirm() to proceed */
   onBeforeMcqOpen?: (confirm: () => void) => void;
   autoStartMcq?: boolean;
+  /** When true, forces RevisionHubV2 into Lite mode (e.g. Ultra user switched to Lite tab) */
+  forceLiteMode?: boolean;
+  /** Optional callback for Ultra users in Lite mode to switch back to Pro mode */
+  onSwitchToPro?: () => void;
 }
 
 type ActiveTab = 'daily' | 'results';
@@ -209,18 +213,23 @@ function groupBySubjectChapter(items: WeakBucket[], allTracked: WeakBucket[] = [
 // ─────────────────────────────────────────────────────────────
 
 export const RevisionHubV2: React.FC<Props> = (props) => {
-  const { user, settings, onBack, onOpenChapter, onOpenMcq, onTabChange, onNavigateContent, onUpdateUser, hideHeader = false, onMcqAnswer, autoStartMcq } = props;
+  const { user, settings, onBack, onOpenChapter, onOpenMcq, onTabChange, onNavigateContent, onUpdateUser, hideHeader = false, onMcqAnswer, autoStartMcq, forceLiteMode = false, onSwitchToPro } = props;
   const revisionConfig = settings?.revisionConfig;
-  const isPro = useMemo(() => isRevisionHubPro(user), [user]);
+  const hasProAccess = useMemo(() => isRevisionHubPro(user), [user]);
+  const isPro = useMemo(() => (forceLiteMode ? false : hasProAccess), [forceLiteMode, hasProAccess]);
   const isLiteMode = !isPro;
 
   const openProUpgrade = useCallback(() => {
+    if (hasProAccess && onSwitchToPro) {
+      onSwitchToPro();
+      return;
+    }
     if (onTabChange) {
       onTabChange('STORE');
     } else {
       toast.info('Revision Notes sirf Revision Hub Pro (Ultra Plan) mein milte hain!');
     }
-  }, [onTabChange]);
+  }, [hasProAccess, onSwitchToPro, onTabChange]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('daily');
   const [dueItems, setDueItems] = useState<WeakBucket[]>([]);
@@ -1608,7 +1617,7 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                   onClick={openProUpgrade}
                   className="shrink-0 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[10px] font-black shadow-sm active:scale-95 transition flex items-center gap-1"
                 >
-                  <Crown size={11} /> Pro Lo
+                  <Crown size={11} /> {hasProAccess && onSwitchToPro ? 'Pro Mode' : 'Pro Lo'}
                 </button>
               </div>
             )}

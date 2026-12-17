@@ -41,6 +41,12 @@ if (!isNativeApp()) {
     },
   });
   registerSwUpdater(updateSW);
+} else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((reg) => {
+      void reg.unregister();
+    });
+  }).catch(() => {});
 }
 
 // Request persistent storage so the browser does NOT auto-evict

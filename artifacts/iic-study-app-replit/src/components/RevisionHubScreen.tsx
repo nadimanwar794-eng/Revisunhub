@@ -31,6 +31,14 @@ import McqQuestionNavigator from './McqQuestionNavigator';
 import { hapticMedium } from '../utils/haptic';
 import { getMcqStatements } from '../utils/mcqStructure';
 import { extractStatements } from '../utils/mcqParser';
+import {
+  loadBankManifest,
+  loadCustomZipBank,
+  preloadDefaultBankForClass,
+  getCachedDefaultLessons,
+  getManifestStatsForClass,
+  DEFAULT_BANK_UPDATED_EVENT,
+} from '../services/defaultQuestionBank';
 
 type HubTab = 'MCQ' | 'REVISION' | 'PERFORMANCE';
 
@@ -56,6 +64,7 @@ interface Props {
   appLogo?: string;
   onRestoreBottomNav?: (explicitState?: boolean) => void;
   isBottomNavVisible?: boolean;
+  activeBoard?: string;
 }
 
 const TABS: { id: HubTab; label: string; icon: React.ReactNode }[] = [
@@ -100,12 +109,25 @@ const TIER_STYLES: Record<string, { bg: string; text: string; label: string }> =
 export const RevisionHubScreen: React.FC<Props> = ({
   user, settings, onBack, onTabChange, onNavigateContent, onUpdateUser, onMcqAnswer, onSendToMcqCommunity,
   initialLessonTitle, autoStartMcq,
-  appName, appLogo, onRestoreBottomNav, isBottomNavVisible
+  appName, appLogo, onRestoreBottomNav, isBottomNavVisible, activeBoard
 }) => {
   const theme = useAppTheme();
   const primary = theme.primary || '#6366f1';
-  const isPro = isRevisionHubPro(user);
+  const hasProAccess = isRevisionHubPro(user);
+  const [hubMode, setHubMode] = useState<'PRO' | 'LITE'>(() => (hasProAccess ? 'PRO' : 'LITE'));
+  useEffect(() => {
+    if (!hasProAccess) setHubMode('LITE');
+  }, [hasProAccess]);
+  const isPro = hasProAccess && hubMode === 'PRO';
   const isLite = !isPro;
+  const [liteBoard, setLiteBoard] = useState<'ALL' | 'CBSE' | 'BSEB'>(() => {
+    const b = String(activeBoard || (user as any)?.board || '').trim().toUpperCase();
+    if (b === 'BSEB') return 'BSEB';
+    if (b === 'CBSE' || b === 'NCERT_EN' || b === 'NCERT_HI' || b === 'NCERT') return 'CBSE';
+    return 'ALL';
+  });
+  const [liteLoading, setLiteLoading] = useState(false);
+  const [bankVersion, setBankVersion] = useState(0);
   const [activeTab, setActiveTab]           = useState<HubTab>(autoStartMcq ? 'REVISION' : 'MCQ');
   const [showTopBar, setShowTopBar]                 = useState(true);
   const [localBottomNavVisible, setLocalBottomNavVisible] = useState(false);
@@ -165,11 +187,43 @@ export const RevisionHubScreen: React.FC<Props> = ({
   } | null>(null);
   const [pendingLesson, setPendingLesson] = useState<any | null>(null);
 
-  // Subscribe to mcq_lessons from Firebase
+  // Subscribe to mcq_lessons from Firebase (used in Revision Hub Pro)
   useEffect(() => {
     const unsub = subscribeMcqLessons((lessons) => setAllLessons(lessons));
     return unsub;
   }, []);
+
+  // Load default question bank manifest + custom ZIP bank for Revision Hub Lite
+  useEffect(() => {
+    const onUpdated = () => setBankVersion(v => v + 1);
+    window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onUpdated);
+    Promise.all([loadBankManifest(), loadCustomZipBank()])
+      .then(() => setBankVersion(v => v + 1))
+      .catch(() => {});
+    return () => window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onUpdated);
+  }, []);
+
+  // Preload default bank JSON files when a class (6-12) is opened in Revision Hub Lite
+  useEffect(() => {
+    if (!isLite || !mcqSelectedClass || !CLASSES.includes(mcqSelectedClass)) {
+      setLiteLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLiteLoading(true);
+    const boardParam = liteBoard === 'ALL' ? null : liteBoard;
+    preloadDefaultBankForClass(mcqSelectedClass, boardParam, settings)
+      .then(() => {
+        if (!cancelled) {
+          setBankVersion(v => v + 1);
+          setLiteLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiteLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [isLite, mcqSelectedClass, liteBoard, settings]);
 
   // Auto-navigate: when opened from Routine/DailyEvent with a lessonTitle,
   // coins are already paid by the caller — just select the lesson directly.
@@ -182,6 +236,7 @@ export const RevisionHubScreen: React.FC<Props> = ({
     );
     if (!lesson) return;
     autoNavigatedRef.current = true;
+    if (hasProAccess) setHubMode('PRO');
     setActiveTab('MCQ');
     setMcqSelectedClass(lesson.classLevel || null);
     setMcqSelectedSubject(lesson.subject || null);
@@ -203,19 +258,37 @@ export const RevisionHubScreen: React.FC<Props> = ({
     return lesson.mcqs.filter(isRealTopicMcq);
   };
 
-  // Only include lessons that actually have Revision Hub MCQs (> 0).
-  // Chapters/lessons with 0 MCQs (Pending / Coming Soon) are completely hidden.
+  // Default Question Bank lessons (used strictly in Revision Hub Lite)
+  const liteBankLessons = useMemo(() => {
+    if (!isLite) return [];
+    const targetClass = mcqSelectedClass && CLASSES.includes(mcqSelectedClass) ? mcqSelectedClass : undefined;
+    if (!targetClass) return [];
+    const boardParam = liteBoard === 'ALL' ? null : liteBoard;
+    const raw = getCachedDefaultLessons(targetClass, boardParam);
+    return raw.map((l) => ({
+      id: l.id,
+      lessonTitle: `[${l.board}] ${l.lessonTitle}`,
+      classLevel: l.classLevel,
+      subject: l.subjectLabel,
+      board: l.board,
+      mcqs: l.questions,
+      topics: Array.from(new Set(l.questions.map((q: any) => String(q.topic || '').trim()).filter(Boolean))),
+      isDefaultBank: true,
+    }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLite, mcqSelectedClass, liteBoard, bankVersion]);
+
+  // Pro uses ONLY Firebase manual mcq_lessons (old behavior);
+  // Lite uses ONLY Default Question Bank + Custom ZIP Bank.
   const hubLessons = useMemo(
-    () => allLessons.filter(l => {
+    () => (isLite ? liteBankLessons : allLessons).filter(l => {
       if (!l.lessonTitle || !String(l.lessonTitle).trim()) return false;
       return getValidMcqs(l).length > 0;
     }),
-    [allLessons],
+    [isLite, liteBankLessons, allLessons],
   );
 
-  // Subjects are derived purely from lessons that actually exist in Firebase
-  // for the selected class — no hardcoded subject list, so a subject only
-  // ever shows up once real notes/MCQ content has been added for it.
+  // Subjects derived from active mode's lessons
   const mcqSubjects = useMemo(() => {
     if (!mcqSelectedClass) return [];
     const names = Array.from(
@@ -231,12 +304,29 @@ export const RevisionHubScreen: React.FC<Props> = ({
   }, [mcqSelectedClass, hubLessons]);
 
   // Lessons available for current class + subject
-  const subjectLessons = hubLessons.filter(
-    l => l.classLevel === mcqSelectedClass && (
-      l.subject === mcqSelectedSubject ||
-      isSubjectMatch(l.subject, mcqSelectedSubject, mcqSelectedClass, settings)
-    )
-  );
+  const subjectLessons = useMemo(() => {
+    const list = hubLessons.filter(
+      l => l.classLevel === mcqSelectedClass && (
+        isLite
+          ? l.subject === mcqSelectedSubject
+          : (
+              l.subject === mcqSelectedSubject ||
+              isSubjectMatch(l.subject, mcqSelectedSubject, mcqSelectedClass, settings)
+            )
+      )
+    );
+    if (!isLite) return list;
+    return [...list].sort((a, b) => {
+      const ma = String(a.lessonTitle || '').match(/Ch\s*(\d+)/i);
+      const mb = String(b.lessonTitle || '').match(/Ch\s*(\d+)/i);
+      if (ma && mb) {
+        const na = parseInt(ma[1], 10);
+        const nb = parseInt(mb[1], 10);
+        if (na !== nb) return na - nb;
+      }
+      return String(a.lessonTitle || '').localeCompare(String(b.lessonTitle || ''));
+    });
+  }, [hubLessons, mcqSelectedClass, mcqSelectedSubject, isLite, settings]);
 
   // MCQs from the selected lesson — only real topic-wise MCQs.
   // Excludes blank-topic MCQs and "General" MCQs (page-synced content).
@@ -580,6 +670,21 @@ export const RevisionHubScreen: React.FC<Props> = ({
     onBack();
   };
 
+  const handleSwitchHubMode = (nextMode: 'PRO' | 'LITE') => {
+    if (nextMode === hubMode) return;
+    if (nextMode === 'PRO' && !hasProAccess) {
+      onTabChange('STORE');
+      return;
+    }
+    try { playSoundClick(); } catch (_) {}
+    setHubMode(nextMode);
+    setMcqSelectedClass(null);
+    setMcqSelectedSubject(null);
+    setMcqSelectedLesson(null);
+    setShowMonthlySheet(false);
+    resetSession();
+  };
+
   const titleText =
     sessionDone   ? 'Session Results'                        :
     sessionActive ? `Q${sessionQIndex + 1} / ${sessionMcqs.length}` :
@@ -612,19 +717,29 @@ export const RevisionHubScreen: React.FC<Props> = ({
               {sessionActive
                 ? `Topic: ${currentQ?.topic || 'Topic Practice'}`
                 : (mcqSelectedClass && activeTab === 'MCQ')
-                  ? 'MCQ Practice'
+                  ? (isLite ? 'Default MCQ Bank Practice' : 'MCQ Practice')
                   : isPro
-                    ? 'Pro · MCQ · Revision Notes · Performance'
-                    : 'Lite · Weak Topics & MCQ (No Notes)'}
+                    ? 'Pro · Manual MCQs · Revision Notes · Performance'
+                    : 'Lite · Default Question Bank MCQs (No Notes)'}
             </p>
           </div>
 
           <div className="flex items-center gap-2">
             {!sessionActive && !sessionDone && (
-              isPro ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-purple-100 text-purple-700 border border-purple-200 shrink-0">
-                  <Crown size={11} /> PRO
-                </span>
+              hasProAccess ? (
+                <button
+                  type="button"
+                  onClick={() => handleSwitchHubMode(isPro ? 'LITE' : 'PRO')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black border active:scale-95 transition shrink-0 ${
+                    isPro
+                      ? 'bg-purple-100 text-purple-700 border-purple-200 hover:bg-purple-200/70'
+                      : 'bg-cyan-50 text-cyan-700 border-cyan-200 hover:bg-cyan-100'
+                  }`}
+                  title={isPro ? 'Switch to Revision Hub Lite (Default MCQ Bank)' : 'Switch to Revision Hub Pro'}
+                >
+                  {isPro ? <Crown size={11} /> : <Zap size={11} />}
+                  <span>{isPro ? 'PRO · Switch Lite' : 'LITE · Switch Pro'}</span>
+                </button>
               ) : (
                 <button
                   type="button"
@@ -675,6 +790,38 @@ export const RevisionHubScreen: React.FC<Props> = ({
         >
           <ArrowLeft size={16} className="text-white" />
         </button>
+      )}
+
+      {/* ── Ultra / Admin Mode Switcher (Pro ⇄ Lite) ── */}
+      {showTopBar && !sessionActive && !sessionDone && hasProAccess && (
+        <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 shrink-0">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-200/70 max-w-md mx-auto">
+            <button
+              type="button"
+              onClick={() => handleSwitchHubMode('PRO')}
+              className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1.5 transition-all ${
+                isPro
+                  ? 'bg-white text-purple-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <Crown size={12} />
+              <span>Pro (My MCQs & Notes)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchHubMode('LITE')}
+              className={`py-1.5 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1.5 transition-all ${
+                isLite
+                  ? 'bg-white text-cyan-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <Zap size={12} />
+              <span>Lite (MCQ Bank)</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* ── Tabs (hidden during session / results, and hidden when showTopBar is false) ── */}
@@ -1044,9 +1191,11 @@ export const RevisionHubScreen: React.FC<Props> = ({
               };
 
               const ClassBtn = ({ c }: { c: string }) => {
-                const subjCount = new Set(
-                  hubLessons.filter(l => l.classLevel === c && l.subject).map(l => l.subject as string),
-                ).size;
+                const subjCount = isLite
+                  ? Object.keys(getManifestStatsForClass(c, liteBoard === 'ALL' ? null : liteBoard).bySubject || {}).length
+                  : new Set(
+                      hubLessons.filter(l => l.classLevel === c && l.subject).map(l => l.subject as string),
+                    ).size;
                 const isBoard = boardClasses.includes(c);
                 return (
                   <button
@@ -1073,6 +1222,25 @@ export const RevisionHubScreen: React.FC<Props> = ({
 
               return (
                 <>
+                  {isLite && (
+                    <div className="flex items-center justify-center gap-1.5 pb-1">
+                      {(['ALL', 'CBSE', 'BSEB'] as const).map((b) => (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => setLiteBoard(b)}
+                          className={`px-3 py-1 rounded-full text-[10px] font-black border transition-all ${
+                            liteBoard === b
+                              ? 'text-white border-transparent shadow-xs'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                          style={liteBoard === b ? { background: primary } : undefined}
+                        >
+                          {b === 'ALL' ? '🌐 All Boards' : b === 'CBSE' ? '📘 CBSE (EN)' : '🟠 BSEB (HI)'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {/* Row 1: Class 6-9 (4 columns) */}
                   <div className="grid grid-cols-4 gap-2">
                     {['6','7','8','9'].map(c => <ClassBtn key={c} c={c} />)}
@@ -1082,50 +1250,52 @@ export const RevisionHubScreen: React.FC<Props> = ({
                     {['10','11','12'].map(c => <ClassBtn key={c} c={c} />)}
                   </div>
 
-                  {/* Competition card — matches home page big banner style */}
-                  <button
-                    onClick={() => setMcqSelectedClass('COMPETITION')}
-                    className="w-full relative overflow-hidden rounded-2xl text-left active:scale-[0.99] transition-all group"
-                    style={_cmp3D ? {
-                      background: _cmpBg,
-                      border: `2px solid ${_cmpBdr}`,
-                      boxShadow: `0 1px 0 rgba(255,255,255,0.85) inset, 0 4px 0 ${_cmpBdr}bb, 0 7px 18px ${_cmpBdr}28`,
-                      transform: 'translateY(-1px)',
-                    } : {
-                      background: _cmpBg,
-                      border: `2px solid ${_cmpBdr}`,
-                      boxShadow: _isDark ? `0 4px 20px ${_cmpBdr}20` : '0 2px 10px rgba(0,0,0,0.06)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between px-4 py-4">
-                      <div className="flex-1 min-w-0 pr-2">
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0"
-                            style={{
-                              background: `${_cmpBdr}18`,
-                              color: _cmpBdr,
-                              border: `1px solid ${_cmpBdr}35`
-                            }}
-                          >
-                            Competitive Mode
+                  {/* Competition card — only shown in Pro mode (admin manual Competition MCQs) */}
+                  {!isLite && (
+                    <button
+                      onClick={() => setMcqSelectedClass('COMPETITION')}
+                      className="w-full relative overflow-hidden rounded-2xl text-left active:scale-[0.99] transition-all group"
+                      style={_cmp3D ? {
+                        background: _cmpBg,
+                        border: `2px solid ${_cmpBdr}`,
+                        boxShadow: `0 1px 0 rgba(255,255,255,0.85) inset, 0 4px 0 ${_cmpBdr}bb, 0 7px 18px ${_cmpBdr}28`,
+                        transform: 'translateY(-1px)',
+                      } : {
+                        background: _cmpBg,
+                        border: `2px solid ${_cmpBdr}`,
+                        boxShadow: _isDark ? `0 4px 20px ${_cmpBdr}20` : '0 2px 10px rgba(0,0,0,0.06)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between px-4 py-4">
+                        <div className="flex-1 min-w-0 pr-2">
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shrink-0"
+                              style={{
+                                background: `${_cmpBdr}18`,
+                                color: _cmpBdr,
+                                border: `1px solid ${_cmpBdr}35`
+                              }}
+                            >
+                              Competitive Mode
+                            </span>
+                          </div>
+                          <h3 className="text-[22px] font-black leading-tight mb-1" style={{ color: _isDark ? '#f8fafc' : theme.textPrimary || '#1e293b' }}>Govt. Exams</h3>
+                          <div className="mb-3 flex items-center flex-wrap gap-1.5">
+                            <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${_isDark ? 'bg-white/10 border border-white/10 text-slate-300' : 'bg-slate-100/90 border border-slate-200/60 text-slate-700'}`}>
+                              📚 7 Books
+                            </span>
+                            <span className="text-[10px] font-medium" style={{ color: _isDark ? '#94a3b8' : theme.textSecondary || '#64748b' }}>SSC · UPSC · Railway · Police</span>
+                          </div>
+                          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-black text-white shadow-xs group-hover:translate-x-0.5 transition-transform" style={{ background: theme.btnGrad || _cmpBdr }}>
+                            <span>Tap to open</span>
+                            <span>→</span>
                           </span>
                         </div>
-                        <h3 className="text-[22px] font-black leading-tight mb-1" style={{ color: _isDark ? '#f8fafc' : theme.textPrimary || '#1e293b' }}>Govt. Exams</h3>
-                        <div className="mb-3 flex items-center flex-wrap gap-1.5">
-                          <span className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${_isDark ? 'bg-white/10 border border-white/10 text-slate-300' : 'bg-slate-100/90 border border-slate-200/60 text-slate-700'}`}>
-                            📚 7 Books
-                          </span>
-                          <span className="text-[10px] font-medium" style={{ color: _isDark ? '#94a3b8' : theme.textSecondary || '#64748b' }}>SSC · UPSC · Railway · Police</span>
-                        </div>
-                        <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-[11px] font-black text-white shadow-xs group-hover:translate-x-0.5 transition-transform" style={{ background: theme.btnGrad || _cmpBdr }}>
-                          <span>Tap to open</span>
-                          <span>→</span>
-                        </span>
+                        <div className="text-[52px] leading-none shrink-0 select-none group-hover:scale-105 transition-transform">🏛️</div>
                       </div>
-                      <div className="text-[52px] leading-none shrink-0 select-none group-hover:scale-105 transition-transform">🏛️</div>
-                    </div>
-                  </button>
+                    </button>
+                  )}
                 </>
               );
             })()}
@@ -1135,10 +1305,34 @@ export const RevisionHubScreen: React.FC<Props> = ({
         {/* MCQ → Subject Selection */}
         {activeTab === 'MCQ' && mcqSelectedClass && !mcqSelectedSubject && !sessionActive && !sessionDone && (
           <div className="p-4 space-y-2">
+            {isLite && (
+              <div className="flex items-center justify-center gap-1.5 pb-1">
+                {(['ALL', 'CBSE', 'BSEB'] as const).map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    onClick={() => setLiteBoard(b)}
+                    className={`px-3 py-1 rounded-full text-[10px] font-black border transition-all ${
+                      liteBoard === b
+                        ? 'text-white border-transparent shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                    style={liteBoard === b ? { background: primary } : undefined}
+                  >
+                    {b === 'ALL' ? '🌐 All Boards' : b === 'CBSE' ? '📘 CBSE (EN)' : '🟠 BSEB (HI)'}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="text-[11px] font-black uppercase tracking-widest text-center py-2 text-slate-400">
               Subject Choose Karein
             </p>
-            {mcqSubjects.length === 0 ? (
+            {isLite && liteLoading && mcqSubjects.length === 0 ? (
+              <div className="text-center py-14 space-y-3">
+                <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-slate-600 font-bold text-sm">Class {mcqSelectedClass} Question Bank load ho raha hai…</p>
+              </div>
+            ) : mcqSubjects.length === 0 ? (
               <div className="text-center py-14">
                 <div className="text-5xl mb-3">📭</div>
                 <p className="text-slate-700 font-bold">Is class mein abhi koi Revision MCQ available nahi hai</p>
@@ -1330,6 +1524,8 @@ export const RevisionHubScreen: React.FC<Props> = ({
             hideHeader={true}
             onMcqAnswer={onMcqAnswer}
             autoStartMcq={autoStartMcq}
+            forceLiteMode={isLite}
+            onSwitchToPro={hasProAccess ? () => handleSwitchHubMode('PRO') : undefined}
           />
         )}
 

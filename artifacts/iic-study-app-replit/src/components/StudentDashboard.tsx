@@ -405,9 +405,6 @@ import { getActiveCoachings, getCoachingUserProfile, syncStudentToCoachingRtdb, 
 import {
   loadBankManifest,
   preloadDefaultBankForClass,
-  getCachedDefaultLessons,
-  defaultLessonsToLucentEntries,
-  getManifestStatsForClass,
   DEFAULT_BANK_UPDATED_EVENT,
 } from '../services/defaultQuestionBank';
 
@@ -10741,27 +10738,7 @@ export const StudentDashboard: React.FC<Props> = ({
         })
         .sort((a, b) => (a.lessonTitle || '').localeCompare(b.lessonTitle || ''));
 
-      const defaultEntries = defaultLessonsToLucentEntries(
-        getCachedDefaultLessons(String(cv), _curBoard, sv.id),
-        _curBoard
-      )
-        .map(e => ({ ...e, subject: sv.id }))
-        .sort((a, b) => {
-          const ma = String(a.lessonTitle || '').match(/Ch\s*(\d+)/i);
-          const mb = String(b.lessonTitle || '').match(/Ch\s*(\d+)/i);
-          if (ma && mb) {
-            const na = parseInt(ma[1], 10);
-            const nb = parseInt(mb[1], 10);
-            if (na !== nb) return na - nb;
-          }
-          return (a.lessonTitle || '').localeCompare(b.lessonTitle || '');
-        });
-
-      const seenAdminIds = new Set(adminFiltered.map(x => x.id));
-      const classLessons = [
-        ...adminFiltered,
-        ...defaultEntries.filter(d => !seenAdminIds.has(d.id)),
-      ];
+      const classLessons = [...adminFiltered];
 
       return (
         <div className={`flex-1 flex flex-col min-h-0 ${isDarkMode ? 'bg-slate-900' : 'bg-slate-50'}`}>
@@ -14627,12 +14604,9 @@ export const StudentDashboard: React.FC<Props> = ({
               const currentClassLessons = ((settings?.lucentNotes || []) as LucentNoteEntry[]).filter(
                 n => String(n.classLevel) === currentSelectedClass && (n.board === _board || !n.board)
               );
-              const defaultClassBankStats = !isCompetitionSelected
-                ? getManifestStatsForClass(currentSelectedClass, _board)
-                : { lessonCount: 0, mcqCount: 0, bySubject: {} };
-              const classLessonCount = currentClassLessons.length + defaultClassBankStats.lessonCount;
+              const classLessonCount = currentClassLessons.length;
 
-              let classMcqCount = defaultClassBankStats.mcqCount;
+              let classMcqCount = 0;
               currentClassLessons.forEach((l: any) => {
                 (l.pages || []).forEach((p: any) => {
                   if (Array.isArray(p.mcqs)) classMcqCount += p.mcqs.length;
@@ -15272,7 +15246,7 @@ export const StudentDashboard: React.FC<Props> = ({
                                           {_isRevPro ? 'Revision Hub Pro' : 'Revision Hub Lite'}
                                         </h4>
                                         <p className="text-[11px] mt-0.5 font-medium leading-tight" style={{ color: isDarkMode ? '#94a3b8' : tierTheme.textSecondary || '#64748b' }}>
-                                          {_isRevPro ? 'Full Revision Notes + Spaced Repetition' : 'Weak Topic Finder & MCQ Drill (No Notes)'}
+                                          {_isRevPro ? 'Full Notes + Pro & Lite MCQ Bank' : 'Default MCQ Bank & Weak Topic Drill'}
                                         </p>
                                       </div>
                                     </div>
@@ -15298,7 +15272,7 @@ export const StudentDashboard: React.FC<Props> = ({
                                           📝 Revision Notes
                                         </span>
                                         <span className="px-2 py-0.5 rounded-lg font-bold" style={{ background: themeChipBg, border: `1px solid ${themeChipBorder}`, color: themeChipText }}>
-                                          🎯 Weak Area Drill
+                                          ⚡ Lite MCQ Switch
                                         </span>
                                       </>
                                     ) : (
@@ -28919,6 +28893,7 @@ RULES:
         <RevisionHubScreen
           user={user}
           settings={settings}
+          activeBoard={activeSessionBoard || (user as any)?.board || 'ALL'}
           initialLessonTitle={initialRevisionLessonTitle}
           autoStartMcq={initialRevisionAutoStartMcq}
           onBack={() => {
@@ -33168,7 +33143,7 @@ RULES:
                         const userDiamonds = typeof freshU.diamonds === 'number' ? freshU.diamonds : (user.diamonds ?? 0);
                         if (userDiamonds < diamondCostOnly) {
                           setCoinGate(null);
-                          onOpenStore?.();
+                          onTabChange('STORE');
                           return;
                         }
                         const contentKey = pageInfo?.pageLabel || reason;
@@ -33454,7 +33429,7 @@ RULES:
                       const userDiamonds = typeof freshU.diamonds === 'number' ? freshU.diamonds : (user.diamonds ?? 0);
                       if (userDiamonds < diamondCost) {
                         setCoinGate(null);
-                        onOpenStore?.();
+                        onTabChange('STORE');
                         return;
                       }
 

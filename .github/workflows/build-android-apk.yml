@@ -26,6 +26,11 @@ on:
         required: false
         default: true
         type: boolean
+      bundle_offline:
+        description: 'Bundle full 48MB web assets inside APK (false = fast auto-updating live-URL APK)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -82,7 +87,17 @@ jobs:
       - name: Install Dependencies
         run: bun install || npm install --legacy-peer-deps
 
-      - name: Build Web App
+      - name: Prepare Lightweight Live-URL Shell
+        if: github.event.inputs.bundle_offline != 'true'
+        env:
+          CAPACITOR_SERVER_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://nsta20-xi.vercel.app' }}
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://nsta20-xi.vercel.app' }}
+        run: |
+          node scripts/prepare-android-shell.mjs
+          test -f mobile/android-web-shell/offline.html
+
+      - name: Build Full Offline Web Bundle (Optional)
+        if: github.event.inputs.bundle_offline == 'true'
         env:
           NODE_ENV: production
           NODE_OPTIONS: --max-old-space-size=4096
@@ -127,6 +142,9 @@ jobs:
             --splashBackgroundColorDark '#030717' || echo "Warning: @capacitor/assets failed, keeping existing launcher icons."
 
       - name: Sync Capacitor Android Project
+        env:
+          CAPACITOR_SERVER_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || 'https://nsta20-xi.vercel.app' }}
+          CAPACITOR_BUNDLE_OFFLINE: ${{ github.event.inputs.bundle_offline == 'true' && '1' || '0' }}
         run: |
           CAP_BIN="./node_modules/.bin/cap"
           if [ ! -x "$CAP_BIN" ]; then
@@ -173,27 +191,30 @@ jobs:
 
       - name: Prepare Output APK Files
         run: |
-          mkdir -p apk-output
-          if [ -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
-            cp android/app/build/outputs/apk/debug/app-debug.apk "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-debug.apk"
-            cp android/app/build/outputs/apk/debug/app-debug.apk "apk-output/NSTA-latest.apk"
+          mkdir -p apk-output apk-release
+          PRIMARY_APK=""
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            PRIMARY_APK="android/app/build/outputs/apk/release/app-release.apk"
+            cp "$PRIMARY_APK" "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-release.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-v1.0.${GITHUB_RUN_NUMBER}-release.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-latest.apk"
+          elif [ -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
+            PRIMARY_APK="android/app/build/outputs/apk/debug/app-debug.apk"
+            cp "$PRIMARY_APK" "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-debug.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-v1.0.${GITHUB_RUN_NUMBER}-debug.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-latest.apk"
           else
-            echo "ERROR: app-debug.apk was not generated!"
+            echo "ERROR: No APK was generated!"
             exit 1
           fi
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-release.apk"
-            cp android/app/build/outputs/apk/release/app-release.apk "apk-output/NSTA-latest.apk"
-          elif [ -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp android/app/build/outputs/apk/release/app-release-unsigned.apk "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-release-unsigned.apk"
-          fi
-          ls -lh apk-output
+          ls -lh apk-output apk-release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: NSTA-Android-APK-build-${{ github.run_number }}
           path: apk-output/*.apk
+          compression-level: 9
           retention-days: 30
 
       - name: Auto-Publish APK to GitHub Releases
@@ -206,8 +227,8 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             Automated Android APK build for **NSTA - National Study & Tracking App** (Build #${{ github.run_number }}).
-            Download **NSTA-latest.apk** (or `NSTA-v1.0.${{ github.run_number }}-debug.apk`) below and install directly on your Android device.
-          files: apk-output/*.apk
+            Download **NSTA-latest.apk** below and install directly on your Android device. Future web updates apply automatically.
+          files: apk-release/*.apk
 
       - name: Write Build Summary
         run: |
