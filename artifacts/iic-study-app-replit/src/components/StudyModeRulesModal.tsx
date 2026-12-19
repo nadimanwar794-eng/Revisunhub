@@ -181,35 +181,35 @@ export const StudyModeRulesModal: React.FC<StudyModeRulesModalProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <h5 className="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white">
-                      Sequential Page Reading Flow (Mandatory 5 Steps)
+                      Active Recall Sequential Flow (Free / Expired Users)
                     </h5>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                      Agla page tabhi unlock hoga jab aap current page ke ye 5 steps kramashah (sequentially) poore karenge:
+                      Free ya expired subscription users ke liye Without Credit mode me agla page tabhi unlock hoga jab aap yeh steps poore karenge (Active subscribers ko koi lock nahi):
                     </p>
                     <div className="mt-2.5 space-y-1.5">
                       <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
                         <span className="font-bold text-indigo-600 dark:text-indigo-400 mr-1.5">Step 1:</span>
-                        <span>📖 <strong>Reading Mode:</strong> Required reading time poora karein.</span>
+                        <span>📖 <strong>Study:</strong> Required reading time poora karein (complete hote hi popup milega).</span>
                       </div>
                       <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
-                        <span className="font-bold text-purple-600 dark:text-purple-400 mr-1.5">Step 2:</span>
+                        <span className="font-bold text-amber-600 dark:text-amber-400 mr-1.5">Step 2:</span>
+                        <span>🃏 <strong>Flashcard (Active Recall):</strong> Free: 10 cards · Basic: 30 cards · Ultra: All cards.</span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
+                        <span className="font-bold text-teal-600 dark:text-teal-400 mr-1.5">Step 3:</span>
+                        <span>✍️ <strong>Write Mode / 📄 PDF:</strong> Koi ek padhein ya Skip karein.</span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
+                        <span className="font-bold text-purple-600 dark:text-purple-400 mr-1.5">Step 4:</span>
                         <span>🧠 <strong>MCQ Practice:</strong> Is page ke questions solve karein.</span>
                       </div>
                       <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
-                        <span className="font-bold text-cyan-600 dark:text-cyan-400 mr-1.5">Step 3:</span>
-                        <span>🔄 <strong>Revision Hub (Same Topic):</strong> Same topic ka revision karein.</span>
-                      </div>
-                      <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
-                        <span className="font-bold text-amber-600 dark:text-amber-400 mr-1.5">Step 4:</span>
-                        <span>📅 <strong>Revision Hub (Today Topic):</strong> Aaj ka revision poora karein.</span>
-                      </div>
-                      <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300">
                         <span className="font-bold text-rose-600 dark:text-rose-400 mr-1.5">Step 5:</span>
-                        <span>⚠️ <strong>My Mistake:</strong> Apni mistakes review karein.</span>
+                        <span>🎬 <strong>Video / 🎧 Audio:</strong> Dekhein/sunein ya Skip karein (unavailable modes auto-skip).</span>
                       </div>
                     </div>
                     <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-2">
-                      ✓ Step 5 complete hote hi Next Page turant 0 credits me unlock ho jayega!
+                      ✓ Sabhi steps complete/skip hote hi Next Page turant 0 credits me unlock ho jayega!
                     </p>
                   </div>
                 </div>

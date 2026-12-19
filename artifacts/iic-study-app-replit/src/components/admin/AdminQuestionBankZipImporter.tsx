@@ -9,6 +9,7 @@ import {
   Sparkles,
   Cloud,
   RefreshCw,
+  Globe,
 } from 'lucide-react';
 import {
   importQuestionBankFromFile,
@@ -16,10 +17,13 @@ import {
   getCustomZipMeta,
   loadBankManifest,
   getCachedManifest,
+  probeBuiltInBankAvailability,
+  clearDefaultBankMemoryCache,
   DEFAULT_BANK_UPDATED_EVENT,
   type ZipImportSummary,
 } from '../../services/defaultQuestionBank';
 import type { SystemSettings } from '../../types';
+import { ClassBankAuditPanel } from './ClassBankAuditPanel';
 
 export type CustomQuestionBankBundleMeta = NonNullable<
   SystemSettings['customQuestionBankBundles']
@@ -29,12 +33,14 @@ interface Props {
   settings?: SystemSettings | null;
   onBundleUploaded?: (bundle: CustomQuestionBankBundleMeta) => void;
   onClearBundles?: () => void;
+  onSaveMcqBankBaseUrl?: (url: string) => void;
 }
 
 export const AdminQuestionBankZipImporter: React.FC<Props> = ({
   settings,
   onBundleUploaded,
   onClearBundles,
+  onSaveMcqBankBaseUrl,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importMode, setImportMode] = useState<'MERGE' | 'REPLACE_CUSTOM'>('MERGE');
@@ -45,6 +51,13 @@ export const AdminQuestionBankZipImporter: React.FC<Props> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [lastSummary, setLastSummary] = useState<ZipImportSummary | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [builtInAvailable, setBuiltInAvailable] = useState<boolean | null>(null);
+  const [remoteUrlInput, setRemoteUrlInput] = useState<string>(settings?.mcqBankBaseUrl || '');
+  const [urlSavedMsg, setUrlSavedMsg] = useState('');
+
+  useEffect(() => {
+    setRemoteUrlInput(settings?.mcqBankBaseUrl || '');
+  }, [settings?.mcqBankBaseUrl]);
 
   const [builtInStats, setBuiltInStats] = useState<{
     files: number;
@@ -65,10 +78,11 @@ export const AdminQuestionBankZipImporter: React.FC<Props> = ({
         setBuiltInStats({ files: m.files.length, questions: qSum });
       }
     });
+    probeBuiltInBankAvailability(settings).then((ok) => setBuiltInAvailable(ok)).catch(() => setBuiltInAvailable(false));
     const refreshMeta = () => setCustomMeta(getCustomZipMeta());
     window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, refreshMeta);
     return () => window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, refreshMeta);
-  }, []);
+  }, [settings?.mcqBankBaseUrl]);
 
   const handleFileSelected = async (file: File | null | undefined) => {
     if (!file || isImporting) return;
@@ -155,13 +169,21 @@ export const AdminQuestionBankZipImporter: React.FC<Props> = ({
 
       {/* Bank Status Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white border border-indigo-100">
-          <Database size={16} className="text-indigo-600 shrink-0" />
+        <div className={`flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white border ${
+          builtInAvailable === false ? 'border-amber-300 bg-amber-50/40' : 'border-indigo-100'
+        }`}>
+          <Database size={16} className={builtInAvailable === false ? 'text-amber-600 shrink-0' : 'text-indigo-600 shrink-0'} />
           <div className="min-w-0">
             <p className="text-[10px] font-bold text-slate-500 uppercase">Built-in Default Bank</p>
-            <p className="text-xs font-black text-slate-800">
-              {builtInStats.questions.toLocaleString()} MCQs · {builtInStats.files} JSON Files
-            </p>
+            {builtInAvailable === false ? (
+              <p className="text-xs font-black text-amber-700">
+                0 JSON Found Locally (Manifest: {builtInStats.questions.toLocaleString()})
+              </p>
+            ) : (
+              <p className="text-xs font-black text-slate-800">
+                {builtInStats.questions.toLocaleString()} MCQs · {builtInStats.files} JSON Files {builtInAvailable === true ? '✅' : ''}
+              </p>
+            )}
           </div>
         </div>
 
@@ -197,6 +219,53 @@ export const AdminQuestionBankZipImporter: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Live Class 6-12 Bank Audit (Built-in + ZIP Combined) & Prompt Copy */}
+      <ClassBankAuditPanel settings={settings} />
+
+      {/* Warning when built-in JSONs are absent locally */}
+      {builtInAvailable === false && (
+        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-snug">
+          <strong>⚠️ Local JSONs Missing:</strong> App size halka rakhne ke liye <code className="font-mono">public/data/mcq-bank/*.json</code> files project mein bundle nahi hain. Aap neeche se <strong>.ZIP upload</strong> karein, <strong>Remote Folder URL</strong> set karein, ya 100% offline APK ke liye apna JSON backup folder wapas rakhein.
+        </div>
+      )}
+
+      {/* Remote MCQ Bank Base URL */}
+      {onSaveMcqBankBaseUrl && (
+        <div className="p-3 rounded-xl bg-white border border-indigo-100 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11px] font-black text-slate-800 flex items-center gap-1.5">
+              <Globe size={14} className="text-indigo-600" />
+              <span>Remote MCQ Bank Folder URL (Optional — App Size ~15 MB rahega)</span>
+            </label>
+            {urlSavedMsg && <span className="text-[10px] font-black text-emerald-700">{urlSavedMsg}</span>}
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="url"
+              value={remoteUrlInput}
+              onChange={(e) => setRemoteUrlInput(e.target.value)}
+              placeholder="https://cdn.example.com/mcq-bank (folder containing cbse_c10_physics.json etc.)"
+              className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                const clean = remoteUrlInput.trim().replace(/\/+$/, '');
+                onSaveMcqBankBaseUrl(clean);
+                clearDefaultBankMemoryCache();
+                const ok = await probeBuiltInBankAvailability({ ...(settings || ({} as SystemSettings)), mcqBankBaseUrl: clean });
+                setBuiltInAvailable(ok);
+                setUrlSavedMsg(clean ? (ok ? '✅ Connected & Verified!' : '✅ Saved (Check URL CORS/files)') : '🗑️ Cleared');
+                setTimeout(() => setUrlSavedMsg(''), 4000);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shrink-0"
+            >
+              Save URL
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mode Selector */}
       <div className="flex flex-wrap gap-2">

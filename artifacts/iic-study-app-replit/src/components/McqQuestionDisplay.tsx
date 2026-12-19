@@ -374,7 +374,7 @@ const McqQuestionDisplay: React.FC<Props> = ({
             <span>घटनाओं का कालानुक्रमिक क्रम निर्धारित करें:</span>
           </div>
           {statements.map((s, i) => {
-            const cleanText = s.replace(/^(?:(?:\(?\d+\)?|\(?[IVXivx]+\)?)[.\-:]?\s*|(?:\*|-|•|▪|◦)\s+)/i, '');
+            const cleanText = s.replace(/^(?:<[^>]+>\s*)*(?:(?:\(?\d+\)?|\(?[IVXivx]+\)?)[.\-:]?\s*|(?:\*|-|•|▪|◦)\s+)/i, '');
             return (
               <div
                 key={i}
@@ -402,7 +402,7 @@ const McqQuestionDisplay: React.FC<Props> = ({
             <span>कथनों की पर्याप्तता का मूल्यांकन करें (Evaluate Data Sufficiency):</span>
           </div>
           {statements.map((s, i) => {
-            const cleanText = s.replace(/^(?:(?:कथन|Statement)\s*(?:[I1]+|[IVXivx]+|\d+)\s*[:：\-.]?\s*|(?:\*|-|•|▪|◦)\s+)/i, '');
+            const cleanText = s.replace(/^(?:<[^>]+>\s*)*(?:(?:कथन|Statement)\s*(?:[I1]+|[IVXivx]+|\d+)\s*[:：\-.]?\s*(?:<\/[^>]+>\s*)*|(?:\*|-|•|▪|◦)\s+)/i, '');
             return (
               <div
                 key={i}

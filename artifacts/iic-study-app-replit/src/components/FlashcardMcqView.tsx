@@ -15,6 +15,7 @@ import { speakText, stopSpeech } from '../utils/textToSpeech';
 import { recordFlashcardSession } from '../utils/flashcardHistory';
 import { recordProjectorAnswer } from '../utils/activityTracker';
 import { getLevelFromScore, getEffectiveDailyLimit } from '../utils/levelSystem';
+import { getFlashcardTierLimit } from '../utils/readingRules';
 import { getUserTier } from '../utils/permissionUtils';
 import { applyDeduction } from '../utils/creditSystem';
 import { saveUserToLive, saveSuggestion } from '../firebase';
@@ -72,6 +73,8 @@ interface Props {
   onStatsUpdate?: (stats: { total: number; attempted: number; score: number; wrongIndices: number[] }) => void;
   /** Callback when questions are updated by admin (e.g. picture added/modified) */
   onUpdateQuestions?: (updatedQuestions: MCQItem[]) => void;
+  /** Called once when the student completes the flashcard deck (used for Active Recall sequential flow) */
+  onComplete?: () => void;
 }
 
 const CREDIT_COST = 5;
@@ -109,8 +112,15 @@ const addTodayCount = (userId: string, n: number) => {
 
 export const FlashcardMcqView: React.FC<Props> = ({
   questions, title, subtitle, subject, onBack, user, settings, onUpdateUser, sourceMeta, sourceKey, startInProjectorMode, onProjectorModeChange, tabBar, bottomNav, hideProjectorLabel, onOpenGroupStudy, isTopBarHidden = false,
-  compLessonId, isMistakeMode, rawIndices, onStatsUpdate, onUpdateQuestions
+  compLessonId, isMistakeMode, rawIndices, onStatsUpdate, onUpdateQuestions, onComplete
 }) => {
+  const deckCompleteFiredRef = useRef(false);
+  const notifyDeckComplete = useCallback(() => {
+    if (!deckCompleteFiredRef.current) {
+      deckCompleteFiredRef.current = true;
+      try { onComplete?.(); } catch {}
+    }
+  }, [onComplete]);
   const isMountedRef = useRef(true);
   const [questionsList, setQuestionsList] = useState<MCQItem[]>(questions || []);
   useEffect(() => {
@@ -392,18 +402,15 @@ export const FlashcardMcqView: React.FC<Props> = ({
   const userId = user?.id || 'guest';
   const userLevel = user ? getLevelFromScore(user.totalScore ?? 0) : 1;
   const userTier = user ? getUserTier(user) : 'FREE';
-  const dailyLimit = isAdmin ? 9999 : getEffectiveDailyLimit('flashcard', userLevel, userTier, settings);
+  const tierCardLimit = getFlashcardTierLimit(user);
+  const dailyLimit = Number.isFinite(tierCardLimit) ? tierCardLimit : 9999;
 
   const initSession = useCallback(() => {
     if (questionsList.length === 0) return;
-    const viewedToday = getTodayCount(userId);
-    const remaining = isAdmin ? 10 : Math.max(0, dailyLimit - viewedToday);
-    if (remaining <= 0) {
-      setLimitReached(true);
-      setPickedIndices([]);
-      return;
-    }
-    const size = Math.min(dailyLimit, remaining, questionsList.length);
+    deckCompleteFiredRef.current = false;
+    const size = Number.isFinite(tierCardLimit)
+      ? Math.min(tierCardLimit, questionsList.length)
+      : questionsList.length;
     const idx = questionsList.map((_, i) => i);
     setPickedIndices(sampleN(idx, size));
     setPos(0);
@@ -411,7 +418,7 @@ export const FlashcardMcqView: React.FC<Props> = ({
     setLimitReached(false);
     viewedIdxRef.current = new Set([0]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [questionsList, userId, dailyLimit, isAdmin]);
+  }, [questionsList, userId, tierCardLimit, isAdmin]);
 
   useEffect(() => { return () => { isMountedRef.current = false; }; }, []);
 
@@ -509,7 +516,10 @@ export const FlashcardMcqView: React.FC<Props> = ({
           sessionCommittedRef.current = false;
           setConfidenceMap({});
           setHardQueue([]); hardQueueRef.current = [];
-          initSession();
+          notifyDeckComplete();
+          if (!onComplete) {
+            initSession();
+          }
         }
       }, flipped ? 520 : 0);
       return;
@@ -532,7 +542,7 @@ export const FlashcardMcqView: React.FC<Props> = ({
     stopSpeech();
     setSpeaking(false);
     if (hardReviewPos >= hardQueue.length - 1) {
-      // Hard review done — clear and fresh session
+      // Hard review done — clear and notify complete
       setFlipped(false);
       setTimeout(() => {
         if (!isMountedRef.current) return;
@@ -541,7 +551,10 @@ export const FlashcardMcqView: React.FC<Props> = ({
         setHardQueue([]); hardQueueRef.current = [];
         setHardReviewPos(0);
         setConfidenceMap({});
-        initSession();
+        notifyDeckComplete();
+        if (!onComplete) {
+          initSession();
+        }
       }, flipped ? 520 : 0);
       return;
     }
@@ -1097,8 +1110,9 @@ export const FlashcardMcqView: React.FC<Props> = ({
 
         {/* Compact session stats — one row instead of mixing with actions */}
         <div className="mt-3 flex items-center gap-2 overflow-x-auto">
-          <span className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-[10px] font-black text-white/70">
-            Today <strong className="text-white">{getTodayCount(userId)}/{isAdmin ? '∞' : dailyLimit}</strong>
+          <span className="shrink-0 rounded-lg bg-white/10 px-2.5 py-1.5 text-[10px] font-black text-white/80">
+            Deck <strong className="text-white">{total}/{questionsList.length}</strong>
+            <span className="ml-1 text-white/55">({Number.isFinite(tierCardLimit) ? `${tierCardLimit} Max` : 'All'})</span>
           </span>
           <button
             type="button"
@@ -1179,10 +1193,14 @@ export const FlashcardMcqView: React.FC<Props> = ({
               minHeight: 'clamp(344px, 53dvh, 512px)',
             }}
           >
-            {/* ── FRONT: Question ── */}
+            {/* ── FRONT: Question (Tap anywhere on card to reveal answer) ── */}
             <div
-              className="absolute inset-0 bg-white rounded-3xl shadow-2xl p-5 flex flex-col"
-               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', overflowY: 'auto' }}
+              onClick={() => handleRevealAnswer()}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleRevealAnswer(); } }}
+              className="absolute inset-0 bg-white rounded-3xl shadow-2xl p-5 flex flex-col cursor-pointer select-none active:scale-[0.995] transition-transform"
+              style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden', overflowY: 'auto' }}
             >
               <div className="flex items-start justify-between gap-3 mb-3">
                 <span className={`text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider ${hardReviewMode ? 'bg-red-100 text-red-700' : 'bg-indigo-100 text-indigo-700'}`}>
@@ -1192,7 +1210,7 @@ export const FlashcardMcqView: React.FC<Props> = ({
                   {isAdmin && (
                     <button
                       type="button"
-                      onClick={() => setAdminEditingImageQIdx(activePos)}
+                      onClick={(e) => { e.stopPropagation(); setAdminEditingImageQIdx(activePos); }}
                       className="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[11px] font-black flex items-center gap-1 active:scale-95 transition"
                       title={activeQ?.imageUrl ? "Photo Badlein / Resize Karein (Admin)" : "Photo Jodein (Admin - Direct Telegram Cloud)"}
                     >
@@ -1202,7 +1220,7 @@ export const FlashcardMcqView: React.FC<Props> = ({
                   )}
                   <button
                     type="button"
-                    onClick={speakQuestion}
+                    onClick={(e) => { e.stopPropagation(); speakQuestion(); }}
                     className={`p-2 rounded-full transition shrink-0 ${
                       speaking
                         ? 'bg-red-100 text-red-600 animate-pulse'
@@ -1220,13 +1238,16 @@ export const FlashcardMcqView: React.FC<Props> = ({
                   q={activeQ!}
                   questionClassName="text-base font-black text-slate-800 leading-snug"
                   stmtClassName="bg-indigo-50/70 border-l-4 border-indigo-300 px-3 py-2 rounded-lg text-slate-700 text-sm font-medium leading-snug"
-                   showOptions
+                  showOptions
                 />
               </div>
 
+              <p className="text-[11px] font-bold text-slate-400 text-center mb-2">
+                👆 Card par kahin bhi tap karein answer dekhne ke liye
+              </p>
               <button
                 type="button"
-                onClick={handleRevealAnswer}
+                onClick={(e) => { e.stopPropagation(); handleRevealAnswer(); }}
                 className="mt-auto w-full py-3 rounded-2xl text-white font-black text-sm flex items-center justify-center gap-2 active:scale-95 transition shadow-md"
                 style={{ background: appTheme.btnGrad }}
               >
@@ -1434,21 +1455,33 @@ export const FlashcardMcqView: React.FC<Props> = ({
         </div>}
 
         {/* Navigation — forward only; card navigation does not show a Back button */}
-        <div className="flex items-center gap-3 w-full max-w-md mx-auto">
+        <div className="flex items-center gap-2.5 w-full max-w-md mx-auto">
+          {((!hardReviewMode && isLast) || (hardReviewMode && hardReviewPos >= hardQueue.length - 1)) && onComplete && (
+            <button
+              type="button"
+              onClick={reshuffle}
+              className="px-4 py-3 rounded-2xl font-bold text-xs bg-white/15 hover:bg-white/25 text-white active:scale-95 transition shrink-0 flex items-center gap-1.5"
+              title="Reshuffle Cards"
+            >
+              <RotateCw size={14} /> Shuffle
+            </button>
+          )}
           <button
             onClick={hardReviewMode ? goNextHard : goNext}
-            className={`w-full flex items-center justify-center gap-1.5 py-3 rounded-2xl font-black text-sm active:scale-95 transition shadow-lg ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-3 rounded-2xl font-black text-sm active:scale-95 transition shadow-lg ${
               hardReviewMode
                 ? 'bg-red-400 text-white hover:bg-red-300'
+                : isLast && onComplete
+                ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
                 : 'bg-white text-indigo-900 hover:bg-white/90'
             }`}
           >
             {hardReviewMode
               ? hardReviewPos >= hardQueue.length - 1
-                ? (<><RotateCw size={14} /> Naye Cards</>)
+                ? (onComplete ? (<><CheckCircle size={15} /> Flashcards Complete · Aage Badhein</>) : (<><RotateCw size={14} /> Naye Cards</>))
                 : (<>Next <ChevronRight size={16} /></>)
               : isLast
-                ? (<><RotateCw size={14} /> Naye Cards</>)
+                ? (onComplete ? (<><CheckCircle size={15} /> Flashcards Complete · Aage Badhein</>) : (<><RotateCw size={14} /> Naye Cards</>))
                 : (<>Next <ChevronRight size={16} /></>)
             }
           </button>

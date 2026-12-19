@@ -1,7 +1,12 @@
 import { MCQItem, ClassLevel, SystemSettings } from '../types';
 import { parseMCQText, extractStatements } from './mcqParser';
 import { detectQuestionType } from './questionTypeDetector';
-import { getCachedDefaultMcqsForClass } from '../services/defaultQuestionBank';
+import {
+  getCachedDefaultMcqsForClass,
+  getCachedCompetitionNcertMixMcqs,
+  isCompetitionNcertMixEnabled,
+  matchesBoardLanguage,
+} from '../services/defaultQuestionBank';
 
 export interface SkipEntry {
   skipCount: number; // 1 = first skip, 2 = second skip, etc.
@@ -206,6 +211,12 @@ export function getOfficial100Mcqs(
     }
     const qText = String(item.question).trim();
     if (!qText || qText.length < 3) return;
+    // Strict board-language rule: BSEB & Competition => Hindi only; CBSE => English only (except language subjects)
+    const langBoard = isCompetition ? 'COMPETITION' : reqBoard;
+    if (langBoard && langBoard !== 'ALL') {
+      const itemSub = String(item.subject || item.subjectId || item.topic || '');
+      if (!matchesBoardLanguage(qText, langBoard, itemSub)) return;
+    }
     const optsRaw = Array.isArray(item.options) ? item.options : [];
     if (optsRaw.length < 2) return;
     let opts = optsRaw.map((o: any) => String(o || '').trim()).filter(Boolean);
@@ -625,17 +636,17 @@ export function getOfficial100Mcqs(
     }
   } catch {}
 
-  // 12. Default CBSE & BSEB Class 6-12 Question Bank (+ Admin ZIP Imports)
+  // 12. Default CBSE, BSEB Class 6-12 & Competition Question Bank (+ Admin ZIP Imports)
   // Always combines with newly added MCQs above (deduplicated by question text)
-  if (!isCompetition) {
-    try {
-      const defaultBankQs = getCachedDefaultMcqsForClass(classLevel, board);
-      if (defaultBankQs.length > 0) {
-        defaultBankQs.forEach(addUnique);
-      }
-    } catch (e) {
-      console.warn('Error loading cached default MCQ bank:', e);
+  try {
+    const defaultBankQs = isCompetition
+      ? getCachedDefaultMcqsForClass('COMPETITION', 'COMPETITION')
+      : getCachedDefaultMcqsForClass(classLevel, board);
+    if (defaultBankQs.length > 0) {
+      defaultBankQs.forEach(addUnique);
     }
+  } catch (e) {
+    console.warn('Error loading cached default MCQ bank:', e);
   }
 
   // Strictly only real MCQs from the app (no dummy or procedural questions)
@@ -646,22 +657,9 @@ export function getOfficial100Mcqs(
   // ─── 14. Non-Repeating Daily Rotation System (100 Questions / Day) ─────────
   // User mandate:
   // - Exactly 100 unique questions each day with zero duplicates.
-  // - Questions must not repeat daily.
-  // - All available questions in the master bank must be served in sequential batches
-  //   day-by-day across days/weeks/months.
-  // - Only after all questions in the master pool have been served does the cycle repeat
-  //   for spaced repetition and revision.
-
-  // Stable master shuffle of the pool for this class (+ optional board)
-  const boardSeedTag = board ? `_${String(board).trim().toLowerCase()}` : '';
-  const masterSeed = `nst_master_pool_order_v5_${normTarget}${boardSeedTag}`;
-  const masterRand = createMulberry32(masterSeed);
-  const masterPool = seededShuffle(existingPool, masterRand);
-
-  // If pool has fewer than 100, return the complete unique pool
-  if (masterPool.length <= 100) {
-    return masterPool;
-  }
+  // - For Competition Smart Hybrid Mix: 70% Core Competition + 30% NCERT/BSEB Class 6–12 GS/GK
+  //   (matching History, Geography, Polity, Economics, Physics, Chemistry, Biology, Computer).
+  // - Questions must not repeat daily; rotates cleanly through master pools.
 
   // Calculate day offset since reference date
   let dayOffset = 0;
@@ -674,20 +672,62 @@ export function getOfficial100Mcqs(
     dayOffset = 0;
   }
 
-  // Exactly 100 non-repeating questions per day
-  const BATCH_SIZE = 100;
-  const startIdx = (dayOffset * BATCH_SIZE) % masterPool.length;
+  const pickDailySlice = (pool: MCQItem[], size: number, seedSuffix: string): MCQItem[] => {
+    if (pool.length === 0 || size <= 0) return [];
+    const rand = createMulberry32(`nst_master_pool_order_v5_${normTarget}${seedSuffix}`);
+    const shuffled = seededShuffle(pool, rand);
+    if (shuffled.length <= size) return shuffled;
+    const startIdx = (dayOffset * size) % shuffled.length;
+    if (startIdx + size <= shuffled.length) {
+      return shuffled.slice(startIdx, startIdx + size);
+    }
+    const firstPart = shuffled.slice(startIdx);
+    const secondPart = shuffled.slice(0, size - firstPart.length);
+    return [...firstPart, ...secondPart];
+  };
 
-  let dailySlice: MCQItem[] = [];
-  if (startIdx + BATCH_SIZE <= masterPool.length) {
-    dailySlice = masterPool.slice(startIdx, startIdx + BATCH_SIZE);
-  } else {
-    // Wrap around to beginning of master pool to complete the 100 batch
-    const firstPart = masterPool.slice(startIdx);
-    const neededFromStart = BATCH_SIZE - firstPart.length;
-    const secondPart = masterPool.slice(0, neededFromStart);
-    dailySlice = [...firstPart, ...secondPart];
+  const BATCH_SIZE = 100;
+  const boardSeedTag = board ? `_${String(board).trim().toLowerCase()}` : '';
+
+  if (isCompetition && isCompetitionNcertMixEnabled()) {
+    const rawNcertMix = getCachedCompetitionNcertMixMcqs(undefined, dateStr);
+    // Deduplicate NCERT/BSEB mix against Core Competition pool by normalized question stem
+    const coreStemSet = new Set(
+      existingPool.map((q) => String(q.question || '').trim().toLowerCase().replace(/\s+/g, ' '))
+    );
+    const ncertUniquePool = rawNcertMix.filter((q) => {
+      const k = String(q.question || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      return Boolean(k) && !coreStemSet.has(k);
+    });
+
+    if (ncertUniquePool.length > 0) {
+      const CORE_TARGET = 70;
+      const NCERT_TARGET = 30;
+      let corePick = pickDailySlice(existingPool, CORE_TARGET, `${boardSeedTag}_core`);
+      let ncertPick = pickDailySlice(ncertUniquePool, NCERT_TARGET, '_ncert_mix');
+
+      // Fill any shortfall from the opposite pool so daily batch stays as full as possible
+      if (corePick.length < CORE_TARGET && ncertUniquePool.length > ncertPick.length) {
+        ncertPick = pickDailySlice(
+          ncertUniquePool,
+          Math.min(BATCH_SIZE - corePick.length, ncertUniquePool.length),
+          '_ncert_mix'
+        );
+      } else if (ncertPick.length < NCERT_TARGET && existingPool.length > corePick.length) {
+        corePick = pickDailySlice(
+          existingPool,
+          Math.min(BATCH_SIZE - ncertPick.length, existingPool.length),
+          `${boardSeedTag}_core`
+        );
+      }
+
+      const mixed = [...corePick, ...ncertPick];
+      const mixRand = createMulberry32(`nst_comp_mix_shuffle_v1_${dateStr}`);
+      return seededShuffle(mixed, mixRand);
+    }
   }
 
-  return dailySlice;
+  // Standard single-pool daily rotation
+  const masterPool = pickDailySlice(existingPool, BATCH_SIZE, boardSeedTag);
+  return masterPool;
 }

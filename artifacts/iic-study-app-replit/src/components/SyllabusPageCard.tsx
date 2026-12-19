@@ -20,11 +20,12 @@ import {
   calculatePageRequiredReadingSec,
   getPagePointsCount,
   isPageSequenceCompleted,
+  getSequentialPageStep,
   getRoutinePageMcqScore,
   isRoutinePageMcqDone,
   isRoutineMcqDone,
 } from '../utils/routineAutoTrack';
-import { isSequentialReadingEnforced } from '../utils/readingRules';
+import { isSequentialReadingEnforced, hasActivePaidSubscription } from '../utils/readingRules';
 import {
   getStudyActivity,
   getStudyActivityKey,
@@ -95,10 +96,12 @@ export const SyllabusPageCard: React.FC<SyllabusPageCardProps> = ({
     };
     refresh();
     window.addEventListener('study-activity-updated', refresh);
+    window.addEventListener('nst-sequential-updated', refresh);
     window.addEventListener('storage', refresh);
     const interval = window.setInterval(refresh, isOpen ? 1500 : 4000);
     return () => {
       window.removeEventListener('study-activity-updated', refresh);
+      window.removeEventListener('nst-sequential-updated', refresh);
       window.removeEventListener('storage', refresh);
       window.clearInterval(interval);
     };
@@ -115,22 +118,31 @@ export const SyllabusPageCard: React.FC<SyllabusPageCardProps> = ({
   const reqSec = useMemo(() => pointsCount * 6, [pointsCount]);
   const isReadGoalMet = isRoutinePageRead(lessonId, pageIndex) || combinedReadingSec >= reqSec;
 
-  // User subscription checks
-  const isPremiumUser = !!(
-    user?.isPremium ||
-    user?.subscriptionLevel === 'BASIC' ||
-    user?.subscriptionLevel === 'ULTRA' ||
-    user?.subscriptionTier === 'BASIC' ||
-    user?.subscriptionTier === 'ULTRA'
-  );
+  // User subscription checks (strictly respects expiry)
+  const isPremiumUser = hasActivePaidSubscription(user);
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUB_ADMIN';
+  const prevStep = useMemo(() => {
+    if (pageIndex <= 0) return 'COMPLETED' as const;
+    return getSequentialPageStep(lessonId, pageIndex - 1, {
+      hasMcq: true,
+      hasFlashcard: true,
+      hasWriteOrPdf: false,
+      hasMedia: false,
+    });
+  }, [lessonId, pageIndex, actStats]);
 
   // ── Sequential Page Locking ──
-  // Free users: ALWAYS ON. Basic & Ultra users: Configurable in Settings (self ON/OFF). Admin: Bypassed.
+  // Enforced ONLY for Free / expired users when Credit Mode is OFF.
   const isPageLockedBySequence = Boolean(
     isSequentialReadingEnforced(user, settings) &&
     pageIndex > 0 &&
-    !isPageSequenceCompleted(lessonId, pageIndex - 1)
+    prevStep !== 'COMPLETED' &&
+    !isPageSequenceCompleted(lessonId, pageIndex - 1, {
+      hasMcq: true,
+      hasFlashcard: true,
+      hasWriteOrPdf: false,
+      hasMedia: false,
+    })
   );
 
   // ── 2. Reading Score % ──
@@ -231,10 +243,19 @@ export const SyllabusPageCard: React.FC<SyllabusPageCardProps> = ({
   // Mistakes count in latest attempt
   const wrongCount = latestMcq ? Math.max(0, latestMcq.total - latestMcq.correct) : 0;
 
-  // ── 4. Free vs Premium MCQ Gate ──
-  // Free users in Without Credit mode cannot open MCQ until required reading time is completed.
-  // In Credit Economy Mode, pages & MCQs are unlocked (spending credits as needed).
-  const isMcqLocked = isPageLockedBySequence || (!isAdmin && !isPremiumUser && user?.studyMode !== 'CREDIT' && !isReadGoalMet);
+  // ── 4. Sequential Active Recall Gate (Free/Expired when Credit OFF) ──
+  const pageHasAccessiblePdf = Boolean((page as any).pdfUrl && (isAdmin || isPremiumUser));
+  const pageHasWriteOrPdf = Boolean(page.htmlNotes?.trim() || pageHasAccessiblePdf);
+  const currentStep = useMemo(() => {
+    return getSequentialPageStep(lessonId, pageIndex, {
+      hasMcq: totalMcq > 0,
+      hasFlashcard: totalMcq > 0,
+      hasWriteOrPdf: pageHasWriteOrPdf,
+      hasMedia: false,
+    });
+  }, [lessonId, pageIndex, totalMcq, pageHasWriteOrPdf, actStats]);
+  const seqEnforced = isSequentialReadingEnforced(user, settings);
+  const isMcqLocked = isPageLockedBySequence || (seqEnforced && currentStep !== 'MCQ' && currentStep !== 'MEDIA' && currentStep !== 'COMPLETED');
 
   // ── 5. Consolidated Page Mastery % ──
   // If MCQ exists: (Reading% + Best MCQ%) / 2
@@ -297,17 +318,31 @@ export const SyllabusPageCard: React.FC<SyllabusPageCardProps> = ({
     e.stopPropagation();
     if (isPageLockedBySequence) {
       showAlert(
-        `🔒 Page ${pageIndex} jab tak complete read na hoga, Page ${pageIndex + 1} lock rahega!\nPehle Page ${pageIndex} complete read karein.`,
+        `🔒 Page ${pageIndex} jab tak complete nahi hota, Page ${pageIndex + 1} lock rahega!\nPehle Page ${pageIndex} complete karein.`,
         'INFO',
         'Page Locked'
       );
       return;
     }
-    const rem = Math.max(0, reqSec - combinedReadingSec);
+    if (currentStep === 'READING') {
+      const rem = Math.max(0, reqSec - combinedReadingSec);
+      showAlert(
+        `🔒 Pehle Step 1 (Study) complete karein! Reading Mode me ${formatSecs(rem)} aur padhein, uske baad Active Recall (Flashcard) unlock hoga.`,
+        'INFO',
+        'Study Pehle Karein'
+      );
+      return;
+    }
+    if (currentStep === 'FLASHCARD') {
+      showAlert(
+        '🔒 Step 1 complete ho gaya! Ab Step 2: Active Recall (Flashcard) complete karein.',
+        'INFO',
+        'Flashcard Step Baaki Hai'
+      );
+      return;
+    }
     showAlert(
-      `🔒 Free users ke liye pehle reading complete karna zaroori hai!\nReading Mode ya Premium Notes me ${formatSecs(
-        rem
-      )} aur padhein, uske baad MCQ automatic unlock ho jayega.`,
+      '🔒 Step 3: Write Mode ya PDF complete ya Skip karein, phir MCQ Practice unlock hoga.',
       'INFO',
       'MCQ Locked'
     );

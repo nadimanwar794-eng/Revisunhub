@@ -296,8 +296,23 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         try {
           const res = await signInWithEmailAndPassword(auth, input.toLowerCase(), pass);
           const uid = res.user.uid;
-           let appUser: any = await withTimeout(getFreshUserData(uid), 8000, null);
-           if (!appUser) appUser = await withTimeout(getUserByEmail(input.toLowerCase()), 8000, null);
+          let appUser: any = await withTimeout(getFreshUserData(uid), 8000, null);
+          if (!appUser) appUser = await withTimeout(getUserByEmail(input.toLowerCase()), 8000, null);
+
+          const emailNorm = (appUser?.email || res.user.email || input).toLowerCase().trim();
+          const isCanonicalAdmin = emailNorm === ADMIN_EMAIL.toLowerCase();
+          let resolvedRole: User['role'] | undefined = isCanonicalAdmin ? 'ADMIN' : appUser?.role;
+          if (!resolvedRole || resolvedRole === 'STUDENT') {
+            try {
+              const cachedRaw = localStorage.getItem(`nst_user_profile_${uid}`) || localStorage.getItem('nst_current_user');
+              if (cachedRaw) {
+                const cached = JSON.parse(cachedRaw);
+                if ((cached?.id === uid || cached?.email?.toLowerCase() === emailNorm) && (cached?.role === 'ADMIN' || cached?.role === 'SUB_ADMIN')) {
+                  resolvedRole = cached.role;
+                }
+              }
+            } catch {}
+          }
 
           const completeUser: User = {
             ...(appUser || {}),
@@ -305,9 +320,9 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
             uid: uid,
             displayId: appUser?.displayId || `NST-${uid.slice(0, 6).toUpperCase()}`,
             email: appUser?.email || input.toLowerCase(),
-            name: appUser?.name || res.user.displayName || "Student",
+            name: appUser?.name || res.user.displayName || (isCanonicalAdmin ? "Admin" : "Student"),
             mobile: appUser?.mobile || "",
-            role: appUser?.role || "STUDENT",
+            role: resolvedRole || "STUDENT",
             isGuest: false,
             isAnonymous: false,
             provider: 'email',
@@ -321,7 +336,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
             profileCompleted: true
           };
 
-          void saveUserToLive(completeUser, { immediate: true });
+          // Only persist immediately if DB profile actually loaded or canonical Admin verified;
+          // avoids overwriting an existing server role when getFreshUserData timed out.
+          if (appUser || isCanonicalAdmin) {
+            void saveUserToLive(completeUser, { immediate: true });
+          }
           localStorage.setItem('nst_current_user', JSON.stringify(completeUser));
           localStorage.setItem('nst_last_user_id', uid);
           localStorage.removeItem('nst_is_guest');
@@ -360,6 +379,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
             const cred = await signInWithCustomToken(auth, mobData.customToken);
             const uid = mobData.uid || cred.user.uid;
             const raw: any = (await withTimeout(getFreshUserData(uid), 8000, null)) || {};
+            const rawEmail = (raw.email || cred.user.email || "").toLowerCase().trim();
+            const safeMobRole: User['role'] = rawEmail === ADMIN_EMAIL.toLowerCase() ? 'ADMIN' : (raw.role || "STUDENT");
             const finalUser: User = {
               ...raw,
               id: uid,
@@ -367,8 +388,8 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
               displayId: raw.displayId || `NSTA-${uid.slice(0, 6).toUpperCase()}`,
               email: raw.email || cred.user.email || "",
               mobile: raw.mobile || "",
-              name: raw.name || "Student",
-              role: raw.role || "STUDENT",
+              name: raw.name || (safeMobRole === 'ADMIN' ? "Admin" : "Student"),
+              role: safeMobRole,
               isGuest: false,
               isAnonymous: false,
               provider: raw.provider || 'email',
@@ -381,7 +402,9 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
               totalScore: raw.totalScore ?? 0,
               profileCompleted: true
             };
-            void saveUserToLive(finalUser, { immediate: true });
+            if (Object.keys(raw).length > 0 || safeMobRole === 'ADMIN') {
+              void saveUserToLive(finalUser, { immediate: true });
+            }
             localStorage.setItem('nst_current_user', JSON.stringify(finalUser));
             localStorage.setItem('nst_last_user_id', uid);
             localStorage.removeItem('nst_is_guest');
@@ -433,6 +456,14 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           const raw = freshProfile || targetUser;
           const uid = raw.id || raw.uid;
 
+          const finalEmail = (raw.email || targetUser.email || "").toLowerCase().trim();
+          const finalRole = finalEmail === ADMIN_EMAIL.toLowerCase()
+            ? 'ADMIN'
+            : (raw.role === 'ADMIN' || targetUser.role === 'ADMIN')
+            ? 'ADMIN'
+            : (raw.role === 'SUB_ADMIN' || targetUser.role === 'SUB_ADMIN')
+            ? 'SUB_ADMIN'
+            : (raw.role || targetUser.role || 'STUDENT');
           const finalUser: User = {
             ...raw,
             id: uid,
@@ -440,6 +471,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
             displayId: raw.displayId || targetUser.displayId || `NST-${uid.slice(0, 6).toUpperCase()}`,
             email: raw.email || "",
             mobile: raw.mobile || "",
+            role: finalRole,
             isGuest: false,
             isAnonymous: false,
             provider: raw.provider || 'email',
@@ -840,6 +872,14 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         const freshProfile = await withTimeout(getFreshUserData(uid), 8000, null);
         const raw = freshProfile || recoveryUserObj || {};
 
+        const otpEmail = (resolvedEmail || raw.email || cred.user.email || "").toLowerCase().trim();
+        const otpRole: User['role'] = otpEmail === ADMIN_EMAIL.toLowerCase()
+          ? 'ADMIN'
+          : (freshProfile?.role === 'ADMIN' || recoveryUserObj?.role === 'ADMIN')
+          ? 'ADMIN'
+          : (freshProfile?.role === 'SUB_ADMIN' || recoveryUserObj?.role === 'SUB_ADMIN')
+          ? 'SUB_ADMIN'
+          : (raw.role || "STUDENT");
         const completeUser: User = {
           ...raw,
           id: uid,
@@ -851,7 +891,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           password: nextPass,
           securityQuestion: raw.securityQuestion || DEFAULT_QUESTIONS[0],
           securityAnswer: raw.securityAnswer || "",
-          role: raw.role || "STUDENT",
+          role: otpRole,
           board: raw.board || "CBSE",
           classLevel: raw.classLevel || "10",
           credits: typeof raw.credits === 'number' ? raw.credits : 50,
@@ -895,6 +935,13 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         }
       }
 
+      const otpRoleB: User['role'] = (resolvedEmail || raw?.email || "").toLowerCase().trim() === ADMIN_EMAIL.toLowerCase()
+        ? 'ADMIN'
+        : (freshProfile?.role === 'ADMIN' || recoveryUserObj?.role === 'ADMIN')
+        ? 'ADMIN'
+        : (freshProfile?.role === 'SUB_ADMIN' || recoveryUserObj?.role === 'SUB_ADMIN')
+        ? 'SUB_ADMIN'
+        : (raw.role || "STUDENT");
       const completeUser: User = {
         ...raw,
         id: validId,
@@ -906,7 +953,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         password: nextPass,
         securityQuestion: raw.securityQuestion || recoveryUserObj.securityQuestion || DEFAULT_QUESTIONS[0],
         securityAnswer: raw.securityAnswer || recoveryUserObj.securityAnswer || "",
-        role: raw.role || "STUDENT",
+        role: otpRoleB,
         board: raw.board || "CBSE",
         classLevel: raw.classLevel || "10",
         credits: typeof raw.credits === 'number' ? raw.credits : 50,

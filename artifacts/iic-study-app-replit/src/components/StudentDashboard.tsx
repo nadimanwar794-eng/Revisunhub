@@ -1,6 +1,6 @@
 // @ts-nocheck
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { SUPPORT_EMAIL } from '../constants';
+import { SUPPORT_EMAIL, ADMIN_EMAIL } from '../constants';
 import { CustomPlayer } from './CustomPlayer';
 import { ModernVideoPlayer } from './ModernVideoPlayer';
 import { ModernAudioPlayer } from './ModernAudioPlayer';
@@ -81,11 +81,11 @@ import { isHomeSectionVisible } from "../utils/homeSections";
 import { checkFeatureAccess, isRevisionHubPro } from "../utils/permissionUtils";
 import { downloadAsMHTML, downloadAsHTML, downloadElementAsHTML } from "../utils/downloadUtils";
 import { renderMathInHtml, formatExplanationHtml } from "../utils/mathUtils";
-import { isSequentialReadingEnforced, isFirstLessonOfSubject, SEQUENTIAL_STEPS } from "../utils/readingRules";
+import { isSequentialReadingEnforced, isFirstLessonOfSubject, SEQUENTIAL_STEPS, getFlashcardTierLimit, hasActivePaidSubscription } from "../utils/readingRules";
 import { recordLogin, updateSessionDuration, getLoginHistory, formatDuration, formatLoginTime, type LoginSession } from "../utils/loginHistory";
 import { getNewContentItems, markContentItemSeen, markAllContentItemsSeen, formatContentDate, type ContentNotifItem } from "../utils/contentNotifications";
 import { clearAllRecentReads, saveRecentHomework, getRecentHomeworks, removeRecentHomework, getRecentChapters, removeRecentChapter, saveRecentLucent, getRecentLucent, removeRecentLucent, markNoteFullyRead, getFullyReadMap, markReadToday, getReadingStreak, getReadDates, getBestReadingDay, getTodayItemCount, type RecentChapterEntry, type RecentHwEntry, type RecentLucentEntry, type StreakInfo, type BestDay } from "../utils/recentReads";
-import { markRoutinePageRead, markRoutineMcqDone, isRoutinePageRead, isRoutineMcqDone, updateRoutineMcqScore, recordMistake, addPageTime, resetPageTime, calculatePageRequiredReadingSec, isLessonAutoComplete, isLessonRewarded, markLessonRewarded, markRoutinePageMcqDone, updateRoutinePageMcqScore, isRoutinePageMcqDone, getRoutinePageMcqScore, getAutoPageBoxState, getPageTime, getLessonStats, getMultiLessonStats, getProgressColor5, getProgressTicks, markRoutineSameTopicRevDone, isRoutineSameTopicRevDone, markRoutineTodayTopicRevDone, isRoutineTodayTopicRevDone, markRoutineMistakeRevDone, isRoutineMistakeRevDone, getSequentialPageStep, isPageSequenceCompleted, isSequentialLearningCompletedForLesson, getAutoTrackSnapshot } from "../utils/routineAutoTrack";
+import { markRoutinePageRead, markRoutineMcqDone, isRoutinePageRead, isRoutineMcqDone, updateRoutineMcqScore, recordMistake, addPageTime, resetPageTime, calculatePageRequiredReadingSec, isLessonAutoComplete, isLessonRewarded, markLessonRewarded, markRoutinePageMcqDone, updateRoutinePageMcqScore, isRoutinePageMcqDone, getRoutinePageMcqScore, getAutoPageBoxState, getPageTime, getLessonStats, getMultiLessonStats, getProgressColor5, getProgressTicks, markRoutineSameTopicRevDone, isRoutineSameTopicRevDone, markRoutineTodayTopicRevDone, isRoutineTodayTopicRevDone, markRoutineMistakeRevDone, isRoutineMistakeRevDone, markRoutinePageFlashcardDone, isRoutinePageFlashcardDone, markRoutinePageWriteOrPdfDone, isRoutinePageWriteOrPdfDone, markRoutinePageMediaDone, isRoutinePageMediaDone, getSequentialPageStep, isPageSequenceCompleted, isSequentialLearningCompletedForLesson, getAutoTrackSnapshot } from "../utils/routineAutoTrack";
 import { loadRoutineData, saveRoutineData, checkAndResetDaily, generateDailyTask, advanceLessonInCycle, getDiscountFactor, hasActiveDiscount, getPageReadReward, LESSON_COMPLETE_REWARD, unlockRevisionLesson, getUserSubTier, getDailyClaimAmount, getUnclaimedCoins, ensureTodayClaimEntry, claimAllPendingCoins } from "../utils/routineStorage";
 import { SubscriptionEngine } from "../utils/engines/subscriptionEngine";
 import { PedroEngine } from "../utils/engines/pedroEngine";
@@ -1766,8 +1766,8 @@ export const StudentDashboard: React.FC<Props> = ({
     loadBankManifest().then(() => {
       if (active) setDefaultBankVersion((v) => v + 1);
     });
-    if (['6', '7', '8', '9', '10', '11', '12'].includes(effClass)) {
-      preloadDefaultBankForClass(effClass, effBoard, settings).then(() => {
+    if (['6', '7', '8', '9', '10', '11', '12', 'COMPETITION'].includes(effClass.toUpperCase())) {
+      preloadDefaultBankForClass(effClass.toUpperCase(), effBoard, settings).then(() => {
         if (active) setDefaultBankVersion((v) => v + 1);
       });
     }
@@ -3253,9 +3253,8 @@ export const StudentDashboard: React.FC<Props> = ({
   const [showHomeAssemblyAnim, setShowHomeAssemblyAnim] = useState<boolean>(() => {
     try {
       if (typeof window === 'undefined') return false;
+      if (!settings?.enableHomeAssemblyAnimation) return false;
       const seen = localStorage.getItem('nsta_first_assembly_seen') || sessionStorage.getItem('nsta_home_assembly_seen');
-      if (seen && !settings?.enableHomeAssemblyAnimation) return false;
-      if (settings?.enableHomeAssemblyAnimation) return true;
       return !seen;
     } catch {
       return false;
@@ -3263,15 +3262,16 @@ export const StudentDashboard: React.FC<Props> = ({
   });
   const [hasSoulInfused, setHasSoulInfused] = useState<boolean>(false);
 
-  // If enableHomeAssemblyAnimation is turned ON in settings, activate it (only if not already running or completed in session)
+  // Sync Home Assembly Animation with Admin setting (immediately stop if disabled)
   const prevSettingEnabledRef = useRef<boolean | undefined>(settings?.enableHomeAssemblyAnimation);
   useEffect(() => {
     const isNowEnabled = !!settings?.enableHomeAssemblyAnimation;
     const wasEnabled = !!prevSettingEnabledRef.current;
     prevSettingEnabledRef.current = settings?.enableHomeAssemblyAnimation;
 
-    // Only trigger if setting transitioned from false -> true, avoiding re-triggering on object re-renders
-    if (isNowEnabled && !wasEnabled) {
+    if (!isNowEnabled) {
+      setShowHomeAssemblyAnim(false);
+    } else if (isNowEnabled && !wasEnabled) {
       setShowHomeAssemblyAnim(true);
     }
   }, [settings?.enableHomeAssemblyAnimation]);
@@ -4544,6 +4544,27 @@ export const StudentDashboard: React.FC<Props> = ({
     storedSecs: number;
     reqSec: number;
   } | null>(null);
+  // Reactive sequential flow refresh counter
+  const [seqVersion, setSeqVersion] = useState(0);
+  useEffect(() => {
+    const onSeqUpdate = () => setSeqVersion(v => v + 1);
+    window.addEventListener('nst-sequential-updated', onSeqUpdate);
+    return () => window.removeEventListener('nst-sequential-updated', onSeqUpdate);
+  }, []);
+  // Required-Time Complete popup (guides student straight to Active Recall Flashcard)
+  const [studyCompletePopup, setStudyCompletePopup] = useState<{
+    kind: 'lucent' | 'hw';
+    lessonId: string;
+    pageIdx: number;
+    title: string;
+    reqSec: number;
+    hasFlashcard: boolean;
+    flashcardCount: number;
+    hasWriteOrPdf: boolean;
+    hasMcq: boolean;
+    onLaunchNext: () => void;
+  } | null>(null);
+  const studyCompleteShownRef = useRef<Set<string>>(new Set());
   // Lesson IDs the student chose "Ignore Routine and Start" for — the My Routine
   // gate is skipped for these for the rest of the session, but the normal
   // per-page coin gate (full price, no routine discount) still applies.
@@ -4963,7 +4984,7 @@ export const StudentDashboard: React.FC<Props> = ({
 
   // ── IMPORTANT: flashcardMcqs declared HERE (before the useEffect below that lists
   // it in its dep array) to avoid production TDZ crash — same reason as hwActiveHwId above.
-  const [flashcardMcqs, setFlashcardMcqs] = useState<{ items: any[]; title: string; subtitle: string; subject?: string; sourceKey?: string; startInProjectorMode?: boolean; hideProjectorLabel?: boolean; compLessonId?: string; isMistakeMode?: boolean; rawIndices?: number[]; fromLesson?: { hasMcq: boolean; isAdmin: boolean; activeMode: 'flashcard' | 'projector'; hasPdf?: boolean; hasVideo?: boolean; hasAudio?: boolean; isCompetition?: boolean; returnMode?: string; unlockId?: string; unlockPageIndex?: number } } | null>(null);
+  const [flashcardMcqs, setFlashcardMcqs] = useState<{ items: any[]; title: string; subtitle: string; subject?: string; sourceKey?: string; startInProjectorMode?: boolean; hideProjectorLabel?: boolean; compLessonId?: string; isMistakeMode?: boolean; rawIndices?: number[]; onComplete?: () => void; fromLesson?: { hasMcq: boolean; isAdmin: boolean; activeMode: 'flashcard' | 'projector'; hasPdf?: boolean; hasVideo?: boolean; hasAudio?: boolean; isCompetition?: boolean; returnMode?: string; unlockId?: string; unlockPageIndex?: number } } | null>(null);
   const [compStatsVersion, setCompStatsVersion] = useState(0);
 
   useEffect(() => {
@@ -5792,10 +5813,7 @@ export const StudentDashboard: React.FC<Props> = ({
   const [initialRevisionLessonTitle, setInitialRevisionLessonTitle] = useState<string | null>(null);
 
   /**
-   * Safely opens Revision Hub enforcing unlock rules:
-   * 1. 100 Coins (25 Diamonds) standard entry.
-   * 2. Routine entry / lesson gets 50% OFF -> 50 Coins (12 Diamonds).
-   * 3. FREE ONLY IF: User is in Credit-OFF mode AND has completed Sequential Learning (Notes read + MCQ completed) for that lesson.
+   * Opens Revision Hub directly (0 Coins / 0 Diamonds entry fee).
    */
   const openRevisionHubSafely = useCallback((options?: {
     lessonId?: string;
@@ -5805,9 +5823,7 @@ export const StudentDashboard: React.FC<Props> = ({
     onSuccess?: () => void;
   }) => {
     const lessonTitle = options?.lessonTitle;
-    const lessonId = options?.lessonId;
     const autoStartMcq = options?.autoStartMcq;
-    const isFromRoutine = Boolean(options?.isFromRoutine);
     const onSuccess = options?.onSuccess;
 
     if (autoStartMcq) {
@@ -5816,57 +5832,12 @@ export const StudentDashboard: React.FC<Props> = ({
       setInitialRevisionAutoStartMcq(false);
     }
 
-    const _isAdm = user.role === 'ADMIN' || user.role === 'SUB_ADMIN';
-    if ((_isAdm && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked()) {
-      setInitialRevisionLessonTitle(lessonTitle || null);
-      setShowDailyEventPage(false);
-      setShowMyRoutine(false);
-      setShowRevisionHubScreen(true);
-      onSuccess?.();
-      return;
-    }
-
-    const lessonTarget = lessonId || lessonTitle;
-    const isSeqDone = lessonTarget ? isSequentialLearningCompletedForLesson(lessonTarget) : false;
-    const isCreditOff = (user.studyMode || 'WITHOUT_CREDIT') !== 'CREDIT';
-
-    // ── Free Unlock Rule ──
-    // ONLY IF Credit-OFF mode is selected AND sequential learning is completed!
-    if (isCreditOff && isSeqDone) {
-      setInitialRevisionLessonTitle(lessonTitle || null);
-      setShowDailyEventPage(false);
-      setShowMyRoutine(false);
-      setShowRevisionHubScreen(true);
-      onSuccess?.();
-      showAlert('✅ Free Revision Hub Unlocked via Sequential Learning!', 'SUCCESS');
-      return;
-    }
-
-    // ── Otherwise: Revision Hub costs 100 Coins (Routine 50% discount -> 50 Coins) ──
-    const cost = isFromRoutine ? 50 : 100;
-    const originalCost = 100;
-    const discountPct = isFromRoutine ? 50 : 0;
-    const costDiamonds = isFromRoutine ? 12 : 25; // 1 Diamond = 4 Credits
-
-    const reason = isFromRoutine
-      ? (lessonTitle ? `Revision Hub — ${lessonTitle} (Routine 50% OFF)` : 'Revision Hub Access (Routine 50% OFF)')
-      : (lessonTitle ? `Revision Hub — ${lessonTitle} (100 Coins)` : 'Revision Hub Access (100 Coins)');
-
-    setCoinGate({
-      cost,
-      originalCost,
-      discountPct,
-      costDiamonds,
-      reason,
-      action: () => {
-        setInitialRevisionLessonTitle(lessonTitle || null);
-        setShowDailyEventPage(false);
-        setShowMyRoutine(false);
-        setShowRevisionHubScreen(true);
-        onSuccess?.();
-      },
-    });
-  }, [user, isStudyContentAlwaysUnlocked, showAlert]);
+    setInitialRevisionLessonTitle(lessonTitle || null);
+    setShowDailyEventPage(false);
+    setShowMyRoutine(false);
+    setShowRevisionHubScreen(true);
+    onSuccess?.();
+  }, []);
   // Routine gate popup — shown when user tries to open a lesson in a routineApplied subject
   const [routineGate, setRoutineGate] = useState<{ entry: any; pageIdx: number } | null>(null);
   // Fire window events when RevisionHub opens/closes so App.tsx can defer HomeStatsToast
@@ -6432,28 +6403,18 @@ export const StudentDashboard: React.FC<Props> = ({
     bar.scrollTo({ left: Math.max(0, offset), behavior: 'smooth' });
   }, [hwViewMode, hwNotesViewMode]);
 
-  // ── My Routine: flush page-reading time when leaving a page ──────────────────
+  // ── My Routine: reset page-enter ref on unmount (active timers flush every 3s + unmount) ──
   const __routineTimeFlushRef = useRef<() => void>(() => {});
   useEffect(() => {
     __routineTimeFlushRef.current = () => {
-      const enterTs = (window as any).__routinePageEnterTs;
-      const lid     = (window as any).__routinePageLid;
-      const pi      = (window as any).__routinePageIdx;
-      if (enterTs && lid !== undefined && pi !== undefined) {
-        const secs = Math.min(3600, Math.round((Date.now() - enterTs) / 1000));
-        if (secs > 0) try { addPageTime(lid, pi, secs); } catch {}
-        (window as any).__routinePageEnterTs = null;
-      }
+      (window as any).__routinePageEnterTs = null;
     };
   });
   useEffect(() => {
-    // Flush time when lesson/page changes
     return () => { try { __routineTimeFlushRef.current(); } catch {} };
   }, [lucentPageIndex, lucentNoteViewer?.id]);
 
-  // ── Homework page time tracking (mirrors Lucent __routinePageEnterTs mechanism) ──
-  // Tracks how long a student spends on each homework/coaching page so that
-  // getLessonStats(hw.id, 1) returns meaningful time in the page-wise list.
+  // Keep __routinePageEnterTs synced for Homework viewer lifecycle
   useEffect(() => {
     if (!hwActiveHwId) return;
     (window as any).__routinePageEnterTs = Date.now();
@@ -6462,8 +6423,9 @@ export const StudentDashboard: React.FC<Props> = ({
     return () => { try { __routineTimeFlushRef.current(); } catch {} };
   }, [hwActiveHwId]);
 
-  // ── My Routine: mark page read only after MIN reading time (Dynamic Word Count) ──────────────────
-  const [readingProgressInfo, setReadingProgressInfo] = useState<{pct: number, leftSec: number, reqSec: number} | null>(null);
+  // ── Active Reading Time Tracking & Required-Time Completion (Lucent + Homework) ──
+  const [readingProgressInfo, setReadingProgressInfo] = useState<{ pct: number; elapsedSec: number; leftSec: number; reqSec: number; isDone: boolean } | null>(null);
+  const [hwReadingProgressInfo, setHwReadingProgressInfo] = useState<{ pct: number; elapsedSec: number; leftSec: number; reqSec: number; isDone: boolean } | null>(null);
 
   useEffect(() => {
     if (!lucentNoteViewer?.id) {
@@ -6471,38 +6433,51 @@ export const StudentDashboard: React.FC<Props> = ({
       return;
     }
     const _lid = lucentNoteViewer.id;
-    const _pi  = lucentPageIndex;
-
-    // 1. Get current page content and calculate required time
+    const _pi = lucentPageIndex;
     const pageObj = lucentNoteViewer.pages?.[_pi];
     const dynamicReqSec = calculatePageRequiredReadingSec(pageObj);
+    const wasAlreadyReadOnMount = isRoutinePageRead(_lid, _pi);
 
-    if (isRoutinePageRead(_lid, _pi)) {
-      setReadingProgressInfo({ pct: 100, leftSec: 0, reqSec: dynamicReqSec });
-      return; // already marked — skip
-    }
+    const _tbKey = `${_lid}_${_pi}`;
+    const _adminMcqs = (pageObj?.mcqs || []) as any[];
+    const _mcqs = _adminMcqs.length > 0 ? _adminMcqs : (lucentMcqsByPage[_tbKey] || []);
+    const _hasMcq = _mcqs.length > 0;
+    const _fcCap = getFlashcardTierLimit(user);
+    const _fcCount = _fcCap > 0 ? Math.min(_mcqs.length, _fcCap) : _mcqs.length;
+    const _hasPdf = Boolean((pageObj as any)?.pdfUrl || (lucentNoteViewer as any)?.pdfUrl);
+    const _canPdf = Boolean(_hasPdf && (_isAdminUser || _isBasicUser || _isUltraUser));
+    const _hasWrite = Boolean((pageObj as any)?.htmlNotes?.trim());
 
-    const checkAndMark = () => {
-      if (isRoutinePageRead(_lid, _pi)) {
-        setReadingProgressInfo({ pct: 100, leftSec: 0, reqSec: dynamicReqSec });
-        return true; // already done
-      }
-      // Stored time from previous visits on this page
+    let unFlushedSec = 0;
+    const getTotalSecs = () => {
       const storedSecs = getPageTime(_lid, _pi);
       const _pgAct = user?.id ? getStudyActivity(user.id, getStudyActivityKey(_lid, _pi)) : undefined;
       const writeSecs = _pgAct?.WRITING?.seconds || 0;
       const readActSecs = _pgAct?.READING?.seconds || 0;
-      // Live time in current session (since page opened)
-      const enterTs = (window as any).__routinePageEnterTs;
-      const liveSecs = (enterTs && (window as any).__routinePageLid === _lid && (window as any).__routinePageIdx === _pi)
-        ? Math.round((Date.now() - enterTs) / 1000)
-        : 0;
-      const totalSecs = Math.max(storedSecs, readActSecs) + liveSecs + writeSecs;
+      return Math.max(storedSecs, readActSecs) + writeSecs + unFlushedSec;
+    };
 
-      const pct = Math.min(100, Math.round((totalSecs / dynamicReqSec) * 100));
-      const leftSec = Math.max(0, dynamicReqSec - totalSecs);
+    const flushAccumulated = () => {
+      if (unFlushedSec > 0) {
+        try { addPageTime(_lid, _pi, unFlushedSec); } catch {}
+        unFlushedSec = 0;
+        (window as any).__routinePageEnterTs = Date.now();
+      }
+    };
 
-      setReadingProgressInfo({ pct, leftSec, reqSec: dynamicReqSec });
+    const updateProgress = (tick: boolean) => {
+      if (tick && lucentActiveTab === 'NOTES' && (typeof document === 'undefined' || !document.hidden)) {
+        unFlushedSec += 1;
+        if (unFlushedSec >= 3) {
+          flushAccumulated();
+        }
+      }
+      const totalSecs = getTotalSecs();
+      const alreadyRead = isRoutinePageRead(_lid, _pi);
+      const isDone = alreadyRead || totalSecs >= dynamicReqSec;
+      const pct = isDone ? 100 : Math.min(99, Math.round((totalSecs / Math.max(dynamicReqSec, 1)) * 100));
+      const leftSec = isDone ? 0 : Math.max(0, dynamicReqSec - totalSecs);
+      setReadingProgressInfo({ pct, elapsedSec: Math.min(totalSecs, dynamicReqSec), leftSec, reqSec: dynamicReqSec, isDone });
 
       if (pct >= 50 && user?.id) {
         const milestoneKey = `nst_progress_50_${user.id}_${_lid}_${_pi}`;
@@ -6517,25 +6492,199 @@ export const StudentDashboard: React.FC<Props> = ({
         }
       }
 
-      if (totalSecs >= dynamicReqSec) {
+      if (isDone && !alreadyRead) {
+        flushAccumulated();
         markRoutinePageRead(_lid, _pi);
-        setReadingProgressInfo({ pct: 100, leftSec: 0, reqSec: dynamicReqSec });
-        return true;
+        const popupKey = `lucent_${_lid}_${_pi}`;
+        if (!wasAlreadyReadOnMount && isSequentialReadingEnforced(user, settings) && !studyCompleteShownRef.current.has(popupKey)) {
+          studyCompleteShownRef.current.add(popupKey);
+          setStudyCompletePopup({
+            kind: 'lucent',
+            lessonId: _lid,
+            pageIdx: _pi,
+            title: (pageObj?.topicName || '').trim() || lucentNoteViewer.lessonTitle || `Page ${_pi + 1}`,
+            reqSec: dynamicReqSec,
+            hasFlashcard: _hasMcq,
+            flashcardCount: _fcCount,
+            hasWriteOrPdf: _hasWrite || _canPdf,
+            hasMcq: _hasMcq,
+            onLaunchNext: () => {
+              setStudyCompletePopup(null);
+              stopSpeech();
+              if (_hasMcq) {
+                setFlashcardMcqs({
+                  items: _mcqs,
+                  title: lucentNoteViewer.lessonTitle || 'Active Recall',
+                  subtitle: `Page ${pageObj?.pageNo || _pi + 1} · ${_fcCount} Flashcards`,
+                  subject: lucentNoteViewer.subject || '',
+                  startInProjectorMode: false,
+                  onComplete: () => {
+                    markRoutinePageFlashcardDone(_lid, _pi);
+                    setFlashcardMcqs(null);
+                    if (_hasWrite) {
+                      setLucentActiveTab('NOTES');
+                      setLucentNotesViewMode('html');
+                    } else if (_canPdf) {
+                      setLucentActiveTab('PDF');
+                    } else if (_hasMcq) {
+                      setLucentActiveTab('MCQS');
+                    }
+                  },
+                  fromLesson: {
+                    hasMcq: _hasMcq,
+                    isAdmin: (_isAdminUser && user.studyMode !== 'CREDIT'),
+                    activeMode: 'flashcard',
+                    hasPdf: _hasPdf,
+                    hasVideo: Boolean((pageObj as any)?.videoUrl || (lucentNoteViewer as any)?.videoUrl),
+                    hasAudio: Boolean((pageObj as any)?.audioUrl || (lucentNoteViewer as any)?.audioUrl),
+                    returnMode: lucentActiveTab,
+                    unlockId: _lid,
+                    unlockPageIndex: _pi,
+                  },
+                });
+              } else if (_hasWrite) {
+                setLucentActiveTab('NOTES');
+                setLucentNotesViewMode('html');
+              } else if (_canPdf) {
+                setLucentActiveTab('PDF');
+              }
+            },
+          });
+        }
       }
-      return false;
     };
 
-    // Check immediately (in case user revisited and already has enough time)
-    if (checkAndMark()) return;
-
-    // Poll every second until threshold reached or page changes
-    const timer = setInterval(() => {
-      if (checkAndMark()) clearInterval(timer);
-    }, 1000);
-
-    return () => clearInterval(timer);
+    updateProgress(false);
+    const timer = setInterval(() => updateProgress(true), 1000);
+    return () => {
+      clearInterval(timer);
+      flushAccumulated();
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lucentPageIndex, lucentNoteViewer?.id, lucentNoteViewer?.pages]);
+  }, [lucentPageIndex, lucentNoteViewer?.id, lucentNoteViewer?.pages, lucentActiveTab, user?.id, user?.studyMode, user?.subscriptionLevel, user?.isPremium]);
+
+  useEffect(() => {
+    if (!hwActiveHwId) {
+      setHwReadingProgressInfo(null);
+      return;
+    }
+    const activeHw = (settings?.homework || []).find((h: any) => (h.id || '') === hwActiveHwId) as any;
+    if (!activeHw) {
+      setHwReadingProgressInfo(null);
+      return;
+    }
+    const dynamicReqSec = calculatePageRequiredReadingSec(activeHw);
+    const wasAlreadyReadOnMount = isRoutinePageRead(hwActiveHwId, 0);
+    const _hwMcqs = (activeHw.parsedMcqs || []) as any[];
+    const _hasMcq = _hwMcqs.length > 0;
+    const _fcCap = getFlashcardTierLimit(user);
+    const _fcCount = _fcCap > 0 ? Math.min(_hwMcqs.length, _fcCap) : _hwMcqs.length;
+    const _hasPdf = Boolean(activeHw.pdfUrl);
+    const _canPdf = Boolean(_hasPdf && (_isAdminUser || _isBasicUser || _isUltraUser));
+    const _hasWrite = Boolean(activeHw.htmlNotes?.trim());
+
+    let unFlushedSec = 0;
+    const getTotalSecs = () => {
+      const storedSecs = getPageTime(hwActiveHwId, 0);
+      const _pgAct = user?.id ? getStudyActivity(user.id, getStudyActivityKey(hwActiveHwId, 0)) : undefined;
+      const writeSecs = _pgAct?.WRITING?.seconds || 0;
+      const readActSecs = _pgAct?.READING?.seconds || 0;
+      return Math.max(storedSecs, readActSecs) + writeSecs + unFlushedSec;
+    };
+
+    const flushAccumulated = () => {
+      if (unFlushedSec > 0) {
+        try { addPageTime(hwActiveHwId, 0, unFlushedSec); } catch {}
+        unFlushedSec = 0;
+        (window as any).__routinePageEnterTs = Date.now();
+      }
+    };
+
+    const updateProgress = (tick: boolean) => {
+      if (tick && hwViewMode === 'notes' && (typeof document === 'undefined' || !document.hidden)) {
+        unFlushedSec += 1;
+        if (unFlushedSec >= 3) {
+          flushAccumulated();
+        }
+      }
+      const totalSecs = getTotalSecs();
+      const alreadyRead = isRoutinePageRead(hwActiveHwId, 0);
+      const isDone = alreadyRead || totalSecs >= dynamicReqSec;
+      const pct = isDone ? 100 : Math.min(99, Math.round((totalSecs / Math.max(dynamicReqSec, 1)) * 100));
+      const leftSec = isDone ? 0 : Math.max(0, dynamicReqSec - totalSecs);
+      setHwReadingProgressInfo({ pct, elapsedSec: Math.min(totalSecs, dynamicReqSec), leftSec, reqSec: dynamicReqSec, isDone });
+
+      if (isDone && !alreadyRead) {
+        flushAccumulated();
+        markRoutinePageRead(hwActiveHwId, 0);
+        const popupKey = `hw_${hwActiveHwId}_0`;
+        if (!wasAlreadyReadOnMount && isSequentialReadingEnforced(user, settings) && !studyCompleteShownRef.current.has(popupKey)) {
+          studyCompleteShownRef.current.add(popupKey);
+          setStudyCompletePopup({
+            kind: 'hw',
+            lessonId: hwActiveHwId,
+            pageIdx: 0,
+            title: activeHw.title || 'Study Lesson',
+            reqSec: dynamicReqSec,
+            hasFlashcard: _hasMcq,
+            flashcardCount: _fcCount,
+            hasWriteOrPdf: _hasWrite || _canPdf,
+            hasMcq: _hasMcq,
+            onLaunchNext: () => {
+              setStudyCompletePopup(null);
+              stopSpeech();
+              if (_hasMcq) {
+                setFlashcardMcqs({
+                  items: _hwMcqs,
+                  title: activeHw.title || 'Active Recall',
+                  subtitle: `${_fcCount} Flashcards`,
+                  subject: activeHw.targetSubject || '',
+                  startInProjectorMode: false,
+                  onComplete: () => {
+                    markRoutinePageFlashcardDone(hwActiveHwId, 0);
+                    setFlashcardMcqs(null);
+                    if (_hasWrite) {
+                      setHwViewMode('notes');
+                      setHwNotesViewMode('html');
+                    } else if (_canPdf) {
+                      setHwViewMode('pdf');
+                    } else if (_hasMcq) {
+                      setHwViewMode('mcq');
+                    }
+                  },
+                  fromLesson: {
+                    hasMcq: _hasMcq,
+                    isAdmin: (_isAdminUser && user.studyMode !== 'CREDIT'),
+                    activeMode: 'flashcard',
+                    hasPdf: _hasPdf,
+                    hasVideo: Boolean(activeHw.videoUrl),
+                    hasAudio: Boolean(activeHw.audioUrl),
+                    isCompetition: true,
+                    returnMode: hwViewMode,
+                    unlockId: hwActiveHwId,
+                    unlockPageIndex: 0,
+                  },
+                });
+              } else if (_hasWrite) {
+                setHwViewMode('notes');
+                setHwNotesViewMode('html');
+              } else if (_canPdf) {
+                setHwViewMode('pdf');
+              }
+            },
+          });
+        }
+      }
+    };
+
+    updateProgress(false);
+    const timer = setInterval(() => updateProgress(true), 1000);
+    return () => {
+      clearInterval(timer);
+      flushAccumulated();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hwActiveHwId, hwViewMode, settings?.homework, user?.id, user?.studyMode, user?.subscriptionLevel, user?.isPremium]);
 
   // ── Pedro Live Voice: Announces required reading time in min & sec as soon as user enters a page ──
   const lastSpokenPageRef = useRef<string | null>(null);
@@ -7413,20 +7562,31 @@ export const StudentDashboard: React.FC<Props> = ({
       return;
     }
 
-    // Check sequential page reading rule: Free users always ON, Basic/Ultra configurable
+    // Check sequential page reading rule: Free / expired (Credit OFF) ONLY
     if (isSequentialReadingEnforced(user, settings) && pageIdx > 0) {
-      const prevHasMcq = ((entry.pages || [])[pageIdx - 1]?.mcqs?.length ?? 0) > 0;
-      const prevStep = getSequentialPageStep(entry.id, pageIdx - 1, prevHasMcq);
+      const prevPg = (entry.pages || [])[pageIdx - 1] as any;
+      const prevHasMcq = (prevPg?.mcqs?.length ?? 0) > 0;
+      const _hasPaidSubOpen = hasActivePaidSubscription(user);
+      const _canPdfOpen = _isAdminUser || _hasPaidSubOpen;
+      const _canMediaOpen = _isAdminUser || (_hasPaidSubOpen && user.subscriptionLevel === 'ULTRA');
+      const prevHasWriteOrPdf = Boolean(prevPg?.htmlNotes?.trim() || ((prevPg?.pdfUrl || (entry as any)?.pdfUrl) && _canPdfOpen));
+      const prevHasMedia = Boolean(((prevPg?.videoUrl || (entry as any)?.videoUrl) || (prevPg?.audioUrl || (entry as any)?.audioUrl)) && _canMediaOpen);
+      const prevStep = getSequentialPageStep(entry.id, pageIdx - 1, {
+        hasMcq: prevHasMcq,
+        hasFlashcard: prevHasMcq,
+        hasWriteOrPdf: prevHasWriteOrPdf,
+        hasMedia: prevHasMedia,
+      });
       if (prevStep !== 'COMPLETED') {
         const stepNames: Record<string, string> = {
-          READING: '1. Reading Mode / Notes poora padhein',
-          MCQ: '2. Is page ka MCQ Practice solve karein',
-          REV_SAME: '3. Revision Hub me Same Topic Revise karein',
-          REV_TODAY: '4. Revision Hub me Today Topic Revise karein',
-          MISTAKE: '5. My Mistake me apni mistakes review karein',
+          READING: '1. 📖 Study (Required time poora karein)',
+          FLASHCARD: '2. 🃏 Flashcard (Active Recall complete karein)',
+          WRITE_OR_PDF: '3. ✍️ Write Mode / 📄 PDF (Complete ya Skip karein)',
+          MCQ: '4. 🧠 MCQ Practice solve karein',
+          MEDIA: '5. 🎬 Video / 🎧 Audio (Dekhein ya Skip karein)',
         };
         showAlert(
-          `🔒 Sequential Page Reading Rule:\nPage ${pageIdx} jab tak poora complete nahi hota, agla Page ${pageIdx + 1} lock rahega!\nPehle Step: ${stepNames[prevStep] || prevStep}\n\nFlow: 1. Reading ➔ 2. MCQ ➔ 3. Rev Same ➔ 4. Rev Today ➔ 5. My Mistake`,
+          `🔒 Sequential Study Flow:\nPage ${pageIdx} complete karne ke baad hi Page ${pageIdx + 1} khulega!\nAbhi Baaki Step: ${stepNames[prevStep] || prevStep}\n\nOrder: 1. Study ➔ 2. Flashcard ➔ 3. Write/PDF ➔ 4. MCQ ➔ 5. Video/Audio`,
           'INFO',
           'Page Locked'
         );
@@ -7527,8 +7687,8 @@ export const StudentDashboard: React.FC<Props> = ({
         ...(_hasMcqOpen ? [
           { mode: 'MCQ', label: 'MCQ Practice', emoji: '🧠', cost: 20,
             isUnlocked: isMcqPageUnlocked(entry.id, pageIdx), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markMcqPageUnlocked(entry.id, pageIdx) },
-          { mode: 'FLASHCARD', label: 'Flashcard', emoji: '🃏', cost: _isUltraUser ? 0 : 20,
-            isUnlocked: _isUltraUser || isFcPageUnlocked(entry.id, pageIdx), isAccessible: true, requiredTier: 'ultra' as const, unlockAction: () => markFcPageUnlocked(entry.id, pageIdx) },
+          { mode: 'FLASHCARD', label: 'Flashcard', emoji: '🃏', cost: 20,
+            isUnlocked: _isUltraUser || isFcPageUnlocked(entry.id, pageIdx), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markFcPageUnlocked(entry.id, pageIdx) },
         ] : []),
         ...(_hasPdfOpen ? [{ mode: 'PDF',   label: 'PDF',   emoji: '📄', cost: 0, isUnlocked: true, isAccessible: _isBasicUser || _isUltraUser, requiredTier: 'basic' as const, unlockAction: undefined }] : []),
         ...(_hasVidOpen ? [{ mode: 'VIDEO', label: 'Video', emoji: '🎬', cost: 0, isUnlocked: true, isAccessible: _isUltraUser, requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
@@ -7736,14 +7896,8 @@ export const StudentDashboard: React.FC<Props> = ({
       if (isQaPageUnlocked(_lid, 0)) { doOpen(); return; }
       showCoinGate(20, 'Q&A Mode', () => { markQaPageUnlocked(_lid, 0); doOpen(); }, undefined, undefined, _pgInfo);
     } else if (mode === 'FLASHCARD') {
-      if (_isUltraUser || _isAdminUser) {
-        if (isFcPageUnlocked(_lid, 0)) { doOpen(); return; }
-        showCoinGate(20, 'Flashcard', () => { markFcPageUnlocked(_lid, 0); doOpen(); }, undefined, undefined, _pgInfo);
-      } else {
-        if (isFcPageUnlocked(_lid, 0)) { doOpen(); return; }
-        showDiamondOnlyGate(5, 'Flashcard (Ultra Exclusive)', () => { markFcPageUnlocked(_lid, 0); doOpen(); });
-        return;
-      }
+      if (isFcPageUnlocked(_lid, 0)) { doOpen(); return; }
+      showCoinGate(20, 'Flashcard', () => { markFcPageUnlocked(_lid, 0); doOpen(); }, undefined, undefined, _pgInfo);
     } else if (mode === 'PROJECTOR') {
       if (isProjectorUnlocked(_lid, 0)) { doOpen(); return; }
       showCoinGate(20, 'Projector Mode', () => { markProjectorUnlocked(_lid, 0); doOpen(); }, undefined, undefined, _pgInfo);
@@ -10006,7 +10160,16 @@ export const StudentDashboard: React.FC<Props> = ({
     return true;
   };
 
-  const handleUserUpdate = async (updatedUser: User) => {
+  const handleUserUpdate = async (rawUpdatedUser: User) => {
+    const prevRole = userRef.current?.role || user?.role;
+    const isCanonicalAdminEmail = (rawUpdatedUser?.email || user?.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
+    const safeRole = isCanonicalAdminEmail
+      ? 'ADMIN'
+      : (!isImpersonating && (prevRole === 'ADMIN' || prevRole === 'SUB_ADMIN') && rawUpdatedUser.role !== 'ADMIN' && rawUpdatedUser.role !== 'SUB_ADMIN')
+      ? prevRole
+      : rawUpdatedUser.role;
+    const updatedUser: User = safeRole && safeRole !== rawUpdatedUser.role ? { ...rawUpdatedUser, role: safeRole } : rawUpdatedUser;
+
     // Keep internal refs in sync immediately to avoid stale closures
     userRef.current = updatedUser;
     if ((window as any).__dashUserRef) {
@@ -10554,6 +10717,10 @@ export const StudentDashboard: React.FC<Props> = ({
     { id: 'art_culture', name: 'कला एवं संस्कृति', icon: 'ppl', color: 'bg-white text-slate-700' },
     { id: 'sports', name: 'खेल-कूद', icon: 'active', color: 'bg-white text-slate-700' },
     { id: 'miscellaneous', name: 'विविध', icon: 'book', color: 'bg-white text-slate-700' },
+    { id: 'bihar_special', name: 'बिहार विशेष (Bihar Police/BSSC)', icon: 'geo', color: 'bg-white text-slate-700' },
+    { id: 'hindi_grammar', name: 'सामान्य हिन्दी (व्याकरण)', icon: 'book', color: 'bg-white text-slate-700' },
+    { id: 'aptitude_math', name: 'अंकगणित (Competition Maths)', icon: 'math', color: 'bg-white text-slate-700' },
+    { id: 'reasoning', name: 'तर्कशक्ति (Reasoning)', icon: 'science', color: 'bg-white text-slate-700' },
   ].filter(c => !_hiddenLucentSubjectIds.has(c.id)).concat(
     _customLucentSubjects.map(s => ({ id: s.id, name: s.name, icon: 'book', color: 'bg-white text-slate-700' }))
   );
@@ -11794,102 +11961,268 @@ export const StudentDashboard: React.FC<Props> = ({
               )}
             </div>
 
-            {/* ── COMPETITION STICKY MODE TAB BAR — Lucent jaisa ── */}
-            {/* Access: Free=Reading+Writing+MCQ | Basic+=Q&A+PDF | Ultra+=Video+Audio+Flashcard | Admin=+Projector */}
+            {/* ── SINGLE-LINE SEQUENTIAL STEPPER TAB BAR (Study ➔ Flashcard ➔ Write/PDF ➔ MCQ ➔ Video/Audio) ── */}
             {(() => {
-               const _hwTabCls = (active: boolean, _activeBg: string, _activeText: string) =>
-                 `flex items-center justify-center px-2 py-2 shrink-0 transition-all text-center font-bold text-[11px] leading-tight border-r border-white/10 last:border-r-0 relative` +
-                 ` ${active ? 'bg-[#17183a] text-white after:content-[\'\'] after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:h-[3px] after:w-[calc(100%-16px)] after:rounded-full after:bg-[#d8d2ff] after:shadow-[0_0_9px_2px_rgba(190,172,255,0.9)]' : 'bg-[#17183a] text-slate-300 hover:bg-[#24234b] active:bg-[#2d2a58]'}`;
-              const _hwTabStyle = { minWidth: 'calc(100vw / 3)' } as React.CSSProperties;
+              void seqVersion;
+              const _hwTabCls = (active: boolean) =>
+                `flex items-center justify-center gap-1.5 px-3 py-2 shrink-0 transition-all text-center font-bold text-[11px] leading-tight border-r border-white/10 last:border-r-0 relative whitespace-nowrap` +
+                ` ${active ? 'bg-[#17183a] text-white after:content-[\'\'] after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:h-[3px] after:w-[calc(100%-16px)] after:rounded-full after:bg-[#d8d2ff] after:shadow-[0_0_9px_2px_rgba(190,172,255,0.9)]' : 'bg-[#17183a] text-slate-300 hover:bg-[#24234b] active:bg-[#2d2a58]'}`;
+              const _hwTabStyle = { minWidth: 'max-content', minHeight: 40 } as React.CSSProperties;
               const _isReadActive = effectiveMode === 'notes' && hwNotesViewMode === 'chunk';
               const _isWriteActive = effectiveMode === 'notes' && hwNotesViewMode === 'html';
               const _hwSave = (tab: string, vm?: string) => { try { if (activeHw?.id) { localStorage.setItem(`iic_hw_tab_${activeHw.id}`, tab); if (vm) localStorage.setItem(`iic_hw_tabvm_${activeHw.id}`, vm); } } catch {} };
-              // Tier access flags — same as Lucent
-              const _qaLocked        = !_isAdminUser && !_isBasicUser && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-              const _fcLocked        = !_isAdminUser && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-              const _pdfLocked       = !_isAdminUser && !_isBasicUser && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-              const _vidLocked       = !_isAdminUser && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-              const _audLocked       = !_isAdminUser && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-              const _canProjector    = true; // Sab users ko available
-              const _hwMcqs = (activeHw.parsedMcqs || []) as any[];
 
-              // _pgInfo — Lucent jaisa right-panel info for coin-gate popup
+              const _hwIdStr = activeHw.id || '';
+              const _hwMcqs = (activeHw.parsedMcqs || []) as any[];
+              const _hasSubHw = hasActivePaidSubscription(user);
+              const _canPdfHwTier = _isAdminUser || _hasSubHw;
+              const _canMediaHwTier = _isAdminUser || (_hasSubHw && user.subscriptionLevel === 'ULTRA');
+              const _hasWriteHtmlHw = Boolean((activeHw as any).htmlNotes?.trim());
+              const _seqEnforcedHw = isSequentialReadingEnforced(user, settings);
+              const _hwFcLimit = getFlashcardTierLimit(user);
+              const _hwFcCapCount = _hwFcLimit > 0 ? Math.min(_hwMcqs.length, _hwFcLimit) : _hwMcqs.length;
+
+              const _pdfLocked = !_canPdfHwTier && !isStudyContentAlwaysUnlocked();
+              const _vidLocked = !_canMediaHwTier && !isStudyContentAlwaysUnlocked();
+              const _audLocked = !_canMediaHwTier && !isStudyContentAlwaysUnlocked();
+
+              const _isHwReadDone = isRoutinePageRead(_hwIdStr, 0) || Boolean(hwReadingProgressInfo?.isDone);
+              const _isHwFcDone = !hasMcq || isRoutinePageFlashcardDone(_hwIdStr, 0);
+              const _isHwWritePdfDone = isRoutinePageWriteOrPdfDone(_hwIdStr, 0) || (!_hasWriteHtmlHw && !(hasPdf && _canPdfHwTier));
+              const _isHwMcqDone = !hasMcq || isRoutinePageMcqDone(_hwIdStr, 0);
+              const _hwMediaDone = isRoutinePageMediaDone(_hwIdStr, 0) || !((hasVideo || hasAudio) && _canMediaHwTier);
+
+              const _hwCurStep = getSequentialPageStep(_hwIdStr, 0, {
+                hasMcq,
+                hasFlashcard: hasMcq,
+                hasWriteOrPdf: _hasWriteHtmlHw || (hasPdf && _canPdfHwTier),
+                hasMedia: (hasVideo || hasAudio) && _canMediaHwTier,
+              });
+
+              const _hwFcSeqLock = _seqEnforcedHw && !_isHwReadDone;
+              const _hwWpSeqLock = _seqEnforcedHw && (!_isHwReadDone || !_isHwFcDone);
+              const _hwMcqSeqLock = _seqEnforcedHw && (!_isHwReadDone || !_isHwFcDone || !_isHwWritePdfDone);
+              const _hwMediaSeqLock = _seqEnforcedHw && (!_isHwReadDone || !_isHwFcDone || !_isHwWritePdfDone || !_isHwMcqDone);
+
               const _hwPgInfo = {
                 pageLabel: activeHw.title || 'Competition Lesson',
                 availableModes: [
                   { mode: 'READING',   label: 'Reading Mode', emoji: '📖', cost: 20,
-                    isUnlocked: isPgReadUnlocked(activeHw.id, 0),  isAccessible: true,                           requiredTier: 'free'  as const, unlockAction: () => markPgReadUnlocked(activeHw.id, 0) },
-                  { mode: 'WRITING',   label: 'Premium Notes', emoji: '✨', cost: 20,
-                    isUnlocked: isPgWriteUnlocked(activeHw.id, 0), isAccessible: true,                           requiredTier: 'free'  as const, unlockAction: () => markPgWriteUnlocked(activeHw.id, 0) },
+                    isUnlocked: isPgReadUnlocked(_hwIdStr, 0),  isAccessible: true,                           requiredTier: 'free'  as const, unlockAction: () => markPgReadUnlocked(_hwIdStr, 0) },
+                  { mode: 'WRITING',   label: 'Write Mode', emoji: '✍️', cost: 20,
+                    isUnlocked: isPgWriteUnlocked(_hwIdStr, 0), isAccessible: true,                           requiredTier: 'free'  as const, unlockAction: () => markPgWriteUnlocked(_hwIdStr, 0) },
                   ...(hasMcq ? [
-                    { mode: 'MCQ',       label: 'MCQ Practice', emoji: '🧠', cost: 20,
-                      isUnlocked: isMcqPageUnlocked(activeHw.id, 0), isAccessible: true,                         requiredTier: 'free'  as const, unlockAction: () => markMcqPageUnlocked(activeHw.id, 0) },
-                    { mode: 'PROJECTOR', label: 'Premium MCQ',   emoji: '🎯', cost: 20,
-                      isUnlocked: isProjectorUnlocked(activeHw.id, 0), isAccessible: true,                       requiredTier: 'free'  as const, unlockAction: () => markProjectorUnlocked(activeHw.id, 0) },
                     { mode: 'FLASHCARD', label: 'Flashcard',     emoji: '🃏', cost: 20,
-                      isUnlocked: isFcPageUnlocked(activeHw.id, 0),  isAccessible: _isUltraUser || isStudyContentAlwaysUnlocked(), requiredTier: 'ultra' as const, unlockAction: () => markFcPageUnlocked(activeHw.id, 0) },
+                      isUnlocked: _isUltraUser || isFcPageUnlocked(_hwIdStr, 0),  isAccessible: true,         requiredTier: 'free'  as const, unlockAction: () => markFcPageUnlocked(_hwIdStr, 0) },
+                    { mode: 'MCQ',       label: 'MCQ Practice', emoji: '🧠', cost: 20,
+                      isUnlocked: isMcqPageUnlocked(_hwIdStr, 0), isAccessible: true,                         requiredTier: 'free'  as const, unlockAction: () => markMcqPageUnlocked(_hwIdStr, 0) },
+                    { mode: 'PROJECTOR', label: 'Projector Mode', emoji: '📽️', cost: 20,
+                      isUnlocked: isProjectorUnlocked(_hwIdStr, 0), isAccessible: true,                       requiredTier: 'free'  as const, unlockAction: () => markProjectorUnlocked(_hwIdStr, 0) },
                   ] : []),
-                  ...(hasPdf   ? [{ mode: 'PDF',   label: 'PDF',   emoji: '📄', cost: 0, isUnlocked: true, isAccessible: _isBasicUser || _isUltraUser || isStudyContentAlwaysUnlocked(), requiredTier: 'basic' as const, unlockAction: undefined }] : []),
-                  ...(hasVideo ? [{ mode: 'VIDEO', label: 'Video', emoji: '🎬', cost: 0, isUnlocked: true, isAccessible: _isUltraUser || isStudyContentAlwaysUnlocked(),                 requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
-                  ...(hasAudio ? [{ mode: 'AUDIO', label: 'Audio', emoji: '🎵', cost: 0, isUnlocked: true, isAccessible: _isUltraUser || isStudyContentAlwaysUnlocked(),                 requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
+                  ...(hasPdf   ? [{ mode: 'PDF',   label: 'PDF',   emoji: '📄', cost: 0, isUnlocked: true, isAccessible: _canPdfHwTier || isStudyContentAlwaysUnlocked(), requiredTier: 'basic' as const, unlockAction: undefined }] : []),
+                  ...(hasVideo ? [{ mode: 'VIDEO', label: 'Video', emoji: '🎬', cost: 0, isUnlocked: true, isAccessible: _canMediaHwTier || isStudyContentAlwaysUnlocked(), requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
+                  ...(hasAudio ? [{ mode: 'AUDIO', label: 'Audio', emoji: '🎵', cost: 0, isUnlocked: true, isAccessible: _canMediaHwTier || isStudyContentAlwaysUnlocked(), requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
                 ],
               };
 
-              // _switchHwMcq — Lucent ke _switchMcq jaisa, coin gate ke saath
+              const _openHwFlashcards = () => {
+                if (_hwFcSeqLock) {
+                  const _remSec = hwReadingProgressInfo?.leftSec ?? calculatePageRequiredReadingSec(activeHw);
+                  showAlert(`🔒 Step 1: Pehle Study poori karein!\n${formatDuration(_remSec) || `${_remSec}s`} aur padhein, phir Flashcard (Active Recall) unlock hoga.`, 'INFO', 'Flashcard Locked');
+                  return;
+                }
+                const _launchFc = () => {
+                  stopSpeech();
+                  setFlashcardMcqs({
+                    items: _hwMcqs,
+                    title: activeHw.title || 'Active Recall Flashcards',
+                    subtitle: `${_hwFcCapCount} Cards`,
+                    subject: activeHw.targetSubject || activeHw.subject || '',
+                    sourceKey: getStudyActivityKey(_hwIdStr, 0),
+                    startInProjectorMode: false,
+                    onComplete: () => {
+                      markRoutinePageFlashcardDone(_hwIdStr, 0);
+                      setFlashcardMcqs(null);
+                      if (_hasWriteHtmlHw) {
+                        setHwViewMode('notes'); setHwNotesViewMode('html'); _hwSave('notes', 'html');
+                      } else if (hasPdf && _canPdfHwTier) {
+                        setHwViewMode('pdf'); _hwSave('pdf');
+                      } else if (hasMcq) {
+                        setHwViewMode('mcq'); _hwSave('mcq');
+                      }
+                    },
+                    fromLesson: {
+                      hasMcq: true,
+                      isAdmin: _isAdminUser,
+                      activeMode: 'flashcard',
+                      hasPdf,
+                      hasVideo,
+                      hasAudio,
+                      isCompetition: true,
+                      returnMode: effectiveMode,
+                      unlockId: _hwIdStr,
+                      unlockPageIndex: 0,
+                    },
+                  });
+                };
+                if ((_isAdminUser && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked() || _isUltraUser || isFcPageUnlocked(_hwIdStr, 0)) {
+                  _launchFc();
+                  return;
+                }
+                showCoinGate(20, 'Flashcard', () => { markFcPageUnlocked(_hwIdStr, 0); _launchFc(); }, undefined, undefined, _hwPgInfo);
+              };
+
               const _switchHwMcq = (tab: 'mcq' | 'qa') => {
+                if (_seqEnforcedHw && tab === 'mcq' && _hwMcqSeqLock) {
+                  if (!_isHwReadDone) {
+                    showAlert('🔒 Step 1: Pehle Study (Required time) complete karein!', 'INFO', 'MCQ Locked');
+                    return;
+                  }
+                  if (!_isHwFcDone) {
+                    showAlert('🔒 Step 2: Pehle Flashcard (Active Recall) complete karein!', 'INFO', 'MCQ Locked');
+                    return;
+                  }
+                  if (!_isHwWritePdfDone) {
+                    showAlert('🔒 Step 3: Pehle Write Mode ya PDF complete/Skip karein!', 'INFO', 'MCQ Locked');
+                    return;
+                  }
+                }
                 const _doSwitch = () => {
                   stopSpeech();
                   setHwViewMode(tab); _hwSave(tab);
                 };
                 if ((_isAdminUser && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked()) { _doSwitch(); return; }
                 if (tab === 'mcq') {
-                  if (isMcqPageUnlocked(activeHw.id, 0)) { _doSwitch(); return; }
-                  showCoinGate(20, 'MCQ Practice', () => { markMcqPageUnlocked(activeHw.id, 0); _doSwitch(); }, undefined, undefined, _hwPgInfo);
+                  if (isMcqPageUnlocked(_hwIdStr, 0)) { _doSwitch(); return; }
+                  showCoinGate(20, 'MCQ Practice', () => { markMcqPageUnlocked(_hwIdStr, 0); _doSwitch(); }, undefined, undefined, _hwPgInfo);
                 } else if (tab === 'qa') {
-                  if (_qaLocked) { showAlert('🔒 Q&A ke liye BASIC subscription chahiye! Store se upgrade karein.', 'INFO'); return; }
-                  if (isQaPageUnlocked(activeHw.id, 0)) { _doSwitch(); return; }
-                  showCoinGate(20, 'Q&A Mode', () => { markQaPageUnlocked(activeHw.id, 0); _doSwitch(); }, undefined, undefined, _hwPgInfo);
+                  if (_pdfLocked) { showAlert('🔒 Q&A ke liye BASIC subscription chahiye! Store se upgrade karein.', 'INFO'); return; }
+                  if (isQaPageUnlocked(_hwIdStr, 0)) { _doSwitch(); return; }
+                  showCoinGate(20, 'Q&A Mode', () => { markQaPageUnlocked(_hwIdStr, 0); _doSwitch(); }, undefined, undefined, _hwPgInfo);
                 }
               };
+
               return (
                 <div ref={hwTabBarRef} className="border-b border-[#30315a] shadow-[0_2px_8px_rgba(10,12,45,0.22)] shrink-0 overflow-x-auto bg-[#17183a]" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' } as any}>
-                  <div className="flex min-w-max bg-[#17183a]">
-                    {/* Free+ — Reading (coin gate: 20 coins, once per lesson) */}
+                  <div className="flex min-w-max items-center bg-[#17183a]">
+                    {/* 1. Study (Reading + Live Timer) */}
                     <button data-tab-active={String(_isReadActive)} onClick={() => {
                       const _doRead = () => { stopSpeech(); setHwViewMode('notes'); setHwNotesViewMode('chunk'); _hwSave('notes', 'chunk'); };
-                      if ((_isAdminUser && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked() || isPgReadUnlocked(activeHw.id, 0)) { _doRead(); return; }
-                      showCoinGate(20, 'Reading Mode', () => { markPgReadUnlocked(activeHw.id, 0); _doRead(); }, undefined, undefined, _hwPgInfo);
-                    }} style={_hwTabStyle} className={_hwTabCls(_isReadActive, 'bg-indigo-600', 'text-white')}>
-                      Reading Mode
+                      if ((_isAdminUser && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked() || isPgReadUnlocked(_hwIdStr, 0)) { _doRead(); return; }
+                      showCoinGate(20, 'Reading Mode', () => { markPgReadUnlocked(_hwIdStr, 0); _doRead(); }, undefined, undefined, _hwPgInfo);
+                    }} style={_hwTabStyle} className={_hwTabCls(_isReadActive)}>
+                      <span>{_isHwReadDone ? '✅' : '📖'} Study</span>
+                      {hwReadingProgressInfo && !hwReadingProgressInfo.isDone && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/35 text-[9.5px] font-black tabular-nums">
+                          {hwReadingProgressInfo.elapsedSec}s/{hwReadingProgressInfo.reqSec}s · {hwReadingProgressInfo.pct}%
+                        </span>
+                      )}
                     </button>
-                    {/* Free+ — Premium Notes (credit gate — pass activeHw.id so unlock is remembered per lesson) */}
-                    <button data-tab-active={String(_isWriteActive)} onClick={() => handleWriteModeGate(() => { setHwViewMode('notes'); setHwNotesViewMode('html'); _hwSave('notes', 'html'); }, _hwPgInfo, activeHw.id, 0)} style={_hwTabStyle} className={_hwTabCls(_isWriteActive, 'bg-teal-600', 'text-white')}>
-                      Premium Notes
+
+                    {/* 2. Flashcard (Active Recall — BEFORE MCQ, Free=10, Basic=30, Ultra=All) */}
+                    {hasMcq && (
+                      <button
+                        data-tab-active={String(effectiveMode === 'flashcard')}
+                        style={_hwTabStyle}
+                        className={_hwTabCls(effectiveMode === 'flashcard') + (_hwFcSeqLock ? ' opacity-55' : '')}
+                        onClick={_openHwFlashcards}
+                      >
+                        <span>{_hwFcSeqLock ? '🔒' : _isHwFcDone ? '✅' : '🃏'} Flashcard</span>
+                        <span className="px-1 py-0.5 rounded bg-white/10 text-[9px] font-extrabold text-indigo-200">
+                          {_hwFcLimit > 0 ? _hwFcCapCount : 'All'}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* 3A. Write Mode */}
+                    <button
+                      data-tab-active={String(_isWriteActive)}
+                      onClick={() => {
+                        if (_hwWpSeqLock) {
+                          showAlert(!_isHwReadDone ? '🔒 Step 1: Pehle Study poori karein!' : '🔒 Step 2: Pehle Flashcard (Active Recall) complete karein!', 'INFO', 'Write Mode Locked');
+                          return;
+                        }
+                        handleWriteModeGate(() => { setHwViewMode('notes'); setHwNotesViewMode('html'); _hwSave('notes', 'html'); }, _hwPgInfo, _hwIdStr, 0);
+                      }}
+                      style={_hwTabStyle}
+                      className={_hwTabCls(_isWriteActive) + (_hwWpSeqLock ? ' opacity-55' : '')}
+                    >
+                      <span>{_hwWpSeqLock ? '🔒' : _isHwWritePdfDone ? '✅' : '✍️'} Write</span>
                     </button>
-                    {/* Free+ — MCQ Practice → Class 6-12 jaisa inline MCQ view */}
+
+                    {/* 3B. PDF */}
+                    {hasPdf && (
+                      <button
+                        data-tab-active={String(effectiveMode === 'pdf')}
+                        onClick={() => {
+                          if (_hwWpSeqLock) {
+                            showAlert(!_isHwReadDone ? '🔒 Step 1: Pehle Study poori karein!' : '🔒 Step 2: Pehle Flashcard (Active Recall) complete karein!', 'INFO', 'PDF Locked');
+                            return;
+                          }
+                          if (_pdfLocked) {
+                            const _pdfKey = `nst_pdf_unlocked_${user.id}_${_hwIdStr}`;
+                            if (localStorage.getItem(_pdfKey) === '1') {
+                              stopSpeech(); setHwViewMode('pdf'); _hwSave('pdf'); return;
+                            }
+                            showDiamondOnlyGate(5, 'PDF Document', () => {
+                              try { localStorage.setItem(_pdfKey, '1'); } catch {}
+                              stopSpeech(); setHwViewMode('pdf'); _hwSave('pdf');
+                            });
+                            return;
+                          }
+                          stopSpeech(); setHwViewMode('pdf'); _hwSave('pdf');
+                        }}
+                        style={_hwTabStyle}
+                        className={_hwTabCls(effectiveMode === 'pdf') + (_hwWpSeqLock || _pdfLocked ? ' opacity-55' : '')}
+                      >
+                        <span>{(_hwWpSeqLock || _pdfLocked) ? '🔒' : '📄'} PDF{_pdfLocked ? ' · BASIC' : ''}</span>
+                      </button>
+                    )}
+
+                    {/* Inline Skip for Step 3 (Write / PDF) */}
+                    {_seqEnforcedHw && _hwCurStep === 'WRITE_OR_PDF' && (
+                      <button
+                        onClick={() => {
+                          markRoutinePageWriteOrPdfDone(_hwIdStr, 0, 'SKIPPED');
+                          if (hasMcq) { stopSpeech(); setHwViewMode('mcq'); _hwSave('mcq'); }
+                        }}
+                        className="mx-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black shrink-0 active:scale-95 transition"
+                        title="Write / PDF skip karein aur MCQ par jayein"
+                      >
+                        ⏭️ Skip
+                      </button>
+                    )}
+
+                    {/* 4A. MCQ Practice */}
                     {hasMcq && (
                       <button
                         data-tab-active={String(effectiveMode === 'mcq')}
                         style={_hwTabStyle}
-                        className={_hwTabCls(effectiveMode === 'mcq', 'bg-purple-600', 'text-white')}
-                        onClick={() => _switchHwMcq('mcq')}>
-                        MCQ Practice
+                        className={_hwTabCls(effectiveMode === 'mcq') + (_hwMcqSeqLock ? ' opacity-55' : '')}
+                        onClick={() => _switchHwMcq('mcq')}
+                      >
+                        <span>{_hwMcqSeqLock ? '🔒' : _isHwMcqDone ? '✅' : '🧠'} MCQ</span>
                       </button>
                     )}
-                    {/* Premium MCQ (Projector Mode) for Competition Homework */}
+
+                    {/* 4B. Projector Mode */}
                     {hasMcq && (
                       <button
                         style={_hwTabStyle}
-                        className={_hwTabCls(false, 'bg-amber-500', 'text-white')}
+                        className={_hwTabCls(false) + (_hwMcqSeqLock ? ' opacity-55' : '')}
                         onClick={() => {
-                          handleProjectorModeGate(activeHw.id, 0, () => {
+                          if (_hwMcqSeqLock) {
+                            showAlert(!_isHwReadDone ? '🔒 Step 1: Pehle Study poori karein!' : !_isHwFcDone ? '🔒 Step 2: Pehle Flashcard complete karein!' : '🔒 Step 3: Pehle Write/PDF complete ya Skip karein!', 'INFO', 'Projector Locked');
+                            return;
+                          }
+                          handleProjectorModeGate(_hwIdStr, 0, () => {
                             stopSpeech();
                             setFlashcardMcqs({
                               items: _hwMcqs,
                               title: activeHw.title || 'Competition MCQs',
                               subtitle: `${_hwMcqs.length} Questions`,
                               subject: activeHw.subject || '',
-                              sourceKey: getStudyActivityKey(activeHw.id, 0),
+                              sourceKey: getStudyActivityKey(_hwIdStr, 0),
                               startInProjectorMode: true,
                               fromLesson: {
                                 hasMcq: true,
@@ -11900,129 +12233,78 @@ export const StudentDashboard: React.FC<Props> = ({
                                 hasAudio,
                                 isCompetition: true,
                                 returnMode: effectiveMode,
-                                unlockId: activeHw.id,
+                                unlockId: _hwIdStr,
                                 unlockPageIndex: 0,
                               },
                             });
                           }, _hwPgInfo);
                         }}
                       >
-                        🎯 Premium MCQ
+                        <span>{_hwMcqSeqLock ? '🔒' : '📽️'} Projector</span>
                       </button>
                     )}
-                    {/* Flashcard for Competition Homework */}
-                    {hasMcq && (() => {
-                      return (
-                        <button
-                          style={_hwTabStyle}
-                          className={_hwTabCls(false, 'bg-amber-500', 'text-white') + (_fcLocked ? ' opacity-60' : '')}
-                          onClick={() => {
-                            const _openFc = () => {
-                              stopSpeech();
-                              setFlashcardMcqs({
-                                items: _hwMcqs,
-                                title: activeHw.title || 'Competition Flashcards',
-                                subtitle: `${_hwMcqs.length} Cards`,
-                                subject: activeHw.subject || '',
-                                sourceKey: getStudyActivityKey(activeHw.id, 0),
-                                startInProjectorMode: false,
-                                fromLesson: {
-                                  hasMcq: true,
-                                  isAdmin: _isAdminUser,
-                                  activeMode: 'flashcard',
-                                  hasPdf,
-                                  hasVideo,
-                                  hasAudio,
-                                  isCompetition: true,
-                                  returnMode: effectiveMode,
-                                  unlockId: activeHw.id,
-                                  unlockPageIndex: 0,
-                                },
-                              });
-                            };
-                            if (_fcLocked) {
-                              if (isFcPageUnlocked(activeHw.id, 0)) { _openFc(); return; }
-                              showDiamondOnlyGate(5, 'Flashcard (Ultra Exclusive)', () => {
-                                markFcPageUnlocked(activeHw.id, 0);
-                                _openFc();
-                              });
-                              return;
+
+                    {/* 5A. Video */}
+                    {hasVideo && (
+                      <button
+                        data-tab-active={String(effectiveMode === 'video')}
+                        onClick={() => {
+                          if (_hwMediaSeqLock) {
+                            showAlert('🔒 Pehle Step 4 (MCQ) complete karein, phir Video khulega!', 'INFO', 'Video Locked');
+                            return;
+                          }
+                          if (_vidLocked) {
+                            const _vidKey = `nst_video_unlocked_${user.id}_${_hwIdStr}`;
+                            if (localStorage.getItem(_vidKey) === '1') {
+                              stopSpeech(); setHwViewMode('video'); _hwSave('video'); return;
                             }
-                            _openFc();
-                          }}
-                        >
-                          {_fcLocked ? '🔒' : '🃏'} Flashcard{_fcLocked ? ' · ULTRA' : ''}
-                        </button>
-                      );
-                    })()}
-                    {/* PDF — BASIC locked, inline viewer (Lucent jaisa, window.open nahi) */}
-                    {hasPdf && (() => {
-                      return (
-                        <button
-                          data-tab-active={String(effectiveMode === 'pdf')}
-                          onClick={() => {
-                            if (_pdfLocked) {
-                              const _pdfKey = `nst_pdf_unlocked_${user.id}_${activeHw.id}`;
-                              if (localStorage.getItem(_pdfKey) === '1') {
-                                stopSpeech(); setHwViewMode('pdf'); _hwSave('pdf'); return;
-                              }
-                              showDiamondOnlyGate(5, 'PDF Document', () => {
-                                try { localStorage.setItem(_pdfKey, '1'); } catch {}
-                                stopSpeech(); setHwViewMode('pdf'); _hwSave('pdf');
-                              });
-                              return;
-                            }
-                            stopSpeech(); setHwViewMode('pdf'); _hwSave('pdf');
-                          }}
-                          style={_hwTabStyle}
-                          className={_hwTabCls(effectiveMode === 'pdf', 'bg-blue-600', 'text-white') + (_pdfLocked ? ' opacity-60' : '')}
-                        >
-                          {_pdfLocked ? '🔒 ' : ''}PDF{_pdfLocked ? ' · BASIC' : ''}
-                        </button>
-                      );
-                    })()}
-                    {/* Video — ULTRA locked shown with badge */}
-                    {hasVideo && (() => {
-                      return (
-                        <button
-                          data-tab-active={String(effectiveMode === 'video')}
-                          onClick={() => {
-                            if (_vidLocked) {
-                              const _vidKey = `nst_video_unlocked_${user.id}_${activeHw.id}`;
-                              if (localStorage.getItem(_vidKey) === '1') {
-                                stopSpeech(); setHwViewMode('video'); _hwSave('video'); return;
-                              }
-                              showDiamondOnlyGate(5, 'Video Lesson (Ultra Exclusive)', () => {
-                                try { localStorage.setItem(_vidKey, '1'); } catch {}
-                                stopSpeech(); setHwViewMode('video'); _hwSave('video');
-                              });
-                              return;
-                            }
-                            stopSpeech(); setHwViewMode('video'); _hwSave('video');
-                          }}
-                          style={_hwTabStyle}
-                          className={_hwTabCls(effectiveMode === 'video', 'bg-rose-600', 'text-white') + (_vidLocked ? ' opacity-60' : '')}
-                        >
-                          {_vidLocked ? '🔒 ' : ''}Video{_vidLocked ? ' · ULTRA' : ''}
-                        </button>
-                      );
-                    })()}
-                    {/* Audio — ULTRA locked shown with badge */}
-                    {hasAudio && (() => {
-                      return (
-                        <button
-                          data-tab-active={String(effectiveMode === 'audio')}
-                          onClick={() => {
-                            if (_audLocked) { showAlert('🔒 Audio ke liye ULTRA subscription chahiye! Store se upgrade karein.', 'INFO'); return; }
-                            stopSpeech(); setHwViewMode('audio'); _hwSave('audio');
-                          }}
-                          style={_hwTabStyle}
-                          className={_hwTabCls(effectiveMode === 'audio', 'bg-violet-600', 'text-white') + (_audLocked ? ' opacity-60' : '')}
-                        >
-                          {_audLocked ? '🔒 ' : ''}Audio{_audLocked ? ' · ULTRA' : ''}
-                        </button>
-                      );
-                    })()}
+                            showDiamondOnlyGate(5, 'Video Lesson (Ultra Exclusive)', () => {
+                              try { localStorage.setItem(_vidKey, '1'); } catch {}
+                              stopSpeech(); setHwViewMode('video'); _hwSave('video');
+                            });
+                            return;
+                          }
+                          stopSpeech(); setHwViewMode('video'); _hwSave('video');
+                        }}
+                        style={_hwTabStyle}
+                        className={_hwTabCls(effectiveMode === 'video') + (_hwMediaSeqLock || _vidLocked ? ' opacity-55' : '')}
+                      >
+                        <span>{(_hwMediaSeqLock || _vidLocked) ? '🔒' : _hwMediaDone ? '✅' : '🎬'} Video{_vidLocked ? ' · ULTRA' : ''}</span>
+                      </button>
+                    )}
+
+                    {/* 5B. Audio */}
+                    {hasAudio && (
+                      <button
+                        data-tab-active={String(effectiveMode === 'audio')}
+                        onClick={() => {
+                          if (_hwMediaSeqLock) {
+                            showAlert('🔒 Pehle Step 4 (MCQ) complete karein, phir Audio khulega!', 'INFO', 'Audio Locked');
+                            return;
+                          }
+                          if (_audLocked) { showAlert('🔒 Audio ke liye ULTRA subscription chahiye! Store se upgrade karein.', 'INFO'); return; }
+                          stopSpeech(); setHwViewMode('audio'); _hwSave('audio');
+                        }}
+                        style={_hwTabStyle}
+                        className={_hwTabCls(effectiveMode === 'audio') + (_hwMediaSeqLock || _audLocked ? ' opacity-55' : '')}
+                      >
+                        <span>{(_hwMediaSeqLock || _audLocked) ? '🔒' : _hwMediaDone ? '✅' : '🎵'} Audio{_audLocked ? ' · ULTRA' : ''}</span>
+                      </button>
+                    )}
+
+                    {/* Inline Skip for Step 5 (Video / Audio) */}
+                    {_seqEnforcedHw && _hwCurStep === 'MEDIA' && (
+                      <button
+                        onClick={() => {
+                          markRoutinePageMediaDone(_hwIdStr, 0, 'SKIPPED');
+                          showAlert('✅ Lesson complete! Ab aap aage badh sakte hain.', 'SUCCESS');
+                        }}
+                        className="mx-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black shrink-0 active:scale-95 transition"
+                        title="Video / Audio skip karein aur lesson complete karein"
+                      >
+                        ⏭️ Skip
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -12178,6 +12460,15 @@ export const StudentDashboard: React.FC<Props> = ({
             {/* VIDEO PAGE */}
             {effectiveMode === 'video' && hasVideo && (
               <div className={`flex-1 flex flex-col ${isLandscape ? 'p-0' : 'p-2 sm:p-4'} overflow-y-auto bg-black ${(!hwImmersive && !isLandscapeUiHidden && !isLandscape) ? 'pb-[72px]' : ''}`}>
+                {isSequentialReadingEnforced(user, settings) && !isRoutinePageMediaDone(activeHw.id, 0) && (
+                  <div className="mb-2 px-3 py-2 rounded-xl bg-indigo-950/90 border border-indigo-700/60 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-indigo-200">🎬 Step 5: Video dekhein ya Skip karein</span>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { markRoutinePageMediaDone(activeHw.id, 0, 'VIDEO'); if (effectiveNextHw) goToHw(effectiveNextHw); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete</button>
+                      <button onClick={() => { markRoutinePageMediaDone(activeHw.id, 0, 'SKIPPED'); if (effectiveNextHw) goToHw(effectiveNextHw); }} className="px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                    </div>
+                  </div>
+                )}
                 {activeHw.videoUrl && (activeHw.videoUrl.includes('youtube.com') || activeHw.videoUrl.includes('youtu.be')) ? (
                   <div className="flex-1 relative w-full h-full min-h-[320px]">
                     <CustomPlayer
@@ -12225,6 +12516,15 @@ export const StudentDashboard: React.FC<Props> = ({
             {/* AUDIO PAGE */}
             {effectiveMode === 'audio' && hasAudio && (
               <div className={`flex-1 flex flex-col items-center justify-center p-4 max-w-xl mx-auto w-full ${!isLandscape ? 'pb-[72px]' : ''}`}>
+                {isSequentialReadingEnforced(user, settings) && !isRoutinePageMediaDone(activeHw.id, 0) && (
+                  <div className="w-full mb-3 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-indigo-800">🎧 Step 5: Audio sunein ya Skip karein</span>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { markRoutinePageMediaDone(activeHw.id, 0, 'AUDIO'); if (effectiveNextHw) goToHw(effectiveNextHw); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete</button>
+                      <button onClick={() => { markRoutinePageMediaDone(activeHw.id, 0, 'SKIPPED'); if (effectiveNextHw) goToHw(effectiveNextHw); }} className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                    </div>
+                  </div>
+                )}
                 <ModernAudioPlayer
                   audioUrl={activeHw.audioUrl!}
                   title={activeHw.title || 'Audio Lecture'}
@@ -12243,6 +12543,15 @@ export const StudentDashboard: React.FC<Props> = ({
             {/* PDF PAGE */}
             {effectiveMode === 'pdf' && hasPdf && (
               <div className={`flex-1 flex flex-col p-2 sm:p-4 overflow-hidden ${(!hwImmersive && !isLandscape) ? 'pb-[72px]' : ''}`}>
+                {isSequentialReadingEnforced(user, settings) && !isRoutinePageWriteOrPdfDone(activeHw.id, 0) && (
+                  <div className="mb-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-blue-800">📄 Step 3: PDF padhein ya aage MCQ par jayein</span>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { markRoutinePageWriteOrPdfDone(activeHw.id, 0, 'PDF'); if (hasMcq) setHwViewMode('mcq'); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete ➔ MCQ</button>
+                      <button onClick={() => { markRoutinePageWriteOrPdfDone(activeHw.id, 0, 'SKIPPED'); if (hasMcq) setHwViewMode('mcq'); }} className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                    </div>
+                  </div>
+                )}
                 <ModernPdfViewer
                   pdfUrl={(activeHw as any).pdfUrl}
                   title={activeHw.title || 'Study PDF Notes'}
@@ -12334,6 +12643,15 @@ export const StudentDashboard: React.FC<Props> = ({
                       {hwNotesViewMode === 'html' ? (
                         /* ── Write Mode: Full-page HTML rendered view ── */
                         <div>
+                          {isSequentialReadingEnforced(user, settings) && !isRoutinePageWriteOrPdfDone(activeHw.id, 0) && (
+                            <div className="mx-4 mt-2 mb-3 px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-teal-800">✍️ Step 3: Write Notes padhein ya Skip karein</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button onClick={() => { markRoutinePageWriteOrPdfDone(activeHw.id, 0, 'WRITE'); if (hasMcq) setHwViewMode('mcq'); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete ➔ MCQ</button>
+                                <button onClick={() => { markRoutinePageWriteOrPdfDone(activeHw.id, 0, 'SKIPPED'); if (hasMcq) setHwViewMode('mcq'); }} className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                              </div>
+                            </div>
+                          )}
                           {((activeHw as any).htmlNotes || combinedNotes) ? (
                             <div style={{ overflowX: 'hidden', maxWidth: '100%' }}>
                               <div style={{ zoom: noteZoom, transformOrigin: 'top left', overflowX: 'hidden' }}>
@@ -12905,6 +13223,10 @@ export const StudentDashboard: React.FC<Props> = ({
                         const _hwUid = freshU?.id || user?.id || 'student';
                         const _hwTargetId = (activeHw as any).id || hwKey;
                         try {
+                          markRoutinePageMcqDone(_hwTargetId, 0);
+                          updateRoutinePageMcqScore(_hwTargetId, 0, _hwRight, _hwTotal);
+                        } catch {}
+                        try {
                           recordMcqScore(_hwUid, _hwTargetId, _hwRight, _hwTotal, 0, {
                             chapter: activeHw.title,
                             subject: activeHw.targetSubject || 'Homework',
@@ -13024,14 +13346,32 @@ export const StudentDashboard: React.FC<Props> = ({
                 <div className="flex items-center justify-center min-h-[400px] p-8 bg-gradient-to-br from-pink-50 to-purple-50">
                   <div className="text-center">
                     <span className="text-5xl">🃏</span>
-                    <p className="text-base font-black text-slate-700 mt-3">Flashcard Mode</p>
-                    <p className="text-xs text-slate-400 mt-1">{(activeHw.parsedMcqs || []).length} questions available</p>
+                    <p className="text-base font-black text-slate-700 mt-3">Active Recall Flashcards</p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      {getFlashcardTierLimit(user) > 0 ? Math.min((activeHw.parsedMcqs || []).length, getFlashcardTierLimit(user)) : (activeHw.parsedMcqs || []).length} cards available
+                    </p>
                     {hasMcq && (
                       <button
-                        onClick={() => setFlashcardMcqs({ items: activeHw.parsedMcqs as any[], title: activeHw.title || 'MCQs', subtitle: `${activeHw.parsedMcqs!.length} Questions`, subject: (activeHw as any).targetSubject || '' })}
+                        onClick={() => setFlashcardMcqs({
+                          items: activeHw.parsedMcqs as any[],
+                          title: activeHw.title || 'Active Recall Flashcards',
+                          subtitle: `${activeHw.parsedMcqs!.length} Questions`,
+                          subject: (activeHw as any).targetSubject || '',
+                          onComplete: () => {
+                            markRoutinePageFlashcardDone(activeHw.id, 0);
+                            setFlashcardMcqs(null);
+                            if ((activeHw as any).htmlNotes?.trim()) {
+                              setHwViewMode('notes'); setHwNotesViewMode('html');
+                            } else if (hasPdf && (_isAdminUser || hasActivePaidSubscription(user))) {
+                              setHwViewMode('pdf');
+                            } else {
+                              setHwViewMode('mcq');
+                            }
+                          },
+                        })}
                         className="mt-4 px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-2xl font-black text-sm shadow-lg active:scale-95 transition-all"
                       >
-                        🚀 Launch Flashcards
+                        🚀 Start Flashcards
                       </button>
                     )}
                   </div>
@@ -15022,7 +15362,7 @@ export const StudentDashboard: React.FC<Props> = ({
                           const isDailyClaimed = Boolean(dailyAttempt?.rewardClaimed);
 
                           return (
-                            <div id="home-daily-challenge-card" className="w-full home-routine-card-anim flex flex-col">
+                            <div id="home-daily-challenge-card" className={`w-full ${settings?.enableHomeAssemblyAnimation ? 'home-routine-card-anim' : ''} flex flex-col`}>
                               <div
                                 className="nst-card-animated w-full relative overflow-hidden rounded-2xl p-4 text-left transition-all flex flex-col justify-between group flex-1"
                                 style={getHomeCardStyle(
@@ -15141,7 +15481,7 @@ export const StudentDashboard: React.FC<Props> = ({
                         {/* ── LIVE STUDY ROOM CARD (HOME PAGE) ── */}
                         {(() => {
                           return (
-                            <div id="home-study-room-card" className="w-full home-routine-card-anim flex flex-col">
+                            <div id="home-study-room-card" className={`w-full ${settings?.enableHomeAssemblyAnimation ? 'home-routine-card-anim' : ''} flex flex-col`}>
                               <div
                                 className="nst-card-animated w-full relative overflow-hidden rounded-2xl p-4 text-left transition-all flex flex-col justify-between group flex-1"
                                 style={getHomeCardStyle(
@@ -15221,7 +15561,7 @@ export const StudentDashboard: React.FC<Props> = ({
                         {isHomeSectionVisible('home_revision_hub', settings) && (() => {
                           const _isRevPro = isRevisionHubPro(user);
                           return (
-                            <div id="home-revision-card" className="w-full home-revhub-card-anim flex flex-col">
+                            <div id="home-revision-card" className={`w-full ${settings?.enableHomeAssemblyAnimation ? 'home-revhub-card-anim' : ''} flex flex-col`}>
                               <div
                                 role="group"
                                 aria-label={_isRevPro ? 'Revision Hub Pro' : 'Revision Hub Lite'}
@@ -15321,7 +15661,7 @@ export const StudentDashboard: React.FC<Props> = ({
                         {/* ── MY MISTAKES CARD ── */}
                         {(() => {
                           return (
-                            <div id="home-mistakes-card" className="w-full home-revhub-card-anim flex flex-col">
+                            <div id="home-mistakes-card" className={`w-full ${settings?.enableHomeAssemblyAnimation ? 'home-revhub-card-anim' : ''} flex flex-col`}>
                               <div
                                 role="group"
                                 aria-label="My Mistakes"
@@ -17503,34 +17843,22 @@ export const StudentDashboard: React.FC<Props> = ({
 
                   {/* 2. Sequential Reading */}
                   {(() => {
-                    const isVip = Boolean(
-                      user.isPremium && (user.subscriptionLevel === 'BASIC' || user.subscriptionLevel === 'ULTRA')
-                    );
-                    const isEnabled = isVip ? !user.sequentialReadingDisabled : true;
+                    const isVip = hasActivePaidSubscription(user);
+                    const isCreditFree = (user.studyMode || 'CREDIT') === 'CREDIT';
+                    const isEnabled = isSequentialReadingEnforced(user, settings);
                     return (
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!isVip) {
-                            showAlert('🔒 Sequential Page Reading Free users ke liye hamesha ON rehta hai! Isko toggle karne ke liye Store se Basic ya Ultra plan lijiye.', 'INFO', 'Free Plan Rule');
+                          if (isCreditFree) {
+                            showAlert('💎 Credit Mode ON hai — Sequential lock sirf Credit OFF (Free/Expired) users par lagta hai.', 'INFO', 'Credit Mode');
                             return;
                           }
-                          try {
-                            const nextDisabled = !user.sequentialReadingDisabled;
-                            const uRef = doc(db, 'users', user.id);
-                            await updateDoc(uRef, { sequentialReadingDisabled: nextDisabled });
-                            const updated = { ...user, sequentialReadingDisabled: nextDisabled };
-                            handleUserUpdate(updated);
-                            showAlert(
-                              nextDisabled
-                                ? '🔓 Sequential Page Reading OFF! Ab aap kisi bhi page par direct ja sakte hain.'
-                                : '🔒 Sequential Page Reading ON! Pehle ka page poora padhne par hi agla page khulega.',
-                              'SUCCESS',
-                              'Reading Rule Updated'
-                            );
-                          } catch {
-                            showAlert('❌ Setting update nahi ho payi.', 'ERROR');
+                          if (!isVip) {
+                            showAlert('🔒 Free / Expired plan users (Credit OFF) ke liye Sequential Study Flow hamesha ON rehta hai! Basic ya Ultra plan lene par yeh unlock ho jayega.', 'INFO', 'Active Recall Flow');
+                            return;
                           }
+                          showAlert('✨ Aapke paas active VIP Subscription hai! Sequential Page lock aapke liye automatically OFF hai.', 'SUCCESS', 'Subscriber Benefit');
                         }}
                         className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
                         style={{
@@ -17547,15 +17875,15 @@ export const StudentDashboard: React.FC<Props> = ({
                             <BookOpen size={13.5} className={isEnabled ? "text-sky-400" : "text-slate-400"} />
                           </div>
                           <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                            isEnabled ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
+                            isEnabled ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                           }`}>
-                            {isVip ? (isEnabled ? 'VIP ON' : 'OFF') : 'FREE ON'}
+                            {isCreditFree ? 'CREDIT FREE' : isVip ? 'VIP UNLOCK' : 'FREE ON'}
                           </span>
                         </div>
                         <div className="w-full min-w-0">
                           <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Sequential Page</p>
                           <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                            {isVip ? (isEnabled ? 'Order lock active' : 'Free jump active') : 'Strict sequence'}
+                            {isEnabled ? 'Strict Active Recall' : 'No sequence lock'}
                           </p>
                         </div>
                       </button>
@@ -26488,18 +26816,27 @@ export const StudentDashboard: React.FC<Props> = ({
           if (safeIndex < totalPages - 1) {
             const _nextIdx = safeIndex + 1;
             if (isSequentialReadingEnforced(user, settings)) {
-              const _hasMcq = ((entry.pages || [])[safeIndex]?.mcqs?.length ?? 0) > 0;
-              const step = getSequentialPageStep(entry.id, safeIndex, _hasMcq);
+              const _curPg = (entry.pages || [])[safeIndex] as any;
+              const _hasMcq = (_curPg?.mcqs?.length ?? 0) > 0;
+              const _hasSubNxt = hasActivePaidSubscription(user);
+              const _canPdfNxt = _isAdm2 || _hasSubNxt;
+              const _canMediaNxt = _isAdm2 || (_hasSubNxt && user.subscriptionLevel === 'ULTRA');
+              const step = getSequentialPageStep(entry.id, safeIndex, {
+                hasMcq: _hasMcq,
+                hasFlashcard: _hasMcq,
+                hasWriteOrPdf: Boolean(_curPg?.htmlNotes?.trim() || ((_curPg?.pdfUrl || (entry as any)?.pdfUrl) && _canPdfNxt)),
+                hasMedia: Boolean(((_curPg?.videoUrl || (entry as any)?.videoUrl) || (_curPg?.audioUrl || (entry as any)?.audioUrl)) && _canMediaNxt),
+              });
               if (step !== 'COMPLETED') {
                 const stepNames: Record<string, string> = {
-                  READING: '1. Reading Mode / Notes poora padhein',
-                  MCQ: '2. Is page ka MCQ Practice solve karein',
-                  REV_SAME: '3. Revision Hub me Same Topic Revise karein',
-                  REV_TODAY: '4. Revision Hub me Today Topic Revise karein',
-                  MISTAKE: '5. My Mistake me apni mistakes review karein',
+                  READING: '1. 📖 Study (Required time poora karein)',
+                  FLASHCARD: '2. 🃏 Flashcard (Active Recall complete karein)',
+                  WRITE_OR_PDF: '3. ✍️ Write Mode / 📄 PDF (Complete ya Skip karein)',
+                  MCQ: '4. 🧠 MCQ Practice solve karein',
+                  MEDIA: '5. 🎬 Video / 🎧 Audio (Dekhein ya Skip karein)',
                 };
                 showAlert(
-                  `🔒 Sequential Page Reading Rule:\nPage ${safeIndex + 1} ka step abhi baaki hai!\nPehle: ${stepNames[step] || step}\n\nFlow: 1. Reading ➔ 2. MCQ ➔ 3. Rev Same ➔ 4. Rev Today ➔ 5. My Mistake`,
+                  `🔒 Sequential Study Flow:\nPage ${safeIndex + 1} ka step abhi baaki hai!\nPehle: ${stepNames[step] || step}\n\nOrder: 1. Study ➔ 2. Flashcard ➔ 3. Write/PDF ➔ 4. MCQ ➔ 5. Video/Audio`,
                   'INFO',
                   'Page Locked'
                 );
@@ -26627,20 +26964,27 @@ export const StudentDashboard: React.FC<Props> = ({
         const _save = (tab: string, vm?: string) => { try { localStorage.setItem(`iic_tab_${entry.id}`, tab); if (vm) localStorage.setItem(`iic_tabvm_${entry.id}`, vm); } catch {} };
         const _isAdm = (user.role === 'ADMIN' || user.role === 'SUB_ADMIN') && user.studyMode !== 'CREDIT';
 
-        // ── Build all-modes info for the coin-gate right panel ──
+        const _hasSubLucent = hasActivePaidSubscription(user);
+        const _canPdfLucentTier = _isAdm || _hasSubLucent;
+        const _canMediaLucentTier = _isAdm || (_hasSubLucent && user.subscriptionLevel === 'ULTRA');
+        const _hasWriteHtmlTb = Boolean((currentPage as any)?.htmlNotes?.trim());
+        const _seqEnforcedLucent = isSequentialReadingEnforced(user, settings);
+        const _lucentFcLimit = getFlashcardTierLimit(user);
+        const _lucentFcCapCount = _lucentFcLimit > 0 ? Math.min(_mcqItemsTb.length, _lucentFcLimit) : _mcqItemsTb.length;
+
         const _pgLabel = (currentPage?.topicName || '').trim() || `Page ${safeIndex + 1}`;
         const _pgModes = [
           { mode: 'READING',  label: 'Reading Mode',  emoji: '📖', cost: 20,
             isUnlocked: isPgReadUnlocked(entry.id, safeIndex),  isAccessible: true,                         requiredTier: 'free'  as const, unlockAction: () => markPgReadUnlocked(entry.id, safeIndex) },
-          { mode: 'WRITING',  label: 'Premium Notes', emoji: '✨', cost: 20,
+          { mode: 'WRITING',  label: 'Write Mode', emoji: '✍️', cost: 20,
             isUnlocked: isPgWriteUnlocked(entry.id, safeIndex), isAccessible: true,                         requiredTier: 'free'  as const, unlockAction: () => markPgWriteUnlocked(entry.id, safeIndex) },
-          { mode: 'PROJECTOR', label: 'Projector Mode', emoji: '📽️', cost: 20,
-            isUnlocked: isProjectorUnlocked(entry.id, safeIndex), isAccessible: true,                         requiredTier: 'free'  as const, unlockAction: () => markProjectorUnlocked(entry.id, safeIndex) },
           ...(_hasMcqTb ? [
+            { mode: 'FLASHCARD',label: 'Flashcard',     emoji: '🃏', cost: 20,
+              isUnlocked: _isUltraUser || isFcPageUnlocked(entry.id, safeIndex),  isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markFcPageUnlocked(entry.id, safeIndex) },
             { mode: 'MCQ',      label: 'MCQ Practice',  emoji: '🧠', cost: 20,
               isUnlocked: isMcqPageUnlocked(entry.id, safeIndex), isAccessible: true,                       requiredTier: 'free'  as const, unlockAction: () => markMcqPageUnlocked(entry.id, safeIndex) },
-            { mode: 'FLASHCARD',label: 'Flashcard',     emoji: '🃏', cost: _isUltraUser ? 0 : 20,
-              isUnlocked: _isUltraUser || isFcPageUnlocked(entry.id, safeIndex),  isAccessible: true,                       requiredTier: 'ultra' as const, unlockAction: () => markFcPageUnlocked(entry.id, safeIndex) },
+            { mode: 'PROJECTOR', label: 'Projector Mode', emoji: '📽️', cost: 20,
+              isUnlocked: isProjectorUnlocked(entry.id, safeIndex), isAccessible: true,                   requiredTier: 'free'  as const, unlockAction: () => markProjectorUnlocked(entry.id, safeIndex) },
           ] : []),
           ...(_hasPdfTb ? [
             { mode: 'PDF',   label: 'PDF',   emoji: '📄', cost: 0,
@@ -26657,63 +27001,84 @@ export const StudentDashboard: React.FC<Props> = ({
         ];
         const _pgInfo = { pageLabel: _pgLabel, availableModes: _pgModes };
 
-        const _switchMcq = (tab: 'MCQS' | 'QA' | 'FLASHCARD') => {
-          const _doSwitch = () => {
-            stopSpeech();
-            if (tab === 'FLASHCARD') {
-              setFlashcardMcqs({ items: _mcqItemsTb as any[], title: entry.lessonTitle || 'MCQs', subtitle: `Page ${currentPage?.pageNo || safeIndex + 1} · ${_mcqItemsTb.length} Questions`, subject: entry.subject || '', fromLesson: { hasMcq: _hasMcqTb, isAdmin: _isAdm, activeMode: 'flashcard', returnMode: lucentActiveTab, unlockId: entry.id, unlockPageIndex: safeIndex } });
-              setLucentActiveTab('MCQS');
-            } else {
-              setLucentActiveTab(tab);
-            }
-            _save(tab === 'FLASHCARD' ? 'MCQS' : tab);
-          };
-          if ((_isAdm && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked()) { _doSwitch(); return; }
+        const _isLucentReadDone = isRoutinePageRead(entry.id, safeIndex) || Boolean(readingProgressInfo?.isDone);
+        const _isLucentFcDone = !_hasMcqTb || isRoutinePageFlashcardDone(entry.id, safeIndex);
+        const _isLucentWritePdfDone = isRoutinePageWriteOrPdfDone(entry.id, safeIndex) || (!_hasWriteHtmlTb && !(_hasPdfTb && _canPdfLucentTier));
+        const _isLucentMcqDone = !_hasMcqTb || isRoutinePageMcqDone(entry.id, safeIndex);
 
-          const _isPremUser = !!(
-            user.isPremium ||
-            user.subscriptionLevel === 'BASIC' ||
-            user.subscriptionLevel === 'ULTRA' ||
-            user.subscriptionTier === 'BASIC' ||
-            user.subscriptionTier === 'ULTRA' ||
-            isStudyContentAlwaysUnlocked()
-          );
-          if (tab === 'MCQS' || tab === 'FLASHCARD') {
-            if (!_isPremUser) {
-              const _reqSec = calculatePageRequiredReadingSec(currentPage);
-              const _storedSec = getPageTime(entry.id, safeIndex);
-              const _pgAct = getStudyActivity(user.id, getStudyActivityKey(entry.id, safeIndex));
-              const _combSec = Math.max(_storedSec, (_pgAct?.READING?.seconds || 0)) + (_pgAct?.WRITING?.seconds || 0);
-              const _isReadDone = isRoutinePageRead(entry.id, safeIndex) || _combSec >= _reqSec;
-              if (!_isReadDone) {
-                const _remSec = Math.max(0, _reqSec - _combSec);
-                showAlert(
-                  `🔒 Free users ke liye pehle reading complete karna zaroori hai!\nReading Mode ya Premium Notes me ${formatDuration(_remSec)} aur padhein, uske baad hi MCQ unlock hoga.`,
-                  'INFO',
-                  'MCQ Locked'
-                );
+        const _switchMcq = (tab: 'MCQS' | 'QA' | 'FLASHCARD') => {
+          if (_seqEnforcedLucent) {
+            if (tab === 'FLASHCARD' && !_isLucentReadDone) {
+              const _remSec = readingProgressInfo?.leftSec ?? calculatePageRequiredReadingSec(currentPage);
+              showAlert(`🔒 Step 1: Pehle Study poori karein!\n${formatDuration(_remSec) || `${_remSec}s`} aur padhein, phir Flashcard (Active Recall) unlock hoga.`, 'INFO', 'Flashcard Locked');
+              return;
+            }
+            if (tab === 'MCQS') {
+              if (!_isLucentReadDone) {
+                showAlert('🔒 Step 1: Pehle Study (Required time) complete karein!', 'INFO', 'MCQ Locked');
+                return;
+              }
+              if (!_isLucentFcDone) {
+                showAlert('🔒 Step 2: Pehle Flashcard (Active Recall) complete karein!', 'INFO', 'MCQ Locked');
+                return;
+              }
+              if (!_isLucentWritePdfDone) {
+                showAlert('🔒 Step 3: Pehle Write Mode ya PDF complete/Skip karein!', 'INFO', 'MCQ Locked');
                 return;
               }
             }
           }
+          const _doSwitch = () => {
+            stopSpeech();
+            if (tab === 'FLASHCARD') {
+              setFlashcardMcqs({
+                items: _mcqItemsTb as any[],
+                title: entry.lessonTitle || 'Active Recall Flashcards',
+                subtitle: `Page ${currentPage?.pageNo || safeIndex + 1} · ${_lucentFcCapCount} Cards`,
+                subject: entry.subject || '',
+                onComplete: () => {
+                  markRoutinePageFlashcardDone(entry.id, safeIndex);
+                  setFlashcardMcqs(null);
+                  if (_hasWriteHtmlTb) {
+                    setLucentActiveTab('NOTES'); setLucentNotesViewMode('html'); _save('NOTES', 'html');
+                  } else if (_hasPdfTb && _canPdfLucentTier) {
+                    setLucentActiveTab('PDF'); _save('PDF');
+                  } else if (_hasMcqTb) {
+                    setLucentActiveTab('MCQS'); _save('MCQS');
+                  }
+                },
+                fromLesson: {
+                  hasMcq: _hasMcqTb,
+                  isAdmin: _isAdm,
+                  activeMode: 'flashcard',
+                  hasPdf: _hasPdfTb,
+                  hasVideo: _hasVideoTb,
+                  hasAudio: _hasAudioTb,
+                  returnMode: lucentActiveTab,
+                  unlockId: entry.id,
+                  unlockPageIndex: safeIndex,
+                },
+              });
+            } else {
+              setLucentActiveTab(tab);
+              _save(tab);
+            }
+          };
+          if ((_isAdm && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked()) { _doSwitch(); return; }
 
           if (tab === 'MCQS') {
-            if (isStudyContentAlwaysUnlocked() || isMcqPageUnlocked(entry.id, safeIndex)) { _doSwitch(); return; }
+            if (isMcqPageUnlocked(entry.id, safeIndex)) { _doSwitch(); return; }
             showCoinGate(20, 'MCQ Practice', () => { markMcqPageUnlocked(entry.id, safeIndex); _doSwitch(); }, undefined, undefined, _pgInfo);
           } else if (tab === 'QA') {
-            if (!_isBasicUser && !_isUltraUser && !isStudyContentAlwaysUnlocked()) {
+            if (!_isBasicUser && !_isUltraUser) {
               showAlert('🔒 Q&A Mode ke liye BASIC subscription chahiye! Store se upgrade karein.', 'INFO');
               return;
             }
-            if (isStudyContentAlwaysUnlocked() || isQaPageUnlocked(entry.id, safeIndex)) { _doSwitch(); return; }
+            if (isQaPageUnlocked(entry.id, safeIndex)) { _doSwitch(); return; }
             showCoinGate(20, 'Q&A Mode', () => { markQaPageUnlocked(entry.id, safeIndex); _doSwitch(); }, undefined, undefined, _pgInfo);
           } else if (tab === 'FLASHCARD') {
-            if (_isUltraUser || _isAdm || isStudyContentAlwaysUnlocked()) {
-              _doSwitch();
-              return;
-            }
             if (isFcPageUnlocked(entry.id, safeIndex)) { _doSwitch(); return; }
-            showDiamondOnlyGate(5, 'Flashcard (Ultra Exclusive)', () => { markFcPageUnlocked(entry.id, safeIndex); _doSwitch(); });
+            showCoinGate(20, 'Flashcard', () => { markFcPageUnlocked(entry.id, safeIndex); _doSwitch(); }, undefined, undefined, _pgInfo);
           }
         };
 
@@ -27034,296 +27399,245 @@ export const StudentDashboard: React.FC<Props> = ({
                 </div>
               )}
             </div>
-            {/* ── STICKY MODE TAB BAR — upar (pehle) ── */}
+            {/* ── SINGLE-LINE SEQUENTIAL STEPPER TAB BAR (Study ➔ Flashcard ➔ Write/PDF ➔ MCQ ➔ Video/Audio) ── */}
             {!lucentImmersive && !isLandscapeUiHidden && lucentActiveTab !== 'FLASHCARD' && (() => {
+              void seqVersion;
               const _isReadActive = lucentActiveTab === 'NOTES' && lucentNotesViewMode === 'chunk';
               const _isWriteActive = lucentActiveTab === 'NOTES' && lucentNotesViewMode === 'html';
-              const _tabCls = (active: boolean, _activeBg: string, _activeText: string) =>
-                `flex items-center justify-center px-2 py-2 shrink-0 transition-all text-center font-bold text-[11px] leading-tight border-r border-white/10 last:border-r-0 relative` +
+              const _tabCls = (active: boolean) =>
+                `flex items-center justify-center gap-1.5 px-3 py-2 shrink-0 transition-all text-center font-bold text-[11px] leading-tight border-r border-white/10 last:border-r-0 relative whitespace-nowrap` +
                 ` ${active ? 'bg-[#17183a] text-white after:content-[\'\'] after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:h-[3px] after:w-[calc(100%-16px)] after:rounded-full after:bg-[#d8d2ff] after:shadow-[0_0_9px_2px_rgba(190,172,255,0.9)]' : 'bg-[#17183a] text-slate-300 hover:bg-[#24234b] active:bg-[#2d2a58]'}`;
-              const _tabStyle = { minWidth: 'calc(100vw / 3)' } as React.CSSProperties;
+              const _tabStyle = { minWidth: 'max-content', minHeight: 40 } as React.CSSProperties;
+
+              const _curStep = getSequentialPageStep(entry.id, safeIndex, {
+                hasMcq: _hasMcqTb,
+                hasFlashcard: _hasMcqTb,
+                hasWriteOrPdf: _hasWriteHtmlTb || (_hasPdfTb && _canPdfLucentTier),
+                hasMedia: (_hasVideoTb || _hasAudioTb) && _canMediaLucentTier,
+              });
+              const _fcSeqLock = _seqEnforcedLucent && !_isLucentReadDone;
+              const _wpSeqLock = _seqEnforcedLucent && (!_isLucentReadDone || !_isLucentFcDone);
+              const _mcqSeqLock = _seqEnforcedLucent && (!_isLucentReadDone || !_isLucentFcDone || !_isLucentWritePdfDone);
+              const _mediaSeqLock = _seqEnforcedLucent && (!_isLucentReadDone || !_isLucentFcDone || !_isLucentWritePdfDone || !_isLucentMcqDone);
+              const _mediaDone = isRoutinePageMediaDone(entry.id, safeIndex) || !((_hasVideoTb || _hasAudioTb) && _canMediaLucentTier);
+
+              const _pdfTierLock = !_canPdfLucentTier && !isStudyContentAlwaysUnlocked();
+              const _vidTierLock = !_canMediaLucentTier && !isStudyContentAlwaysUnlocked();
+              const _audTierLock = !_canMediaLucentTier && !isStudyContentAlwaysUnlocked();
 
               return (
-                 <div ref={lucentTabBarRef} className="border-b border-[#30315a] shadow-[0_2px_8px_rgba(10,12,45,0.22)] shrink-0 overflow-x-auto bg-[#17183a]" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' } as any}>
-                   <div className="flex min-w-max bg-[#17183a]">
+                <div ref={lucentTabBarRef} className="border-b border-[#30315a] shadow-[0_2px_8px_rgba(10,12,45,0.22)] shrink-0 overflow-x-auto bg-[#17183a]" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' } as any}>
+                  <div className="flex min-w-max items-center bg-[#17183a]">
+                    {/* 1. Study (Reading + Live Timer) */}
                     <button data-tab-active={String(_isReadActive)} onClick={() => {
                       const _doRead = () => { stopSpeech(); setLucentActiveTab('NOTES'); setLucentNotesViewMode('chunk'); _save('NOTES', 'chunk'); };
                       if ((_isAdm && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked() || isPgReadUnlocked(entry.id, safeIndex)) { _doRead(); return; }
                       showCoinGate(20, 'Reading Mode', () => { markPgReadUnlocked(entry.id, safeIndex); _doRead(); }, undefined, undefined, _pgInfo);
-                    }} style={_tabStyle} className={_tabCls(_isReadActive, 'bg-indigo-600', 'text-white')}>
-                      Reading Mode
+                    }} style={_tabStyle} className={_tabCls(_isReadActive)}>
+                      <span>{_isLucentReadDone ? '✅' : '📖'} Study</span>
+                      {readingProgressInfo && !readingProgressInfo.isDone && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/35 text-[9.5px] font-black tabular-nums">
+                          {readingProgressInfo.elapsedSec}s/{readingProgressInfo.reqSec}s · {readingProgressInfo.pct}%
+                        </span>
+                      )}
                     </button>
-                    <button data-tab-active={String(_isWriteActive)} onClick={() => handleWriteModeGate(() => { setLucentActiveTab('NOTES'); setLucentNotesViewMode('html'); _save('NOTES', 'html'); }, _pgInfo, entry.id, safeIndex)} style={_tabStyle} className={_tabCls(_isWriteActive, 'bg-teal-600', 'text-white')}>
-                      Premium Notes
-                    </button>
+
+                    {/* 2. Flashcard (Active Recall — BEFORE MCQ, Free=10, Basic=30, Ultra=All) */}
                     {_hasMcqTb && (
-                      <button data-tab-active={String(lucentActiveTab === 'MCQS')} onClick={() => _switchMcq('MCQS')} style={_tabStyle} className={_tabCls(lucentActiveTab === 'MCQS', 'bg-purple-600', 'text-white')}>
-                        MCQ Practice
+                      <button
+                        data-tab-active={String(lucentActiveTab === 'FLASHCARD')}
+                        onClick={() => _switchMcq('FLASHCARD')}
+                        style={_tabStyle}
+                        className={_tabCls(lucentActiveTab === 'FLASHCARD') + (_fcSeqLock ? ' opacity-55' : '')}
+                      >
+                        <span>{_fcSeqLock ? '🔒' : _isLucentFcDone ? '✅' : '🃏'} Flashcard</span>
+                        <span className="px-1 py-0.5 rounded bg-white/10 text-[9px] font-extrabold text-indigo-200">
+                          {_lucentFcLimit > 0 ? _lucentFcCapCount : 'All'}
+                        </span>
                       </button>
                     )}
+
+                    {/* 3A. Write Mode */}
+                    <button
+                      data-tab-active={String(_isWriteActive)}
+                      onClick={() => {
+                        if (_wpSeqLock) {
+                          showAlert(!_isLucentReadDone ? '🔒 Step 1: Pehle Study poori karein!' : '🔒 Step 2: Pehle Flashcard (Active Recall) complete karein!', 'INFO', 'Write Mode Locked');
+                          return;
+                        }
+                        handleWriteModeGate(() => { setLucentActiveTab('NOTES'); setLucentNotesViewMode('html'); _save('NOTES', 'html'); }, _pgInfo, entry.id, safeIndex);
+                      }}
+                      style={_tabStyle}
+                      className={_tabCls(_isWriteActive) + (_wpSeqLock ? ' opacity-55' : '')}
+                    >
+                      <span>{_wpSeqLock ? '🔒' : _isLucentWritePdfDone ? '✅' : '✍️'} Write</span>
+                    </button>
+
+                    {/* 3B. PDF */}
+                    {_hasPdfTb && (
+                      <button
+                        data-tab-active={String(lucentActiveTab === 'PDF')}
+                        onClick={() => {
+                          if (_wpSeqLock) {
+                            showAlert(!_isLucentReadDone ? '🔒 Step 1: Pehle Study poori karein!' : '🔒 Step 2: Pehle Flashcard (Active Recall) complete karein!', 'INFO', 'PDF Locked');
+                            return;
+                          }
+                          if (_pdfTierLock) {
+                            const _pdfKey = `nst_pdf_unlocked_${user.id}_${entry.id}_${safeIndex}`;
+                            if (localStorage.getItem(_pdfKey) === '1') {
+                              stopSpeech(); setLucentActiveTab('PDF'); _save('PDF'); return;
+                            }
+                            showDiamondOnlyGate(5, 'PDF Document', () => {
+                              try { localStorage.setItem(_pdfKey, '1'); } catch {}
+                              stopSpeech(); setLucentActiveTab('PDF'); _save('PDF');
+                            });
+                            return;
+                          }
+                          stopSpeech(); setLucentActiveTab('PDF'); _save('PDF');
+                        }}
+                        style={_tabStyle}
+                        className={_tabCls(lucentActiveTab === 'PDF') + (_wpSeqLock || _pdfTierLock ? ' opacity-55' : '')}
+                      >
+                        <span>{(_wpSeqLock || _pdfTierLock) ? '🔒' : '📄'} PDF{_pdfTierLock ? ' · BASIC' : ''}</span>
+                      </button>
+                    )}
+
+                    {/* Inline Skip for Step 3 (Write / PDF) */}
+                    {_seqEnforcedLucent && _curStep === 'WRITE_OR_PDF' && (
+                      <button
+                        onClick={() => {
+                          markRoutinePageWriteOrPdfDone(entry.id, safeIndex, 'SKIPPED');
+                          if (_hasMcqTb) { stopSpeech(); setLucentActiveTab('MCQS'); _save('MCQS'); }
+                        }}
+                        className="mx-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black shrink-0 active:scale-95 transition"
+                        title="Write / PDF skip karein aur MCQ par jayein"
+                      >
+                        ⏭️ Skip
+                      </button>
+                    )}
+
+                    {/* 4A. MCQ Practice */}
+                    {_hasMcqTb && (
+                      <button
+                        data-tab-active={String(lucentActiveTab === 'MCQS')}
+                        onClick={() => _switchMcq('MCQS')}
+                        style={_tabStyle}
+                        className={_tabCls(lucentActiveTab === 'MCQS') + (_mcqSeqLock ? ' opacity-55' : '')}
+                      >
+                        <span>{_mcqSeqLock ? '🔒' : _isLucentMcqDone ? '✅' : '🧠'} MCQ</span>
+                      </button>
+                    )}
+
+                    {/* 4B. Projector Mode */}
                     {_hasMcqTb && (
                       <button
                         style={_tabStyle}
-                        className={_tabCls(false, 'bg-amber-500', 'text-white')}
-                          onClick={() => {
-                            const _isPremUser = !!(user.isPremium || user.subscriptionLevel === 'BASIC' || user.subscriptionLevel === 'ULTRA' || user.subscriptionTier === 'BASIC' || user.subscriptionTier === 'ULTRA' || isStudyContentAlwaysUnlocked());
-                            if (!_isAdm && !_isPremUser) {
-                              const _reqSec = calculatePageRequiredReadingSec(currentPage);
-                              const _storedSec = getPageTime(entry.id, safeIndex);
-                              const _pgAct = getStudyActivity(user.id, getStudyActivityKey(entry.id, safeIndex));
-                              const _combSec = Math.max(_storedSec, (_pgAct?.READING?.seconds || 0)) + (_pgAct?.WRITING?.seconds || 0);
-                              const _isReadDone = isRoutinePageRead(entry.id, safeIndex) || _combSec >= _reqSec;
-                              if (!_isReadDone) {
-                                const _remSec = Math.max(0, _reqSec - _combSec);
-                                showAlert(`🔒 Free users ke liye pehle reading complete karna zaroori hai!\nReading Mode ya Premium Notes me ${formatDuration(_remSec)} aur padhein, uske baad hi Projector unlock hoga.`, 'INFO', 'Projector Locked');
-                                return;
-                              }
-                            }
-                            handleProjectorModeGate(entry.id, safeIndex, () => { stopSpeech(); setFlashcardMcqs({ items: _mcqItemsTb as any[], title: entry.lessonTitle || 'MCQs', subtitle: `Page ${currentPage?.pageNo || safeIndex + 1} · ${_mcqItemsTb.length} Questions`, subject: entry.subject || '', sourceKey: getStudyActivityKey(entry.id, safeIndex), startInProjectorMode: true, fromLesson: { hasMcq: _hasMcqTb, isAdmin: _isAdm, activeMode: 'projector', hasPdf: _hasPdfTb, hasVideo: _hasVideoTb, hasAudio: _hasAudioTb, returnMode: lucentActiveTab, unlockId: entry.id, unlockPageIndex: safeIndex } }); }, _pgInfo);
-                          }}
+                        className={_tabCls(false) + (_mcqSeqLock ? ' opacity-55' : '')}
+                        onClick={() => {
+                          if (_mcqSeqLock) {
+                            showAlert(!_isLucentReadDone ? '🔒 Step 1: Pehle Study poori karein!' : !_isLucentFcDone ? '🔒 Step 2: Pehle Flashcard complete karein!' : '🔒 Step 3: Pehle Write/PDF complete ya Skip karein!', 'INFO', 'Projector Locked');
+                            return;
+                          }
+                          handleProjectorModeGate(entry.id, safeIndex, () => {
+                            stopSpeech();
+                            setFlashcardMcqs({
+                              items: _mcqItemsTb as any[],
+                              title: entry.lessonTitle || 'MCQs',
+                              subtitle: `Page ${currentPage?.pageNo || safeIndex + 1} · ${_mcqItemsTb.length} Questions`,
+                              subject: entry.subject || '',
+                              sourceKey: getStudyActivityKey(entry.id, safeIndex),
+                              startInProjectorMode: true,
+                              fromLesson: {
+                                hasMcq: _hasMcqTb,
+                                isAdmin: _isAdm,
+                                activeMode: 'projector',
+                                hasPdf: _hasPdfTb,
+                                hasVideo: _hasVideoTb,
+                                hasAudio: _hasAudioTb,
+                                returnMode: lucentActiveTab,
+                                unlockId: entry.id,
+                                unlockPageIndex: safeIndex,
+                              },
+                            });
+                          }, _pgInfo);
+                        }}
                       >
-                         📽️ Projector Mode
+                        <span>{_mcqSeqLock ? '🔒' : '📽️'} Projector</span>
                       </button>
                     )}
-                    {_hasMcqTb && (() => {
-                      const _fcLocked = !_isAdm && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-                      return (
-                        <button data-tab-active={String(lucentActiveTab === 'FLASHCARD')} onClick={() => _switchMcq('FLASHCARD')} style={_tabStyle} className={_tabCls(lucentActiveTab === 'FLASHCARD', 'bg-amber-500', 'text-white') + (_fcLocked ? ' opacity-60' : '')}>
-                          {_fcLocked ? '🔒' : '🃏'} Flashcard{_fcLocked ? ' · ULTRA' : ''}
-                        </button>
-                      );
-                    })()}
-                    {_hasPdfTb && (() => {
-                      const _pdfLocked = !_isAdm && !_isBasicUser && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-                      return (
-                        <button
-                          data-tab-active={String(lucentActiveTab === 'PDF')}
-                          onClick={() => {
-                            if (_pdfLocked) {
-                              const _pdfKey = `nst_pdf_unlocked_${user.id}_${entry.id}_${safeIndex}`;
-                              if (localStorage.getItem(_pdfKey) === '1') {
-                                stopSpeech(); setLucentActiveTab('PDF'); _save('PDF'); return;
-                              }
-                              showDiamondOnlyGate(5, 'PDF Document', () => {
-                                try { localStorage.setItem(_pdfKey, '1'); } catch {}
-                                stopSpeech(); setLucentActiveTab('PDF'); _save('PDF');
-                              });
-                              return;
+
+                    {/* 5A. Video */}
+                    {_hasVideoTb && (
+                      <button
+                        data-tab-active={String(lucentActiveTab === 'VIDEO')}
+                        onClick={() => {
+                          if (_mediaSeqLock) {
+                            showAlert('🔒 Pehle Step 4 (MCQ) complete karein, phir Video khulega!', 'INFO', 'Video Locked');
+                            return;
+                          }
+                          if (_vidTierLock) {
+                            const _vidKey = `nst_video_unlocked_${user.id}_${entry.id}_${safeIndex}`;
+                            if (localStorage.getItem(_vidKey) === '1') {
+                              stopSpeech(); setLucentActiveTab('VIDEO'); _save('VIDEO'); return;
                             }
-                            stopSpeech(); setLucentActiveTab('PDF'); _save('PDF');
-                          }}
-                          style={_tabStyle}
-                          className={_tabCls(lucentActiveTab === 'PDF', 'bg-blue-600', 'text-white') + (_pdfLocked ? ' opacity-60' : '')}
-                        >
-                          {_pdfLocked ? '🔒 ' : ''}PDF{_pdfLocked ? ' · BASIC' : ''}
-                        </button>
-                      );
-                    })()}
-                    {_hasVideoTb && (() => {
-                      const _vidLocked = !_isAdm && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-                      return (
-                        <button
-                          data-tab-active={String(lucentActiveTab === 'VIDEO')}
-                          onClick={() => {
-                            if (_vidLocked) {
-                              const _vidKey = `nst_video_unlocked_${user.id}_${entry.id}_${safeIndex}`;
-                              if (localStorage.getItem(_vidKey) === '1') {
-                                stopSpeech(); setLucentActiveTab('VIDEO'); _save('VIDEO'); return;
-                              }
-                              showDiamondOnlyGate(5, 'Video Lesson (Ultra Exclusive)', () => {
-                                try { localStorage.setItem(_vidKey, '1'); } catch {}
-                                stopSpeech(); setLucentActiveTab('VIDEO'); _save('VIDEO');
-                              });
-                              return;
-                            }
-                            stopSpeech(); setLucentActiveTab('VIDEO'); _save('VIDEO');
-                          }}
-                          style={_tabStyle}
-                          className={_tabCls(lucentActiveTab === 'VIDEO', 'bg-rose-600', 'text-white') + (_vidLocked ? ' opacity-60' : '')}
-                        >
-                          {_vidLocked ? '🔒 ' : ''}Video{_vidLocked ? ' · ULTRA' : ''}
-                        </button>
-                      );
-                    })()}
+                            showDiamondOnlyGate(5, 'Video Lesson (Ultra Exclusive)', () => {
+                              try { localStorage.setItem(_vidKey, '1'); } catch {}
+                              stopSpeech(); setLucentActiveTab('VIDEO'); _save('VIDEO');
+                            });
+                            return;
+                          }
+                          stopSpeech(); setLucentActiveTab('VIDEO'); _save('VIDEO');
+                        }}
+                        style={_tabStyle}
+                        className={_tabCls(lucentActiveTab === 'VIDEO') + (_mediaSeqLock || _vidTierLock ? ' opacity-55' : '')}
+                      >
+                        <span>{(_mediaSeqLock || _vidTierLock) ? '🔒' : _mediaDone ? '✅' : '🎬'} Video{_vidTierLock ? ' · ULTRA' : ''}</span>
+                      </button>
+                    )}
+
+                    {/* 5B. Audio */}
+                    {_hasAudioTb && (
+                      <button
+                        data-tab-active={String(lucentActiveTab === 'AUDIO')}
+                        onClick={() => {
+                          if (_mediaSeqLock) {
+                            showAlert('🔒 Pehle Step 4 (MCQ) complete karein, phir Audio khulega!', 'INFO', 'Audio Locked');
+                            return;
+                          }
+                          if (_audTierLock) { showAlert('🔒 Audio ke liye ULTRA subscription chahiye! Store se upgrade karein.', 'INFO'); return; }
+                          stopSpeech(); setLucentActiveTab('AUDIO'); _save('AUDIO');
+                        }}
+                        style={_tabStyle}
+                        className={_tabCls(lucentActiveTab === 'AUDIO') + (_mediaSeqLock || _audTierLock ? ' opacity-55' : '')}
+                      >
+                        <span>{(_mediaSeqLock || _audTierLock) ? '🔒' : _mediaDone ? '✅' : '🎵'} Audio{_audTierLock ? ' · ULTRA' : ''}</span>
+                      </button>
+                    )}
+
+                    {/* Inline Skip for Step 5 (Video / Audio) */}
+                    {_seqEnforcedLucent && _curStep === 'MEDIA' && (
+                      <button
+                        onClick={() => {
+                          markRoutinePageMediaDone(entry.id, safeIndex, 'SKIPPED');
+                          showAlert('✅ Page complete! Agla page ab unlocked hai.', 'SUCCESS');
+                        }}
+                        className="mx-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black shrink-0 active:scale-95 transition"
+                        title="Video / Audio skip karein aur Agla Page unlock karein"
+                      >
+                        ⏭️ Skip
+                      </button>
+                    )}
+
                     {_isAdm && (
                       <button
                         onClick={() => setShowAdminLucentMediaModal(true)}
                         style={_tabStyle}
-                        className="flex items-center justify-center px-2 py-2 shrink-0 transition-all text-center font-black text-[11px] leading-tight bg-gradient-to-r from-purple-800 to-indigo-800 text-amber-200 hover:brightness-110 active:scale-95 border-r border-white/10"
+                        className="flex items-center justify-center px-3 py-2 shrink-0 transition-all text-center font-black text-[11px] leading-tight bg-gradient-to-r from-purple-800 to-indigo-800 text-amber-200 hover:brightness-110 active:scale-95 border-r border-white/10"
                         title="Add or Edit PDF, Video, Audio"
                       >
-                        ⚡ Media Manager
+                        ⚡ Media
                       </button>
                     )}
-                    {_hasAudioTb && (() => {
-                      const _audLocked = !_isAdm && !_isUltraUser && !isStudyContentAlwaysUnlocked();
-                      return (
-                        <button
-                          data-tab-active={String(lucentActiveTab === 'AUDIO')}
-                          onClick={() => {
-                            if (_audLocked) { showAlert('🔒 Audio ke liye ULTRA subscription chahiye! Store se upgrade karein.', 'INFO'); return; }
-                            stopSpeech(); setLucentActiveTab('AUDIO'); _save('AUDIO');
-                          }}
-                          style={_tabStyle}
-                          className={_tabCls(lucentActiveTab === 'AUDIO', 'bg-violet-600', 'text-white') + (_audLocked ? ' opacity-60' : '')}
-                        >
-                          {_audLocked ? '🔒 ' : ''}Audio{_audLocked ? ' · ULTRA' : ''}
-                        </button>
-                      );
-                    })()}
-                  </div>
-                </div>
-              );
-            })()}
-            {/* ── SEQUENTIAL PAGE READING PROGRESS BAR (Only when Sequential Reading is Enforced) ── */}
-            {isSequentialReadingEnforced(user, settings) && (() => {
-              const _isReadD = isRoutinePageRead(entry.id, safeIndex);
-              const _isMcqD = !_hasMcqTb || isRoutinePageMcqDone(entry.id, safeIndex);
-              const _isRevSameD = isRoutineSameTopicRevDone(entry.id, safeIndex);
-              const _isRevTodayD = isRoutineTodayTopicRevDone(entry.id, safeIndex);
-              const _isMistakeD = isRoutineMistakeRevDone(entry.id, safeIndex);
-              const _curStep = getSequentialPageStep(entry.id, safeIndex, _hasMcqTb);
-              const _allDone = _curStep === 'COMPLETED';
-
-              return (
-                <div className="bg-[#0b0f1d] border-b border-indigo-950/80 px-2 sm:px-3 py-1.5 flex items-center justify-between gap-2 overflow-x-auto shadow-inner" style={{ scrollbarWidth: 'none' }}>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-cyan-400 flex items-center gap-1">
-                      <span>🔄</span> Flow (Pg {safeIndex + 1}):
-                    </span>
-                    {_allDone ? (
-                      <span className="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                        ✅ All 5 Steps Complete · Agla Page Unlocked
-                      </span>
-                    ) : (
-                      <span className="text-[9.5px] font-bold text-slate-400">
-                        1 ➔ 5 sequential order
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {/* Step 1: Reading */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopSpeech();
-                        setLucentActiveTab('NOTES');
-                        setLucentNotesViewMode('chunk');
-                        _save('NOTES', 'chunk');
-                      }}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black transition flex items-center gap-1 cursor-pointer ${
-                        _isReadD
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/40'
-                          : _curStep === 'READING'
-                          ? 'bg-indigo-600 text-white shadow-lg ring-1 ring-indigo-400'
-                          : 'bg-white/5 text-slate-400 border border-white/5'
-                      }`}
-                    >
-                      <span>{_isReadD ? '✔' : '1.'}</span>
-                      <span>📖 Reading</span>
-                    </button>
-
-                    {/* Step 2: MCQ */}
-                    <button
-                      type="button"
-                      onClick={() => _switchMcq('MCQS')}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black transition flex items-center gap-1 cursor-pointer ${
-                        _isMcqD
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/40'
-                          : _curStep === 'MCQ'
-                          ? 'bg-purple-600 text-white shadow-lg ring-1 ring-purple-400'
-                          : 'bg-white/5 text-slate-400 border border-white/5'
-                      }`}
-                    >
-                      <span>{_isMcqD ? '✔' : '2.'}</span>
-                      <span>🧠 MCQ</span>
-                    </button>
-
-                    {/* Step 3: Rev Same */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!_isReadD) {
-                          showAlert('🔒 Pehle Step 1: Reading poora karein!', 'INFO');
-                          return;
-                        }
-                        if (_hasMcqTb && !isRoutinePageMcqDone(entry.id, safeIndex)) {
-                          showAlert('🔒 Pehle Step 2: MCQ Practice poora karein!', 'INFO');
-                          return;
-                        }
-                        openRevisionHubSafely({
-                          lessonId: entry.id,
-                          lessonTitle: entry.lessonTitle || null,
-                          isFromRoutine: true,
-                          onSuccess: () => {
-                            markRoutineSameTopicRevDone(entry.id, safeIndex);
-                          },
-                        });
-                      }}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black transition flex items-center gap-1 cursor-pointer ${
-                        _isRevSameD
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/40'
-                          : _curStep === 'REV_SAME'
-                          ? 'bg-cyan-600 text-white shadow-lg ring-1 ring-cyan-400 animate-pulse'
-                          : 'bg-white/5 text-slate-400 border border-white/5'
-                      }`}
-                    >
-                      <span>{_isRevSameD ? '✔' : '3.'}</span>
-                      <span>🔄 Rev Same</span>
-                    </button>
-
-                    {/* Step 4: Rev Today */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!_isRevSameD) {
-                          showAlert('🔒 Pehle Step 3: Revision Hub (Same Topic) poora karein!', 'INFO');
-                          return;
-                        }
-                        openRevisionHubSafely({
-                          isFromRoutine: true,
-                          onSuccess: () => {
-                            markRoutineTodayTopicRevDone(entry.id, safeIndex);
-                          },
-                        });
-                      }}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black transition flex items-center gap-1 cursor-pointer ${
-                        _isRevTodayD
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/40'
-                          : _curStep === 'REV_TODAY'
-                          ? 'bg-amber-600 text-white shadow-lg ring-1 ring-amber-400 animate-pulse'
-                          : 'bg-white/5 text-slate-400 border border-white/5'
-                      }`}
-                    >
-                      <span>{_isRevTodayD ? '✔' : '4.'}</span>
-                      <span>📅 Rev Today</span>
-                    </button>
-
-                    {/* Step 5: Mistake */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!_isRevTodayD) {
-                          showAlert('🔒 Pehle Step 4: Revision Hub (Today Topic) poora karein!', 'INFO');
-                          return;
-                        }
-                        markRoutineMistakeRevDone(entry.id, safeIndex);
-                        const mList = getMistakeBankSync(user.id);
-                        setHomeMistakes(mList);
-                        setShowMistakePractice(true);
-                      }}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black transition flex items-center gap-1 cursor-pointer ${
-                        _isMistakeD
-                          ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/40'
-                          : _curStep === 'MISTAKE'
-                          ? 'bg-rose-600 text-white shadow-lg ring-1 ring-rose-400 animate-pulse'
-                          : 'bg-white/5 text-slate-400 border border-white/5'
-                      }`}
-                    >
-                      <span>{_isMistakeD ? '✔' : '5.'}</span>
-                      <span>⚠️ My Mistake</span>
-                    </button>
                   </div>
                 </div>
               );
@@ -27566,6 +27880,15 @@ export const StudentDashboard: React.FC<Props> = ({
                   {lucentNotesViewMode === 'html' ? (
                     /* ── Write Mode: Full-page HTML rendered view ── */
                     <div>
+                      {_seqEnforcedLucent && !isRoutinePageWriteOrPdfDone(entry.id, safeIndex) && (
+                        <div className="mx-4 mt-2 mb-3 px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-teal-800">✍️ Step 3: Write Notes padhein ya Skip karein</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button onClick={() => { markRoutinePageWriteOrPdfDone(entry.id, safeIndex, 'WRITE'); if (_hasMcqTb) { setLucentActiveTab('MCQS'); _save('MCQS'); } }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete ➔ MCQ</button>
+                            <button onClick={() => { markRoutinePageWriteOrPdfDone(entry.id, safeIndex, 'SKIPPED'); if (_hasMcqTb) { setLucentActiveTab('MCQS'); _save('MCQS'); } }} className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                          </div>
+                        </div>
+                      )}
                       {(currentPage.htmlNotes || currentPage.content) ? (
                         <div>
                           <div style={{ zoom: noteZoom, transformOrigin: 'top left' }}>
@@ -28331,11 +28654,12 @@ RULES:
               );
             })()}
 
-            {/* FLASHCARD TAB CONTENT — inline flip-card UI */}
+            {/* FLASHCARD TAB CONTENT — inline flip-card UI (Free=10, Basic=30, Ultra=All) */}
             {lucentActiveTab === 'FLASHCARD' && (() => {
               const _fcKey = `${entry.id}_${safeIndex}`;
               const _adminMcqsFc = (currentPage?.mcqs || []) as MCQItem[];
-              const _fcAllItems = _adminMcqsFc.length > 0 ? _adminMcqsFc : (lucentMcqsByPage[_fcKey] || []);
+              const _fcRawItems = _adminMcqsFc.length > 0 ? _adminMcqsFc : (lucentMcqsByPage[_fcKey] || []);
+              const _fcAllItems = _lucentFcLimit > 0 ? _fcRawItems.slice(0, _lucentFcLimit) : _fcRawItems;
 
               if (_fcAllItems.length === 0) {
                 return (
@@ -28350,10 +28674,10 @@ RULES:
                 );
               }
 
-              // Inline flashcard state — stored in a ref per page to avoid re-renders
               const _fcStateKey = `fc_inline_${_fcKey}`;
-              // We use lucentFcInlineState map for per-page state
-              const _st = (lucentFcInlineState as any)[_fcStateKey] || { pos: 0, flipped: false, conf: {} as Record<number,string>, shuffled: _fcAllItems.map((_:any,i:number)=>i) };
+              const _stRaw = (lucentFcInlineState as any)[_fcStateKey] || { pos: 0, flipped: false, conf: {} as Record<number,string>, shuffled: _fcAllItems.map((_:any,i:number)=>i) };
+              const _validShuffled = (_stRaw.shuffled || []).filter((i: number) => i < _fcAllItems.length);
+              const _st = _validShuffled.length === _fcAllItems.length ? _stRaw : { pos: 0, flipped: false, conf: {} as Record<number,string>, shuffled: _fcAllItems.map((_:any,i:number)=>i) };
               const _setFcSt = (patch: Partial<typeof _st>) => setLucentFcInlineState((prev:any) => ({ ...prev, [_fcStateKey]: { ..._st, ...patch } }));
 
               const _items = _st.shuffled.map((i: number) => _fcAllItems[i]).filter(Boolean);
@@ -28363,7 +28687,22 @@ RULES:
               const _flipped = _st.flipped;
               const _conf = _st.conf as Record<number, string>;
 
+              const _completeInlineFc = () => {
+                markRoutinePageFlashcardDone(entry.id, safeIndex);
+                if (_hasWriteHtmlTb) {
+                  setLucentActiveTab('NOTES'); setLucentNotesViewMode('html'); _save('NOTES', 'html');
+                } else if (_hasPdfTb && _canPdfLucentTier) {
+                  setLucentActiveTab('PDF'); _save('PDF');
+                } else {
+                  setLucentActiveTab('MCQS'); _save('MCQS');
+                }
+              };
+
               const _goNext = () => {
+                if (_pos >= _total - 1) {
+                  _completeInlineFc();
+                  return;
+                }
                 if (_flipped) {
                   _setFcSt({ flipped: false });
                   setTimeout(() => setLucentFcInlineState((prev: any) => {
@@ -28393,6 +28732,10 @@ RULES:
               const _restart = () => _setFcSt({ pos: 0, flipped: false, conf: {} });
               const _handleConf = (level: string) => {
                 _setFcSt({ conf: { ..._conf, [_pos]: level } });
+                if (_pos >= _total - 1) {
+                  setTimeout(_completeInlineFc, 420);
+                  return;
+                }
                 setTimeout(() => setLucentFcInlineState((prev: any) => {
                   const cur = prev[_fcStateKey] || _st;
                   return { ...prev, [_fcStateKey]: { ...cur, pos: Math.min(cur.pos + 1, _total - 1), flipped: false } };
@@ -28414,7 +28757,9 @@ RULES:
                           style={{ width: `${((_pos + 1) / _total) * 100}%` }} />
                       </div>
                     </div>
-                    {/* Confidence badge */}
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/15 text-indigo-100">
+                      Deck {_total}/{_fcRawItems.length}
+                    </span>
                     {_conf[_pos] && (
                       <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
                         _conf[_pos] === 'easy' ? 'bg-emerald-500/40 text-emerald-200' :
@@ -28423,32 +28768,12 @@ RULES:
                         {_conf[_pos] === 'easy' ? '✅ Easy' : _conf[_pos] === 'medium' ? '🟡 Med' : '🔴 Hard'}
                       </span>
                     )}
-                    {/* Shuffle */}
                     <button onClick={_shuffle} className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center active:scale-90 transition" title="Shuffle">
                       <Shuffle size={14} />
                     </button>
-                    {/* Restart */}
                     <button onClick={_restart} className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center active:scale-90 transition" title="Restart">
                       <RotateCcw size={14} />
                     </button>
-                  </div>
-
-                  {/* Mode switch buttons */}
-                  <div className="shrink-0 px-4 pb-3">
-                    <div className="bg-white/15 backdrop-blur-sm rounded-2xl p-1 grid grid-cols-3 gap-1">
-                      <button onClick={() => setLucentActiveTab('MCQS')}
-                        className="text-[11px] font-black uppercase tracking-wider py-2 rounded-xl transition-all bg-transparent text-white/70 hover:bg-white/15 active:scale-95">
-                        📝 MCQ
-                      </button>
-                      <button onClick={() => setLucentActiveTab('QA')}
-                        className="text-[11px] font-black uppercase tracking-wider py-2 rounded-xl transition-all bg-transparent text-white/70 hover:bg-white/15 active:scale-95">
-                        💬 Q&amp;A
-                      </button>
-                      <button
-                        className="text-[11px] font-black uppercase tracking-wider py-2 rounded-xl transition-all bg-white text-purple-700 shadow-sm">
-                        🃏 Flashcard
-                      </button>
-                    </div>
                   </div>
 
                   {/* Flip card area */}
@@ -28458,25 +28783,27 @@ RULES:
                         className="relative w-full transition-transform duration-500"
                         style={{ transformStyle: 'preserve-3d', transform: _flipped ? 'rotateY(180deg)' : 'rotateY(0deg)', minHeight: '260px' }}
                       >
-                        {/* FRONT — Question */}
-                        <div className="absolute inset-0 bg-white rounded-3xl shadow-2xl p-5 flex flex-col"
-                          style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}>
+                        {/* FRONT — Tap anywhere to reveal answer */}
+                        <div
+                          onClick={() => _setFcSt({ flipped: true })}
+                          className="absolute inset-0 bg-white rounded-3xl shadow-2xl p-5 flex flex-col cursor-pointer active:scale-[0.99] transition-transform"
+                          style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
+                        >
                           <div className="flex items-start justify-between gap-2 mb-3">
                             <span className="bg-indigo-100 text-indigo-700 text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider">
                               Q {_pos + 1}
                             </span>
-                            <span className="text-[10px] text-slate-400 font-bold">{_total} cards</span>
+                            <span className="text-[10px] text-indigo-500 font-bold">Tap anywhere for Answer 👆</span>
                           </div>
-                           <div className="text-base font-black text-slate-800 leading-snug flex-1 mb-4">
-                             <McqQuestionDisplay q={_card as any} questionClassName="text-base font-black text-slate-800 leading-snug" showOptions />
-                           </div>
-                          <button
-                            onClick={() => _setFcSt({ flipped: true })}
-                            className="w-full py-3 rounded-2xl text-white font-black text-sm flex items-center justify-center gap-2 active:scale-95 transition shadow-md"
+                          <div className="text-base font-black text-slate-800 leading-snug flex-1 mb-4">
+                            <McqQuestionDisplay q={_card as any} questionClassName="text-base font-black text-slate-800 leading-snug" showOptions />
+                          </div>
+                          <div
+                            className="w-full py-2.5 rounded-2xl text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-md"
                             style={{ background: 'linear-gradient(135deg,#4f46e5,#7c3aed)' }}
                           >
-                            Answer Dekho <ChevronRight size={16} />
-                          </button>
+                            Card pe kahin bhi tap karein ➔ Answer
+                          </div>
                         </div>
 
                         {/* BACK — Answer */}
@@ -28502,8 +28829,7 @@ RULES:
                               <p className="text-sm text-blue-900 leading-relaxed">{_card.explanation}</p>
                             </div>
                           )}
-                          {/* Confidence buttons */}
-                              <div className="mt-3 pt-3 border-t border-emerald-200">
+                          <div className="mt-3 pt-3 border-t border-emerald-200">
                             <p className="text-[10px] font-black text-slate-500 uppercase tracking-wider mb-2 text-center">
                               Kitna mushkil laga?
                             </p>
@@ -28547,9 +28873,11 @@ RULES:
                         <ChevronRight size={16} className="rotate-180" /> Back
                       </button>
                       <button
-                        onClick={_pos >= _total - 1 ? _restart : _goNext}
-                        className="flex-1 flex items-center justify-center gap-1.5 py-3 rounded-2xl font-black text-sm active:scale-95 transition shadow-lg bg-white text-indigo-900 hover:bg-white/90">
-                        {_pos >= _total - 1 ? (<><RotateCcw size={14} /> Restart</>) : (<>Next <ChevronRight size={16} /></>)}
+                        onClick={_goNext}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-3 rounded-2xl font-black text-sm active:scale-95 transition shadow-lg ${
+                          _pos >= _total - 1 ? 'bg-emerald-500 text-white hover:bg-emerald-400' : 'bg-white text-indigo-900 hover:bg-white/90'
+                        }`}>
+                        {_pos >= _total - 1 ? (<>✅ Flashcard Complete</>) : (<>Next <ChevronRight size={16} /></>)}
                       </button>
                     </div>
                   </div>
@@ -28560,6 +28888,15 @@ RULES:
             {/* VIDEO TAB CONTENT */}
             {lucentActiveTab === 'VIDEO' && (
               <div className={`flex-1 flex flex-col ${isLandscape ? 'p-0' : 'p-2 sm:p-4'} overflow-y-auto bg-black`}>
+                {_seqEnforcedLucent && !isRoutinePageMediaDone(entry.id, safeIndex) && (
+                  <div className="mb-2 px-3 py-2 rounded-xl bg-indigo-950/90 border border-indigo-700/60 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-indigo-200">🎬 Step 5: Video dekhein ya Skip karein</span>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { markRoutinePageMediaDone(entry.id, safeIndex, 'VIDEO'); if (canGoNext) goNext(); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete</button>
+                      <button onClick={() => { markRoutinePageMediaDone(entry.id, safeIndex, 'SKIPPED'); if (canGoNext) goNext(); }} className="px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                    </div>
+                  </div>
+                )}
                 {((currentPage as any)?.videoUrl || entry.videoUrl) ? (
                   (() => {
                     const vUrl = (((currentPage as any)?.videoUrl || entry.videoUrl) as string) || '';
@@ -28623,6 +28960,15 @@ RULES:
             {/* AUDIO TAB CONTENT */}
             {lucentActiveTab === 'AUDIO' && (
               <div className="flex-1 flex flex-col items-center justify-center p-4 max-w-xl mx-auto w-full">
+                {_seqEnforcedLucent && !isRoutinePageMediaDone(entry.id, safeIndex) && (
+                  <div className="w-full mb-3 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-indigo-800">🎧 Step 5: Audio sunein ya Skip karein</span>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { markRoutinePageMediaDone(entry.id, safeIndex, 'AUDIO'); if (canGoNext) goNext(); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete</button>
+                      <button onClick={() => { markRoutinePageMediaDone(entry.id, safeIndex, 'SKIPPED'); if (canGoNext) goNext(); }} className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                    </div>
+                  </div>
+                )}
                 {((currentPage as any)?.audioUrl || entry.audioUrl) ? (
                   <ModernAudioPlayer
                     audioUrl={(currentPage as any)?.audioUrl || entry.audioUrl}
@@ -28659,6 +29005,15 @@ RULES:
             {/* PDF TAB CONTENT */}
             {lucentActiveTab === 'PDF' && (
               <div className="flex-1 flex flex-col p-2 sm:p-4 overflow-hidden">
+                {_seqEnforcedLucent && !isRoutinePageWriteOrPdfDone(entry.id, safeIndex) && (
+                  <div className="mb-2 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-blue-800">📄 Step 3: PDF padhein ya aage MCQ par jayein</span>
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => { markRoutinePageWriteOrPdfDone(entry.id, safeIndex, 'PDF'); if (_hasMcqTb) { setLucentActiveTab('MCQS'); _save('MCQS'); } }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black active:scale-95 transition">✅ Complete ➔ MCQ</button>
+                      <button onClick={() => { markRoutinePageWriteOrPdfDone(entry.id, safeIndex, 'SKIPPED'); if (_hasMcqTb) { setLucentActiveTab('MCQS'); _save('MCQS'); } }} className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-800 text-[10px] font-black active:scale-95 transition">⏭️ Skip</button>
+                    </div>
+                  </div>
+                )}
                 {((currentPage as any)?.pdfUrl || entry.pdfUrl) ? (
                   <ModernPdfViewer
                     pdfUrl={(currentPage as any)?.pdfUrl || entry.pdfUrl}
@@ -29015,6 +29370,80 @@ RULES:
           </div>
         );
       })()}
+
+      {/* ── REQUIRED STUDY TIME COMPLETE — ACTIVE RECALL POPUP MODAL ────────── */}
+      {studyCompletePopup && (
+        <div className="fixed inset-0 z-[99999] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-indigo-100 flex flex-col items-center text-center relative animate-in zoom-in-95 duration-200">
+            <button
+              onClick={() => setStudyCompletePopup(null)}
+              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-100 text-slate-400 hover:text-slate-600 hover:bg-slate-200 flex items-center justify-center transition-all"
+              title="Band karein"
+            >
+              <X size={16} />
+            </button>
+
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-50 to-indigo-50 border border-emerald-200 flex items-center justify-center text-3xl mb-3 shadow-inner">
+              🎉
+            </div>
+
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-wider mb-1.5">
+              Required Time Complete · {formatDuration(studyCompletePopup.reqSec) || `${studyCompletePopup.reqSec}s`}
+            </span>
+
+            <h3 className="text-base font-black text-slate-800 leading-snug">
+              Study Target Poora Hua!
+            </h3>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed max-w-[260px] truncate">
+              {studyCompletePopup.title}
+            </p>
+
+            <div className="w-full bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200/80 rounded-2xl p-3.5 mt-3.5 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xl shrink-0">{studyCompletePopup.hasFlashcard ? '🃏' : '✍️'}</span>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-indigo-600">
+                      Next Step · Active Recall
+                    </p>
+                    <p className="text-xs font-black text-slate-800 truncate">
+                      {studyCompletePopup.hasFlashcard
+                        ? `Flashcard (${studyCompletePopup.flashcardCount} Cards)`
+                        : studyCompletePopup.hasWriteOrPdf
+                        ? 'Write Mode / PDF'
+                        : 'Page Complete'}
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-lg bg-white text-indigo-700 border border-indigo-200 text-[10px] font-black shrink-0">
+                  Unlocked 🔓
+                </span>
+              </div>
+              <p className="text-[10.5px] text-slate-600 mt-2 leading-snug">
+                {studyCompletePopup.hasFlashcard
+                  ? 'Ab card par kahin bhi tap karke jawab dekhein aur Active Recall complete karein. Iske baad Write/PDF aur MCQ khulenge.'
+                  : 'Agla step ab unlock ho gaya hai — aap seedhe shuru kar sakte hain.'}
+              </p>
+            </div>
+
+            <div className="w-full flex flex-col gap-2 mt-4">
+              <button
+                onClick={studyCompletePopup.onLaunchNext}
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-black text-xs shadow-md shadow-indigo-200 hover:opacity-95 active:scale-98 transition-all flex items-center justify-center gap-2"
+              >
+                <span>{studyCompletePopup.hasFlashcard ? '🃏 Start Flashcards (Active Recall)' : '➔ Next Step Shuru Karein'}</span>
+                <ChevronRight size={15} />
+              </button>
+              <button
+                onClick={() => setStudyCompletePopup(null)}
+                className="w-full py-2 px-4 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-xs hover:bg-slate-50 active:scale-98 transition-all"
+              >
+                Yahin Notes Padhein
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── MY ROUTINE GATE POPUP ──────────────────────────────────────────── */}
       {routineGate && (() => {
@@ -29960,64 +30389,74 @@ RULES:
 
       {/* ===================== FLASHCARD MCQ OVERLAY (shared by Lucent + Homework) ===================== */}
       {flashcardMcqs && (() => {
+        void seqVersion;
         const fl = flashcardMcqs.fromLesson;
         const _overlayUnlockId = fl?.unlockId || `standalone_${flashcardMcqs.title}`;
         const _overlayUnlockPage = fl?.unlockPageIndex ?? 0;
+        const _ovSeqEnforced = Boolean(fl?.unlockId && isSequentialReadingEnforced(user, settings));
+        const _ovHasSub = hasActivePaidSubscription(user);
+        const _ovCanPdfTier = _isAdminUser || _ovHasSub;
+        const _ovCanMediaTier = _isAdminUser || (_ovHasSub && user.subscriptionLevel === 'ULTRA');
+        const _ovPdfTierLock = !_ovCanPdfTier && !isStudyContentAlwaysUnlocked();
+        const _ovMediaTierLock = !_ovCanMediaTier && !isStudyContentAlwaysUnlocked();
+        const _ovReadDone = !fl?.unlockId || isRoutinePageRead(_overlayUnlockId, _overlayUnlockPage);
+        const _ovFcDone = !fl?.hasMcq || isRoutinePageFlashcardDone(_overlayUnlockId, _overlayUnlockPage);
+        const _ovWritePdfDone = !fl?.unlockId || isRoutinePageWriteOrPdfDone(_overlayUnlockId, _overlayUnlockPage);
+        const _ovMcqDone = !fl?.hasMcq || isRoutinePageMcqDone(_overlayUnlockId, _overlayUnlockPage);
+        const _ovWritePdfLock = _ovSeqEnforced && (!_ovReadDone || !_ovFcDone);
+        const _ovMcqLock = _ovSeqEnforced && (!_ovReadDone || !_ovFcDone || !_ovWritePdfDone);
+        const _ovMediaLock = _ovSeqEnforced && (!_ovReadDone || !_ovFcDone || !_ovWritePdfDone || !_ovMcqDone);
+        const _ovStep = fl?.unlockId
+          ? getSequentialPageStep(_overlayUnlockId, _overlayUnlockPage, {
+              hasMcq: Boolean(fl.hasMcq),
+              hasFlashcard: Boolean(fl.hasMcq),
+              hasWriteOrPdf: Boolean(fl.hasPdf && _ovCanPdfTier),
+              hasMedia: Boolean((fl.hasVideo || fl.hasAudio) && _ovCanMediaTier),
+            })
+          : 'COMPLETED';
+
         const _gateOverlayMode = (
           mode: 'READING' | 'WRITING' | 'MCQ' | 'QA' | 'FLASHCARD',
           action: () => void,
         ) => {
           if ((_isAdminUser && user.studyMode !== 'CREDIT') || isStudyContentAlwaysUnlocked()) { action(); return; }
-          if (mode === 'FLASHCARD' && _isUltraUser) { action(); return; }
           const modeConfig = {
             READING: { label: 'Reading Mode', isUnlocked: isPgReadUnlocked(_overlayUnlockId, _overlayUnlockPage), mark: () => markPgReadUnlocked(_overlayUnlockId, _overlayUnlockPage) },
-            WRITING: { label: 'Premium Notes', isUnlocked: isPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage), mark: () => markPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage) },
+            WRITING: { label: 'Write Mode', isUnlocked: isPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage), mark: () => markPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage) },
             MCQ: { label: 'MCQ Practice', isUnlocked: isMcqPageUnlocked(_overlayUnlockId, _overlayUnlockPage), mark: () => markMcqPageUnlocked(_overlayUnlockId, _overlayUnlockPage) },
             QA: { label: 'Q&A Mode', isUnlocked: isQaPageUnlocked(_overlayUnlockId, _overlayUnlockPage), mark: () => markQaPageUnlocked(_overlayUnlockId, _overlayUnlockPage) },
             FLASHCARD: { label: 'Flashcard', isUnlocked: isFcPageUnlocked(_overlayUnlockId, _overlayUnlockPage), mark: () => markFcPageUnlocked(_overlayUnlockId, _overlayUnlockPage) },
           }[mode];
           if (modeConfig.isUnlocked) { action(); return; }
-          if (mode === 'FLASHCARD') {
-            showDiamondOnlyGate(5, 'Flashcard (Ultra Exclusive)', () => {
-              modeConfig.mark();
-              action();
-            });
-            return;
-          }
           showCoinGate(20, modeConfig.label, () => {
             modeConfig.mark();
             action();
            }, undefined, undefined, _overlayPageInfo);
         };
-         // Reuse the same per-lesson unlock state and subscription rules as
-         // the normal lesson tab bar. This is important when leaving
-         // Projector Mode: the destination mode must be unlocked before the
-         // overlay closes or changes mode.
          const _overlayPageInfo = fl ? {
            pageLabel: flashcardMcqs.title || 'Lesson',
            availableModes: [
              { mode: 'READING', label: 'Reading Mode', emoji: '📖', cost: 20, isUnlocked: isPgReadUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markPgReadUnlocked(_overlayUnlockId, _overlayUnlockPage) },
-             { mode: 'WRITING', label: 'Premium Notes', emoji: '✨', cost: 20, isUnlocked: isPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage) },
-             { mode: 'PROJECTOR', label: 'Projector Mode', emoji: '📽️', cost: 20, isUnlocked: isProjectorUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markProjectorUnlocked(_overlayUnlockId, _overlayUnlockPage) },
+             { mode: 'WRITING', label: 'Write Mode', emoji: '✍️', cost: 20, isUnlocked: isPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markPgWriteUnlocked(_overlayUnlockId, _overlayUnlockPage) },
              ...(fl.hasMcq ? [
+               { mode: 'FLASHCARD', label: 'Flashcard', emoji: '🃏', cost: 20, isUnlocked: _isUltraUser || isFcPageUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markFcPageUnlocked(_overlayUnlockId, _overlayUnlockPage) },
                { mode: 'MCQ', label: 'MCQ Practice', emoji: '🧠', cost: 20, isUnlocked: isMcqPageUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markMcqPageUnlocked(_overlayUnlockId, _overlayUnlockPage) },
-               { mode: 'FLASHCARD', label: 'Flashcard', emoji: '🃏', cost: _isUltraUser ? 0 : 20, isUnlocked: _isUltraUser || isFcPageUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'ultra' as const, unlockAction: () => markFcPageUnlocked(_overlayUnlockId, _overlayUnlockPage) },
+               { mode: 'PROJECTOR', label: 'Projector Mode', emoji: '📽️', cost: 20, isUnlocked: isProjectorUnlocked(_overlayUnlockId, _overlayUnlockPage), isAccessible: true, requiredTier: 'free' as const, unlockAction: () => markProjectorUnlocked(_overlayUnlockId, _overlayUnlockPage) },
              ] : []),
              ...(fl.hasPdf ? [{ mode: 'PDF', label: 'PDF', emoji: '📄', cost: 0, isUnlocked: true, isAccessible: _isBasicUser || _isUltraUser, requiredTier: 'basic' as const, unlockAction: undefined }] : []),
              ...(fl.hasVideo ? [{ mode: 'VIDEO', label: 'Video', emoji: '🎬', cost: 0, isUnlocked: true, isAccessible: _isUltraUser, requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
              ...(fl.hasAudio ? [{ mode: 'AUDIO', label: 'Audio', emoji: '🎵', cost: 0, isUnlocked: true, isAccessible: _isUltraUser, requiredTier: 'ultra' as const, unlockAction: undefined }] : []),
            ],
          } : undefined;
-        const _tcls = (active: boolean, _activeBg: string) =>
-           `flex items-center justify-center px-2 py-2 shrink-0 transition-all text-center font-bold text-[11px] leading-tight border-r border-white/10 last:border-r-0 relative` +
+        const _tcls = (active: boolean) =>
+           `flex items-center justify-center gap-1.5 px-3 py-2 shrink-0 transition-all text-center font-bold text-[11px] leading-tight border-r border-white/10 last:border-r-0 relative whitespace-nowrap` +
            ` ${active ? 'bg-[#17183a] text-white after:content-[\'\'] after:absolute after:bottom-0 after:left-1/2 after:-translate-x-1/2 after:h-[3px] after:w-[calc(100%-16px)] after:rounded-full after:bg-[#d8d2ff] after:shadow-[0_0_9px_2px_rgba(190,172,255,0.9)]' : 'bg-[#17183a] text-slate-300 hover:bg-[#24234b] active:bg-[#2d2a58]'}`;
-        const _ts = { minWidth: 'calc(100vw / 3)' } as React.CSSProperties;
+        const _ts = { minWidth: 'max-content', minHeight: 40 } as React.CSSProperties;
         const tabBarNode = fl ? (
            <div className="border-b border-[#30315a] shadow-[0_2px_8px_rgba(10,12,45,0.22)] shrink-0 overflow-x-auto bg-[#17183a]" style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' } as any}>
-             <div className="flex min-w-max bg-[#17183a]">
-              {/* Back button */}
+             <div className="flex min-w-max items-center bg-[#17183a]">
               <button
-                style={{ minWidth: 64, padding: '0 10px' }}
+                style={{ minWidth: 60, minHeight: 40, padding: '0 10px' }}
                 className="flex items-center justify-center gap-1 text-slate-300 hover:text-white bg-[#1a1b40] border-r border-white/10 text-xs font-bold shrink-0 transition"
                 onClick={() => {
                   stopSpeech();
@@ -30028,8 +30467,7 @@ RULES:
                 <ChevronRight size={14} className="rotate-180 text-slate-400" />
                 <span>Back</span>
               </button>
-              {/* Reading Mode */}
-              <button style={_ts} className={_tcls(false, 'bg-indigo-600')}
+              <button style={_ts} className={_tcls(false)}
                 onClick={() => {
                    stopSpeech();
                    if (fl?.isCompetition) {
@@ -30044,11 +30482,31 @@ RULES:
                      });
                    }
                 }}>
-                Reading Mode
+                {_ovReadDone ? '✅' : '📖'} Study
               </button>
-              {/* Premium Notes — coin gate for competition */}
-              <button style={_ts} className={_tcls(false, 'bg-teal-600')}
+              {fl.hasMcq && (
+                <button style={_ts}
+                  ref={el => { if (el && fl.activeMode === 'flashcard' && !el.dataset.scrolled) { el.dataset.scrolled = '1'; el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, inline: 'center', block: 'nearest' }); } }}
+                  className={_tcls(fl.activeMode === 'flashcard')}
+                  onClick={() => {
+                    if (fl.activeMode !== 'flashcard') {
+                      stopSpeech();
+                      setFlashcardMcqs(prev => prev ? {
+                        ...prev,
+                        startInProjectorMode: false,
+                        fromLesson: prev.fromLesson ? { ...prev.fromLesson, activeMode: 'flashcard' } : prev.fromLesson,
+                      } : null);
+                    }
+                  }}>
+                  {_ovFcDone ? '✅' : '🃏'} Flashcard
+                </button>
+              )}
+              <button style={_ts} className={_tcls(false) + (_ovWritePdfLock ? ' opacity-55' : '')}
                 onClick={() => {
+                   if (_ovWritePdfLock) {
+                     showAlert('🔒 Pehle Step 2 (Flashcard) complete karein!', 'INFO', 'Write Mode Locked');
+                     return;
+                   }
                    stopSpeech();
                    if (fl?.isCompetition) {
                      setFlashcardMcqs(null);
@@ -30062,11 +30520,52 @@ RULES:
                      });
                    }
                 }}>
-                Premium Notes
+                {_ovWritePdfLock ? '🔒' : _ovWritePdfDone ? '✅' : '✍️'} Write
               </button>
-              {fl.hasMcq && (
-                <button style={_ts} className={_tcls(false, 'bg-purple-600')}
+              {fl.hasPdf && (
+                <button style={_ts}
+                  className={_tcls(false) + (_ovWritePdfLock || _ovPdfTierLock ? ' opacity-55' : '')}
                   onClick={() => {
+                    if (_ovWritePdfLock) {
+                      showAlert('🔒 Pehle Step 2 (Flashcard) complete karein!', 'INFO', 'PDF Locked');
+                      return;
+                    }
+                    const _doPdf = () => {
+                      stopSpeech();
+                      setFlashcardMcqs(null);
+                      if (fl.isCompetition) { setHwViewMode('pdf'); } else { setLucentActiveTab('PDF'); }
+                    };
+                    if (_ovPdfTierLock) {
+                      showDiamondOnlyGate(5, 'PDF Document', _doPdf);
+                      return;
+                    }
+                    _doPdf();
+                  }}>
+                  {(_ovWritePdfLock || _ovPdfTierLock) ? '🔒' : '📄'} PDF
+                </button>
+              )}
+              {_ovSeqEnforced && _ovStep === 'WRITE_OR_PDF' && (
+                <button
+                  onClick={() => {
+                    markRoutinePageWriteOrPdfDone(_overlayUnlockId, _overlayUnlockPage, 'SKIPPED');
+                    if (fl.hasMcq) {
+                      stopSpeech();
+                      setFlashcardMcqs(null);
+                      if (fl.isCompetition) { setHwViewMode('mcq'); } else { setLucentActiveTab('MCQS'); }
+                    }
+                  }}
+                  className="mx-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-[10px] font-black shrink-0 active:scale-95 transition"
+                >
+                  ⏭️ Skip
+                </button>
+              )}
+              {fl.hasMcq && (
+                <button style={_ts} className={_tcls(false) + (_ovMcqLock ? ' opacity-55' : '')}
+                  onClick={() => {
+                     if (_ovMcqLock) {
+                       showAlert(!_ovFcDone ? '🔒 Step 2: Pehle Flashcard complete karein!' : '🔒 Step 3: Pehle Write Mode / PDF complete ya Skip karein!', 'INFO', 'MCQ Locked');
+                       return;
+                     }
                      stopSpeech();
                      if (fl?.isCompetition) {
                        setFlashcardMcqs(null);
@@ -30078,14 +30577,18 @@ RULES:
                        });
                      }
                   }}>
-                  MCQ Practice
+                  {_ovMcqLock ? '🔒' : _ovMcqDone ? '✅' : '🧠'} MCQ
                 </button>
               )}
               {fl.hasMcq && (
                 <button style={_ts}
                   ref={el => { if (el && fl.activeMode === 'projector' && !el.dataset.scrolled) { el.dataset.scrolled = '1'; el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, inline: 'center', block: 'nearest' }); } }}
-                  className={_tcls(fl.activeMode === 'projector', 'bg-amber-500')}
+                  className={_tcls(fl.activeMode === 'projector') + (_ovMcqLock ? ' opacity-55' : '')}
                   onClick={() => {
+                     if (_ovMcqLock) {
+                       showAlert(!_ovFcDone ? '🔒 Step 2: Pehle Flashcard complete karein!' : '🔒 Step 3: Pehle Write Mode / PDF complete ya Skip karein!', 'INFO', 'Projector Locked');
+                       return;
+                     }
                      if (fl.activeMode === 'projector') return;
                      stopSpeech();
                      if (fl?.isCompetition) {
@@ -30104,79 +30607,45 @@ RULES:
                        });
                      }
                   }}>
-                  🎯 Premium MCQ
-                </button>
-              )}
-              {fl.hasMcq && (
-                <button style={_ts}
-                  ref={el => { if (el && fl.activeMode === 'flashcard' && !el.dataset.scrolled) { el.dataset.scrolled = '1'; el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, inline: 'center', block: 'nearest' }); } }}
-                  className={_tcls(fl.activeMode === 'flashcard', 'bg-amber-500') + (!_isUltraUser && !_isAdminUser && !fl?.isCompetition ? ' opacity-60' : '')}
-                  onClick={() => {
-                    const _doFc = () => {
-                      stopSpeech();
-                      setFlashcardMcqs(prev => prev ? {
-                        ...prev,
-                        startInProjectorMode: false,
-                        fromLesson: prev.fromLesson ? { ...prev.fromLesson, activeMode: 'flashcard' } : prev.fromLesson,
-                      } : null);
-                    };
-                    if (!_isUltraUser && !_isAdminUser && !fl?.isCompetition) {
-                      showDiamondOnlyGate(5, 'Flashcard (Ultra Exclusive)', _doFc);
-                      return;
-                    }
-                    if (fl.activeMode !== 'flashcard') {
-                      _doFc();
-                    }
-                  }}>
-                  {!_isUltraUser && !_isAdminUser && !fl?.isCompetition ? '🔒' : '🃏'} Flashcard
-                </button>
-              )}
-              {fl.hasPdf && (
-                <button style={_ts}
-                  className={_tcls(false, 'bg-blue-600') + (!_isBasicUser && !_isUltraUser && !_isAdminUser && !fl?.isCompetition ? ' opacity-60' : '')}
-                  onClick={() => {
-                    const _doPdf = () => {
-                      stopSpeech();
-                      setFlashcardMcqs(null);
-                      if (fl.isCompetition) { setHwViewMode('pdf'); } else { setLucentActiveTab('PDF'); }
-                    };
-                    if (!_isBasicUser && !_isUltraUser && !_isAdminUser && !fl?.isCompetition) {
-                      showDiamondOnlyGate(5, 'PDF Document', _doPdf);
-                      return;
-                    }
-                    _doPdf();
-                  }}>
-                  {!_isBasicUser && !_isUltraUser && !_isAdminUser && !fl?.isCompetition ? '🔒' : ''} PDF
+                  {_ovMcqLock ? '🔒' : '📽️'} Projector
                 </button>
               )}
               {fl.hasVideo && (
                 <button style={_ts}
-                  className={_tcls(false, 'bg-rose-600') + (!_isUltraUser && !_isAdminUser && !fl?.isCompetition ? ' opacity-60' : '')}
+                  className={_tcls(false) + (_ovMediaLock || _ovMediaTierLock ? ' opacity-55' : '')}
                   onClick={() => {
+                    if (_ovMediaLock) {
+                      showAlert('🔒 Pehle Step 4 (MCQ) complete karein!', 'INFO', 'Video Locked');
+                      return;
+                    }
                     const _doVid = () => {
                       stopSpeech();
                       setFlashcardMcqs(null);
                       if (fl.isCompetition) { setHwViewMode('video'); } else { setLucentActiveTab('VIDEO'); }
                     };
-                    if (!_isUltraUser && !_isAdminUser && !fl?.isCompetition) {
+                    if (_ovMediaTierLock) {
                       showDiamondOnlyGate(5, 'Video Lesson (Ultra Exclusive)', _doVid);
                       return;
                     }
                     _doVid();
                   }}>
-                  {!_isUltraUser && !_isAdminUser && !fl?.isCompetition ? '🔒' : ''} Video
+                  {(_ovMediaLock || _ovMediaTierLock) ? '🔒' : '🎬'} Video
                 </button>
               )}
               {fl.hasAudio && (
                 <button style={_ts}
-                  className={_tcls(false, 'bg-violet-600') + (!_isUltraUser && !_isAdminUser && !fl?.isCompetition ? ' opacity-60' : '')}
+                  className={_tcls(false) + (_ovMediaLock || _ovMediaTierLock ? ' opacity-55' : '')}
                   onClick={() => {
-                    if (!_isUltraUser && !_isAdminUser && !fl?.isCompetition) { showAlert('🔒 Audio ke liye ULTRA subscription chahiye!', 'INFO'); return; }
+                    if (_ovMediaLock) {
+                      showAlert('🔒 Pehle Step 4 (MCQ) complete karein!', 'INFO', 'Audio Locked');
+                      return;
+                    }
+                    if (_ovMediaTierLock) { showAlert('🔒 Audio ke liye ULTRA subscription chahiye!', 'INFO'); return; }
                     stopSpeech();
                     setFlashcardMcqs(null);
                     if (fl.isCompetition) { setHwViewMode('audio'); } else { setLucentActiveTab('AUDIO'); }
                   }}>
-                  {!_isUltraUser && !_isAdminUser && !fl?.isCompetition ? '🔒' : ''} Audio
+                  {(_ovMediaLock || _ovMediaTierLock) ? '🔒' : '🎵'} Audio
                 </button>
               )}
             </div>
@@ -30216,6 +30685,7 @@ RULES:
                 setFlashcardMcqs(null);
                 setCompStatsVersion(v => v + 1);
               }}
+              onComplete={flashcardMcqs.onComplete}
               onOpenGroupStudy={isCreateStudyRoomHidden ? undefined : () => handleOpenGroupStudyForContext({
                 contentType: 'FLASHCARD',
                 title: flashcardMcqs.title,
@@ -32981,9 +33451,8 @@ RULES:
           }
         }
 
-        // Revision Hub is NEVER free by default — only free if in Credit-OFF mode AND sequential learning is completed!
         const isFree = isRevisionHubGate
-          ? (isWithoutCredit && isRevHubSeqDone)
+          ? true
           : (isWithoutCredit || (!isDiamondOnly && !isCreditMode && (cost === 0 || isPermanentlyUnlocked)));
 
         if (isFree) {

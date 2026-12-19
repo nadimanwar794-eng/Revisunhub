@@ -59,6 +59,9 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 }) => {
   const [isVideoMuted, setIsVideoMuted] = useState(true);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [videoDurationMs, setVideoDurationMs] = useState<number>(0);
+  const [videoEnded, setVideoEnded] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const resolvedVideoUrl = (() => {
     if (loadingScreenVideoUrl && loadingScreenVideoUrl.trim()) return loadingScreenVideoUrl.trim();
     try {
@@ -149,13 +152,15 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
     { at: 96, text: 'Welcome to NSTA!' }
   ];
 
-  // ── Engine 1: linear loading screens = 4s ──
+  // ── Engine 1: linear loading screens (adaptive duration for active video, 4s default) ──
   useEffect(() => {
     if (isSortMode) return;
 
-    const duration = 4000;
-    const intervalTime = 25;
-    const steps = duration / intervalTime;
+    const effectiveDuration = hasActiveVideo
+      ? Math.max(4000, Math.min(videoDurationMs > 0 ? videoDurationMs : 8000, 60000))
+      : 4000;
+    const intervalTime = 50;
+    const steps = Math.max(1, Math.round(effectiveDuration / intervalTime));
     let currentStep = 0;
 
     const timer = setInterval(() => {
@@ -186,13 +191,22 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       if (currentStep >= steps) {
         clearInterval(timer);
         if (!isPreview) {
-          setTimeout(() => onCompleteRef.current(), 350);
+          setTimeout(() => onCompleteRef.current(), 250);
         }
       }
     }, intervalTime);
 
     return () => clearInterval(timer);
-  }, [styleVariant, isSortMode]);
+  }, [styleVariant, isSortMode, hasActiveVideo, videoDurationMs, isPreview]);
+
+  useEffect(() => {
+    if (hasActiveVideo && videoEnded && !isPreview) {
+      setProgress(100);
+      setStatusText('Welcome to NSTA!');
+      const t = setTimeout(() => onCompleteRef.current(), 200);
+      return () => clearTimeout(t);
+    }
+  }, [hasActiveVideo, videoEnded, isPreview]);
 
   // ── Engine 2: Real-time Algorithm Sort Progress (Variant 3) -> Exact ~4s ──
   useEffect(() => {
@@ -507,14 +521,31 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
         <div className="relative z-10 w-full max-w-[350px] my-auto flex flex-col items-center justify-center">
           <div className="relative w-full aspect-video rounded-2xl overflow-hidden border-2 border-sky-400/40 shadow-[0_0_32px_rgba(56,189,248,0.35)] bg-black">
             <video
+              ref={videoRef}
               src={getOptimizedVideoUrl(resolvedVideoUrl)}
               autoPlay
               muted={isVideoMuted}
-              loop
               playsInline
+              onLoadedMetadata={(e) => {
+                const dur = e.currentTarget.duration;
+                if (Number.isFinite(dur) && dur > 0) {
+                  setVideoDurationMs(Math.round(dur * 1000));
+                }
+              }}
+              onEnded={() => setVideoEnded(true)}
               onError={() => setVideoFailed(true)}
               className="w-full h-full object-cover"
             />
+            {!isPreview && (
+              <button
+                type="button"
+                onClick={() => onCompleteRef.current()}
+                className="absolute top-2.5 right-2.5 z-20 px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/85 text-white text-[10px] font-black border border-white/20 backdrop-blur-md transition-all active:scale-95"
+                title="Skip Loading Video"
+              >
+                Skip ⏭️
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setIsVideoMuted(prev => !prev)}

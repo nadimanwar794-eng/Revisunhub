@@ -35,6 +35,7 @@
     "@capacitor/core": "7",
     "@capacitor/splash-screen": "7",
     "@capacitor/status-bar": "7",
+    "@google/genai": "^3.11.1",
     "@supabase/supabase-js": "^2.120.0",
     "@types/express": "^5.0.6",
     "@types/nodemailer": "^8.0.2",

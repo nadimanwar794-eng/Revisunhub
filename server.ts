@@ -16,6 +16,10 @@ import {
   handleCreateLiveKitToken,
 } from './server/livekitCall.ts';
 import { fetchTtsAudioChunk } from './server/ttsProxy.ts';
+import {
+  getCompetitionBankCatalog,
+  handleGenerateChapterMcqs,
+} from './server/competitionBank.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -149,6 +153,32 @@ async function startServer() {
     res.setHeader('Content-Type', result.contentType || 'audio/mpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.status(200).send(result.buffer);
+  });
+
+  // Server-side 8-Format Gemini AI Competition Question Bank endpoints
+  app.use('/api/competition-bank', (req, res, next) => {
+    if (applyScopedCors(req, res)) return;
+    next();
+  });
+
+  app.use('/api/competition-bank', express.json({ limit: '64kb' }));
+
+  app.get('/api/competition-bank/catalog', async (_req, res) => {
+    try {
+      const catalog = await getCompetitionBankCatalog();
+      res.json(catalog);
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Failed to read competition bank catalog' });
+    }
+  });
+
+  app.post('/api/competition-bank/generate-chapter', async (req, res) => {
+    try {
+      const result = await handleGenerateChapterMcqs(req.body || {});
+      res.status(result.status).json(result.body);
+    } catch (err: any) {
+      res.status(500).json({ ok: false, error: err?.message || 'Failed to generate chapter MCQs' });
+    }
   });
 
   // Compact (~11 MB) GitHub-ready ZIP including .github/workflows/build-android-apk.yml (no need to unzip/re-zip)

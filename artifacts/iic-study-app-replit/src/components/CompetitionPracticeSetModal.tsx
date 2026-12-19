@@ -305,7 +305,14 @@ export const CompetitionPracticeSetModal: React.FC<Props> = ({
             <button
               key={sec.id}
               type="button"
-              onClick={() => setSectionFilter(sec.id)}
+              onClick={() => {
+                setSectionFilter(sec.id);
+                const firstMatchIdx = questions.findIndex(q => q.sectionId === sec.id);
+                if (firstMatchIdx !== -1) {
+                  setCurrentIndex(firstMatchIdx);
+                }
+                hapticLight();
+              }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-black shrink-0 transition-all flex items-center gap-1 ${
                 isAct
                   ? 'bg-indigo-600 text-white shadow-xs'

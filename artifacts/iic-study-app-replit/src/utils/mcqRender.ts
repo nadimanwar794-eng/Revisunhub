@@ -276,7 +276,7 @@ export interface ParsedMcq {
  */
 export const getRawStatementsArray = (q: any): string[] | null => {
   if (!q) return null;
-  const rawStmts = q.statements ?? q.statement ?? q.statementsList;
+  const rawStmts = q.statements ?? q.statement ?? q.statementsList ?? q.dataSufficiencyStatements ?? q.sequenceItems;
   if (Array.isArray(rawStmts) && rawStmts.length > 0) {
     return rawStmts.map((s: any) => String(s || '').trim()).filter(Boolean);
   }

@@ -1,4 +1,7 @@
+import { ADDITIONAL_SYLLABUS } from './utils/syllabusAdditions';
+
 export const FULL_SYLLABUS: Record<string, string[]> = {
+  ...ADDITIONAL_SYLLABUS,
   "BSEB-10-Mathematics": [
     "वास्तविक संख्याएँ",
     "बहुपद",
@@ -449,7 +452,10 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Our Changing Earth",
     "Air",
     "Water",
-    "Natural Vegetation and Wildlife"
+    "Natural Vegetation and Wildlife",
+    "Human Environment – Settlement, Transport and Communication",
+    "Human Environment Interactions – The Tropical and the Subtropical Region",
+    "Life in the Deserts"
   ],
   "BSEB-7-Political Science": [
     "Equality",
@@ -477,7 +483,10 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Our Changing Earth",
     "Air",
     "Water",
-    "Natural Vegetation and Wildlife"
+    "Natural Vegetation and Wildlife",
+    "Human Environment – Settlement, Transport and Communication",
+    "Human Environment Interactions – The Tropical and the Subtropical Region",
+    "Life in the Deserts"
   ],
   "BSEB-8-Mathematics": [
     "Rational Numbers",
@@ -539,7 +548,15 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
   ],
   "BSEB-8-Political Science": [
     "The Indian Constitution",
-    "Understanding Secularism"
+    "Understanding Secularism",
+    "Why Do We Need a Parliament?",
+    "Understanding Laws",
+    "Judiciary",
+    "Understanding Our Criminal Justice System",
+    "Understanding Marginalisation",
+    "Confronting Marginalisation",
+    "Public Facilities",
+    "Law and Social Justice"
   ],
   "BSEB-8-Social Science": [
     "How, When and Where",
@@ -559,7 +576,15 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Industries",
     "Human Resources",
     "The Indian Constitution",
-    "Understanding Secularism"
+    "Understanding Secularism",
+    "Why Do We Need a Parliament?",
+    "Understanding Laws",
+    "Judiciary",
+    "Understanding Our Criminal Justice System",
+    "Understanding Marginalisation",
+    "Confronting Marginalisation",
+    "Public Facilities",
+    "Law and Social Justice"
   ],
   "BSEB-9-Mathematics": [
     "संख्या पद्धति",
@@ -874,35 +899,41 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Light – Reflection and Refraction",
     "The Human Eye and the Colourful World",
     "Electricity",
-    "Magnetic Effects of Electric Current"
+    "Magnetic Effects of Electric Current",
+    "Sources of Energy"
   ],
   "CBSE-10-Chemistry": [
     "Chemical Reactions and Equations",
     "Acids, Bases and Salts",
     "Metals and Non-Metals",
-    "Carbon and its Compounds"
+    "Carbon and its Compounds",
+    "Periodic Classification of Elements"
   ],
   "CBSE-10-Biology": [
     "Life Processes",
     "Control and Coordination",
     "How do Organisms Reproduce?",
-    "Heredity",
-    "Our Environment"
+    "Heredity and Evolution",
+    "Our Environment",
+    "Sustainable Management of Natural Resources"
   ],
   "CBSE-10-Science": [
     "Chemical Reactions and Equations",
     "Acids, Bases and Salts",
     "Metals and Non-Metals",
     "Carbon and its Compounds",
+    "Periodic Classification of Elements",
     "Life Processes",
     "Control and Coordination",
     "How do Organisms Reproduce?",
-    "Heredity",
+    "Heredity and Evolution",
     "Light – Reflection and Refraction",
     "The Human Eye and the Colourful World",
     "Electricity",
     "Magnetic Effects of Electric Current",
-    "Our Environment"
+    "Sources of Energy",
+    "Our Environment",
+    "Sustainable Management of Natural Resources"
   ],
 
   "CBSE-9-History": [
@@ -1271,7 +1302,10 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Our Changing Earth",
     "Air",
     "Water",
-    "Natural Vegetation and Wildlife"
+    "Natural Vegetation and Wildlife",
+    "Human Environment – Settlement, Transport and Communication",
+    "Human Environment Interactions – The Tropical and the Subtropical Region",
+    "Life in the Deserts"
   ],
   "CBSE-7-Political Science": [
     "Equality",
@@ -1299,7 +1333,10 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Our Changing Earth",
     "Air",
     "Water",
-    "Natural Vegetation and Wildlife"
+    "Natural Vegetation and Wildlife",
+    "Human Environment – Settlement, Transport and Communication",
+    "Human Environment Interactions – The Tropical and the Subtropical Region",
+    "Life in the Deserts"
   ],
   "CBSE-8-Mathematics": [
     "Rational Numbers",
@@ -1361,7 +1398,15 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
   ],
   "CBSE-8-Political Science": [
     "The Indian Constitution",
-    "Understanding Secularism"
+    "Understanding Secularism",
+    "Why Do We Need a Parliament?",
+    "Understanding Laws",
+    "Judiciary",
+    "Understanding Our Criminal Justice System",
+    "Understanding Marginalisation",
+    "Confronting Marginalisation",
+    "Public Facilities",
+    "Law and Social Justice"
   ],
   "CBSE-8-Social Science": [
     "How, When and Where",
@@ -1381,7 +1426,15 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Industries",
     "Human Resources",
     "The Indian Constitution",
-    "Understanding Secularism"
+    "Understanding Secularism",
+    "Why Do We Need a Parliament?",
+    "Understanding Laws",
+    "Judiciary",
+    "Understanding Our Criminal Justice System",
+    "Understanding Marginalisation",
+    "Confronting Marginalisation",
+    "Public Facilities",
+    "Law and Social Justice"
   ],
   "CBSE-9-Mathematics": [
     "Number Systems",
@@ -1392,10 +1445,13 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Lines and Angles",
     "Triangles",
     "Quadrilaterals",
+    "Areas of Parallelograms and Triangles",
     "Circles",
+    "Constructions",
     "Heron’s Formula",
     "Surface Areas and Volumes",
-    "Statistics"
+    "Statistics",
+    "Probability"
   ],
   "CBSE-9-Physics": [
     "Motion",
@@ -1413,6 +1469,9 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
   "CBSE-9-Biology": [
     "The Fundamental Unit of Life",
     "Tissues",
+    "Diversity in Living Organisms",
+    "Why Do We Fall Ill?",
+    "Natural Resources",
     "Improvement in Food Resources"
   ],
   "CBSE-9-Science": [
@@ -1422,11 +1481,14 @@ export const FULL_SYLLABUS: Record<string, string[]> = {
     "Structure of the Atom",
     "The Fundamental Unit of Life",
     "Tissues",
+    "Diversity in Living Organisms",
     "Motion",
     "Force and Laws of Motion",
     "Gravitation",
     "Work and Energy",
     "Sound",
+    "Why Do We Fall Ill?",
+    "Natural Resources",
     "Improvement in Food Resources"
   ],
   "CBSE-9-Social Science": [

@@ -203,12 +203,25 @@ export function hasNegativeTrap(text: string): boolean {
 /**
  * Extracts Assertion (A) and Reason (R) from question text or statements
  */
-export function extractAssertionReason(questionText: string, statements?: string[]): {
+export function extractAssertionReason(
+  questionText: string,
+  statements?: string[],
+  explicitAssertion?: string,
+  explicitReason?: string
+): {
   assertion: string;
   reason: string;
   cleanedQuestion: string;
 } | null {
-  const combined = (questionText + '\n' + (statements || []).join('\n')).replace(/<br\s*\/?>/gi, '\n');
+  if (explicitAssertion?.trim() && explicitReason?.trim()) {
+    return {
+      assertion: explicitAssertion.trim(),
+      reason: explicitReason.trim(),
+      cleanedQuestion: (questionText || '').trim() || 'नीचे दिए गए अभिकथन और कारण पर विचार कीजिए तथा सही विकल्प चुनिए:',
+    };
+  }
+
+  const combined = ((questionText || '') + '\n' + (statements || []).join('\n')).replace(/<br\s*\/?>/gi, '\n');
 
   // Pattern 1: Assertion (A): ... Reason (R): ...
   const match1 = combined.match(/(?:अभिकथन|Assertion|दावा)\s*(?:\([Aa]\)|-[Aa]|:|\b[Aa]\b)\s*[:：\-]?\s*([\s\S]+?)(?=\n|\r|(?:कारण|Reason)\s*(?:\([Rr]\)|-[Rr]|:|\b[Rr]\b))/i);
@@ -217,7 +230,7 @@ export function extractAssertionReason(questionText: string, statements?: string
   if (match1 && match2) {
     const assertion = match1[1].replace(/^(?:अभिकथन|Assertion|दावा)\s*(?:\([Aa]\)|-[Aa]|:|\b[Aa]\b)?\s*[:：\-]?\s*/i, '').trim();
     const reason = match2[1].replace(/^(?:कारण|Reason)\s*(?:\([Rr]\)|-[Rr]|:|\b[Rr]\b)?\s*[:：\-]?\s*/i, '').trim();
-    const cleaned = questionText
+    const cleaned = (questionText || '')
       .replace(/(?:अभिकथन|Assertion|दावा)\s*(?:\([Aa]\)|-[Aa]|:|\b[Aa]\b)\s*[:：\-]?\s*[\s\S]+?(?=(?:कारण|Reason)|$)/gi, '')
       .replace(/(?:कारण|Reason)\s*(?:\([Rr]\)|-[Rr]|:|\b[Rr]\b)\s*[:：\-]?\s*[\s\S]+?(?=\n\s*(?:A\)|[A-D]\)|Option|विकल्प|उत्तर|Ans)|$)/gi, '')
       .replace(/<br\s*\/?>/gi, ' ')
@@ -666,11 +679,11 @@ export function detectQuestionType(q: Partial<MCQItem>): {
 } {
   const explicitType = q.questionType;
   const qText = q.question || '';
-  const stmts = q.statements || [];
+  const stmts = q.statements || q.dataSufficiencyStatements || q.sequenceItems || [];
   const options = q.options || [];
 
   // Check Assertion & Reason
-  const arData = extractAssertionReason(qText, stmts);
+  const arData = extractAssertionReason(qText, stmts, q.assertion, q.reason);
   const isAR = explicitType === 'ASSERTION_REASON' || arData !== null || (
     /(?:अभिकथन|Assertion)/i.test(qText) && /(?:कारण|Reason)/i.test(qText)
   );
@@ -700,19 +713,21 @@ export function detectQuestionType(q: Partial<MCQItem>): {
 
   // Check Chronology
   const chrono = extractChronology(qText, options);
-  const isChrono = explicitType === 'CHRONOLOGICAL' || chrono.isChronology;
+  const isChrono = explicitType === 'CHRONOLOGICAL' || Boolean(q.sequenceItems?.length) || chrono.isChronology;
 
   // Check Data Sufficiency
-  const isDS = explicitType === 'DATA_SUFFICIENCY' || extractDataSufficiency(qText, options, stmts.length);
+  const isDS = explicitType === 'DATA_SUFFICIENCY' || Boolean(q.dataSufficiencyStatements?.length) || extractDataSufficiency(qText, options, stmts.length);
 
   // Check Case Study
-  const caseData = extractCaseStudy(qText, explicitType === 'CASE_STUDY');
+  const caseData = q.passage?.trim()
+    ? { passage: q.passage.trim(), cleanedQuestion: qText }
+    : extractCaseStudy(qText, explicitType === 'CASE_STUDY');
   const isCase = explicitType === 'CASE_STUDY' || Boolean(q.passage) || caseData !== null || (
     /(?:गद्यांश\s*(?:को\s*पढ़कर|के\s*आधार\s*पर)|read\s+the\s+(?:following\s+)?passage|based\s+on\s+the\s+case\s*study)/i.test(qText)
   );
 
   // Check Negative / NOT trap
-  const isNegative = hasNegativeTrap(qText);
+  const isNegative = explicitType === 'NEGATIVE_NOT' || Boolean(q.negativeHighlight) || hasNegativeTrap(qText);
 
   // Check Multi-Statement (require >= 2 selector options so math options like "केवल 1", "केवल 20 सेमी" never trigger)
   const stmtSelectorOptCount = options.filter(opt =>

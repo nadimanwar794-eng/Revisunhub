@@ -27,13 +27,20 @@ import {
   FolderPlus,
   Settings2,
   CheckCheck,
-  Award
+  Award,
+  Upload,
+  FileJson,
+  Download
 } from 'lucide-react';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
+import { parseCompetitionMcqJson, getSample8TypeJsonTemplate } from '../utils/mcqJsonParser';
+import { QUESTION_TYPES_CONFIG } from '../utils/questionTypeDetector';
+import { normalizeMcqForStorage } from '../utils/mcqStructure';
 import { saveMcqLesson, deleteMcqLesson, subscribeMcqLessons, saveSystemSettings } from '../firebase';
-import { CustomPracticeSetEntry, SubjectMcqPoolEntry, MCQItem } from '../types';
+import { CustomPracticeSetEntry, SubjectMcqPoolEntry, MCQItem, MCQQuestionType } from '../types';
 import { hapticLight, hapticStrong } from '../utils/haptic';
 import McqQuestionDisplay from './McqQuestionDisplay';
+import { AdminCompetitionAutoJsonGenerator } from './admin/AdminCompetitionAutoJsonGenerator';
 
 // ── AVAILABLE SUBJECT METADATA ───────────────────────────────────────────────
 export const SUBJECT_OPTIONS = [
@@ -200,7 +207,7 @@ interface Props {
   onSaveSettings?: (updated: any) => Promise<void> | void;
 }
 
-type MainTab = 'SUBJECT_POOLS' | 'GENERATOR' | 'ACTIVE_SETS' | 'HISTORY';
+type MainTab = 'SUBJECT_POOLS' | 'GENERATOR' | 'ACTIVE_SETS' | 'HISTORY' | 'AUTO_JSON_BANK';
 
 export const AdminCompetitionMcqManager: React.FC<Props> = ({
   onBack,
@@ -235,8 +242,12 @@ export const AdminCompetitionMcqManager: React.FC<Props> = ({
   const [poolTargetExam, setPoolTargetExam] = useState<string>('Bihar Police Constable');
   const [poolPasteText, setPoolPasteText] = useState<string>('');
   const [poolParsedQuestions, setPoolParsedQuestions] = useState<MCQItem[]>([]);
+  const [poolTypeCounts, setPoolTypeCounts] = useState<Partial<Record<MCQQuestionType, number>>>({});
+  const [poolJsonError, setPoolJsonError] = useState<string | null>(null);
   const [poolSubjectFilter, setPoolSubjectFilter] = useState<string>('ALL');
   const [poolSearchTerm, setPoolSearchTerm] = useState<string>('');
+  const poolJsonFileRef = React.useRef<HTMLInputElement | null>(null);
+  const genJsonFileRef = React.useRef<HTMLInputElement | null>(null);
 
   // ── 2. PRACTICE SET GENERATOR STATE ────────────────────────────────────────
   const customPracticeSets: CustomPracticeSetEntry[] = useMemo(() => {
@@ -282,15 +293,41 @@ export const AdminCompetitionMcqManager: React.FC<Props> = ({
     setSelectedPoolConfig(prev => Object.keys(prev).length === 0 ? initialConfig : prev);
   }, [subjectPools]);
 
-  // Real-time parse for subject pool input
+  // Real-time parse for subject pool input (supports BOTH structured JSON & text paste)
   useEffect(() => {
-    if (!poolPasteText.trim()) {
+    const raw = poolPasteText.trim();
+    if (!raw) {
       setPoolParsedQuestions([]);
+      setPoolTypeCounts({});
+      setPoolJsonError(null);
       return;
     }
+
+    if (raw.startsWith('{') || raw.startsWith('[')) {
+      try {
+        const res = parseCompetitionMcqJson(raw);
+        setPoolParsedQuestions(res.questions);
+        setPoolTypeCounts(res.typeCounts);
+        setPoolJsonError(res.questions.length === 0 ? 'JSON वैध है, लेकिन कोई प्रश्न नहीं मिला।' : null);
+      } catch (e: any) {
+        setPoolParsedQuestions([]);
+        setPoolTypeCounts({});
+        setPoolJsonError('JSON फ़ॉर्मेट त्रुटि: ' + (e?.message || 'Invalid JSON'));
+      }
+      return;
+    }
+
+    setPoolJsonError(null);
     const normalized = normalizeMcqPaste(poolPasteText);
     const parsed = parseMCQText(normalized);
-    setPoolParsedQuestions(Array.isArray(parsed) ? parsed : (parsed?.questions || []));
+    const qs: MCQItem[] = Array.isArray(parsed) ? parsed : (parsed?.questions || []);
+    setPoolParsedQuestions(qs);
+    const counts: Partial<Record<MCQQuestionType, number>> = {};
+    qs.forEach(q => {
+      const t = q.questionType || 'DIRECT_MCQ';
+      counts[t] = (counts[t] || 0) + 1;
+    });
+    setPoolTypeCounts(counts);
   }, [poolPasteText]);
 
   // Subscribe to legacy Firestore lessons
@@ -361,9 +398,9 @@ export const AdminCompetitionMcqManager: React.FC<Props> = ({
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         questions: poolParsedQuestions.map((q, idx) => ({
-          ...q,
+          ...normalizeMcqForStorage(q, idx),
           id: q.id || `q_${Date.now()}_${idx}`,
-          sectionId: subjectObj.sectionId
+          sectionId: (q as any).sectionId || subjectObj.sectionId
         }))
       };
 
@@ -414,34 +451,137 @@ export const AdminCompetitionMcqManager: React.FC<Props> = ({
     }
   };
 
-  // Edit existing subject pool
+  // Edit existing subject pool (preserves all 8-type structured fields losslessly)
   const handleEditSubjectPool = (pool: SubjectMcqPoolEntry) => {
     setEditingPoolId(pool.id);
     setPoolSubject(pool.subject);
     setPoolSetName(pool.setName);
     setPoolTargetExam(pool.targetExam || 'Bihar Police Constable');
-    // Format questions back into pasteable text
-    const textLines: string[] = [];
-    pool.questions.forEach((q, i) => {
-      if (q.passage?.trim()) {
-        textLines.push(`Q${i + 1}. <PASSAGE>`, q.passage.trim(), `</PASSAGE> ${q.question}`);
-      } else {
-        textLines.push(`Q${i + 1}. ${q.question}`);
-      }
-      const optLabels = ['A', 'B', 'C', 'D'];
-      q.options.forEach((opt, oi) => {
-        textLines.push(`${optLabels[oi]}) ${opt}`);
+
+    const hasStructuredTypes = (pool.questions || []).some(
+      (q) =>
+        (q.questionType && q.questionType !== 'DIRECT_MCQ') ||
+        Boolean(q.matchColumns) ||
+        Boolean(q.assertion) ||
+        Boolean(q.reason) ||
+        Boolean(q.passage) ||
+        Boolean(q.statements?.length) ||
+        Boolean(q.sequenceItems?.length) ||
+        Boolean(q.dataSufficiencyStatements?.length)
+    );
+
+    if (hasStructuredTypes) {
+      setPoolPasteText(
+        JSON.stringify(
+          {
+            subject: pool.subject,
+            setName: pool.setName,
+            targetExam: pool.targetExam || 'Bihar Police Constable',
+            questions: pool.questions,
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      const textLines: string[] = [];
+      pool.questions.forEach((q, i) => {
+        if (q.passage?.trim()) {
+          textLines.push(`Q${i + 1}. <PASSAGE>`, q.passage.trim(), `</PASSAGE> ${q.question}`);
+        } else {
+          textLines.push(`Q${i + 1}. ${q.question}`);
+        }
+        const optLabels = ['A', 'B', 'C', 'D'];
+        q.options.forEach((opt, oi) => {
+          textLines.push(`${optLabels[oi]}) ${opt}`);
+        });
+        const correctLabel = optLabels[q.correctAnswer] || 'A';
+        textLines.push(`Answer: ${correctLabel}`);
+        if (q.explanation) {
+          textLines.push(`Explanation: ${q.explanation}`);
+        }
+        textLines.push('');
       });
-      const correctLabel = optLabels[q.correctAnswer] || 'A';
-      textLines.push(`Answer: ${correctLabel}`);
-      if (q.explanation) {
-        textLines.push(`Explanation: ${q.explanation}`);
-      }
-      textLines.push('');
-    });
-    setPoolPasteText(textLines.join('\n'));
+      setPoolPasteText(textLines.join('\n'));
+    }
+
     setTab('SUBJECT_POOLS');
-    showAlert(`✏️ "${pool.setName}" एडिट मोड में लोड किया गया।`);
+    showAlert(`✏️ "${pool.setName}" एडिट मोड में लोड किया गया (सभी 8-Type फ़ील्ड्स सुरक्षित हैं)।`);
+  };
+
+  // Upload .json file directly into Subject Pool editor
+  const handleUploadPoolJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const parsed = parseCompetitionMcqJson(content);
+      if (parsed.questions.length === 0) {
+        showAlert('इस JSON फ़ाइल में कोई मान्य प्रश्न नहीं मिला।', 'error');
+        return;
+      }
+      if (parsed.meta?.setName) setPoolSetName(parsed.meta.setName);
+      else if (parsed.meta?.title) setPoolSetName(parsed.meta.title);
+      else if (!poolSetName) setPoolSetName(file.name.replace(/\.json$/i, ''));
+
+      if (parsed.meta?.targetExam) setPoolTargetExam(parsed.meta.targetExam);
+      if (parsed.meta?.subject) {
+        const matchedSub = SUBJECT_OPTIONS.find(
+          (s) => s.id.toLowerCase() === parsed.meta!.subject!.toLowerCase() || s.sectionId === parsed.meta!.subject!.toLowerCase()
+        );
+        if (matchedSub) setPoolSubject(matchedSub.id);
+      }
+
+      setPoolPasteText(content);
+      showAlert(`✅ JSON लोड हो गई! कुल ${parsed.questions.length} प्रश्न (8-Type डिटेक्शन सहित) पहचाने गए।`);
+    } catch (err: any) {
+      showAlert('JSON फ़ाइल पढ़ने में त्रुटि: ' + (err?.message || 'Invalid JSON'), 'error');
+    }
+  };
+
+  // Upload .json file directly into Practice Set Generator staging area
+  const handleUploadGeneratorJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const parsed = parseCompetitionMcqJson(content);
+      if (parsed.questions.length === 0) {
+        showAlert('इस JSON फ़ाइल में कोई मान्य प्रश्न नहीं मिला।', 'error');
+        return;
+      }
+      if (parsed.meta?.title) setGenTitle(parsed.meta.title);
+      else setGenTitle(file.name.replace(/\.json$/i, ''));
+      if (parsed.meta?.subtitle) setGenSubtitle(parsed.meta.subtitle);
+      if (parsed.meta?.description) setGenDescription(parsed.meta.description);
+      if (parsed.meta?.type) setGenType(parsed.meta.type);
+      if (parsed.meta?.targetExam) setGenTargetExam(parsed.meta.targetExam);
+      if (parsed.meta?.durationMinutes) setGenDuration(parsed.meta.durationMinutes);
+      if (parsed.meta?.negativeMarking !== undefined) setGenNegativeMarking(parsed.meta.negativeMarking);
+      if (parsed.meta?.negativePenalty !== undefined) setGenNegativePenalty(parsed.meta.negativePenalty);
+
+      const loaded: StagingQuestion[] = parsed.questions.map((q, idx) => {
+        const sec = q.sectionId || 'gk';
+        const subObj = SUBJECT_OPTIONS.find((s) => s.sectionId === sec) || SUBJECT_OPTIONS[3];
+        return {
+          ...q,
+          stagingId: `json_${Date.now()}_${idx}`,
+          sourcePoolId: 'json_upload',
+          subjectId: subObj.id,
+          subjectLabel: subObj.label,
+          sectionId: sec,
+          selected: true,
+        };
+      });
+
+      setStagingQuestions(loaded);
+      setTab('GENERATOR');
+      showAlert(`🚀 JSON से ${loaded.length} प्रश्न जेनरेटर में लोड हो गए! नीचे प्रीव्यू देखकर प्रकाशित करें।`);
+    } catch (err: any) {
+      showAlert('JSON फ़ाइल पढ़ने में त्रुटि: ' + (err?.message || 'Invalid JSON'), 'error');
+    }
   };
 
   // ── 2. GENERATE STAGING QUESTIONS FROM SELECTED POOLS ──────────────────────
@@ -558,11 +698,8 @@ export const AdminCompetitionMcqManager: React.FC<Props> = ({
         negativePenalty: genNegativeMarking ? Number(genNegativePenalty) : 0,
         marksPerQuestion: 1,
         questions: finalQuestions.map((q, idx) => ({
+          ...normalizeMcqForStorage(q, idx),
           id: q.id || `q_${idx + 1}`,
-          question: q.question,
-          options: q.options,
-          correctAnswer: q.correctAnswer,
-          explanation: q.explanation || '',
           sectionId: q.sectionId || 'gk'
         })),
         createdAt: new Date().toISOString(),
@@ -642,34 +779,26 @@ export const AdminCompetitionMcqManager: React.FC<Props> = ({
     }
   };
 
-  // Quick sample paste helper for subject pool
+  // Quick sample paste helper for subject pool (8-Type JSON template)
   const handleInsertSampleTemplate = () => {
     hapticLight();
-    const sample = `Q1. 1857 के क्रांति में बिहार का नेतृत्व किसने किया था?
-A) नाना साहब
-B) कुंवर सिंह
-C) तात्या टोपे
-D) मंगल पांडे
-Answer: B
-Explanation: जगदीशपुर के बाबू कुंवर सिंह ने बिहार में 1857 के विद्रोह का नेतृत्व किया था।
+    setPoolPasteText(getSample8TypeJsonTemplate(poolTargetExam || 'Bihar Police / BSSC'));
+    if (!poolSetName) setPoolSetName('8-Type सैंपल सेट (Bihar Police / BSSC)');
+    showAlert('✨ 8-Type JSON सैंपल टेम्पलेट लोड किया गया! अब आप इसे एडिट कर सकते हैं या अपनी JSON फ़ाइल अपलोड कर सकते हैं।');
+  };
 
-Q2. पटना उच्च न्यायालय की स्थापना किस वर्ष हुई थी?
-A) 1912
-B) 1916
-C) 1919
-D) 1925
-Answer: B
-Explanation: पटना उच्च न्यायालय की स्थापना 9 फरवरी 1916 को हुई थी।
-
-Q3. बिहार की सबसे लंबी नदी कौन सी है?
-A) गंडक
-B) कोसी
-C) गंगा
-D) सोन
-Answer: C
-Explanation: गंगा नदी बिहार में लगभग 445 किमी की दूरी तय करती है।`;
-    setPoolPasteText(sample);
-    if (!poolSetName) setPoolSetName('बिहार सामान्य ज्ञान - सेट 1');
+  const handleDownloadSampleJson = () => {
+    hapticLight();
+    const json = getSample8TypeJsonTemplate(poolTargetExam || 'Bihar Police / BSSC');
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sample-8-type-mcq-set.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -702,7 +831,19 @@ Explanation: गंगा नदी बिहार में लगभग 445 �
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                setTab('AUTO_JSON_BANK');
+              }}
+              className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-black text-xs shadow-lg shadow-amber-600/30 flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+            >
+              <Sparkles size={14} />
+              <span>AI 8-Format Bank (328 अध्याय)</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -775,6 +916,19 @@ Explanation: गंगा नदी बिहार में लगभग 445 �
           >
             <BookOpen size={13} />
             <span>4. लेसन्स हिस्ट्री ({allLessons.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => { hapticLight(); setTab('AUTO_JSON_BANK'); }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+              tab === 'AUTO_JSON_BANK'
+                ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md ring-2 ring-amber-400/40'
+                : 'bg-slate-800/80 text-amber-300 hover:text-white border border-amber-500/40'
+            }`}
+          >
+            <Sparkles size={13} />
+            <span>5. AI 8-Format JSON Bank (328 अध्याय)</span>
           </button>
         </div>
       </div>
@@ -903,21 +1057,45 @@ Explanation: गंगा नदी बिहार में लगभग 445 �
               </div>
             </div>
 
-            {/* Paste Questions Area */}
+            {/* Paste / JSON Questions Area */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <label className="text-xs font-black text-slate-300 flex items-center gap-1.5">
                   <FileText size={14} className="text-indigo-400" />
-                  <span>4. MCQs पेस्ट करें (Paste Bulk Questions):</span>
+                  <span>4. JSON फ़ाइल अपलोड करें या MCQs पेस्ट करें (8-Type Support):</span>
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    ref={poolJsonFileRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleUploadPoolJsonFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => poolJsonFileRef.current?.click()}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600/20 text-amber-300 hover:bg-amber-600/30 text-[11px] font-black border border-amber-500/40 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Upload size={11} />
+                    <span>JSON फ़ाइल अपलोड करें</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleInsertSampleTemplate}
                     className="px-2.5 py-1 rounded-lg bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 text-[11px] font-bold border border-indigo-500/30 flex items-center gap-1 cursor-pointer"
                   >
-                    <Sparkles size={11} />
-                    <span>नमूना प्रश्न लोड करें</span>
+                    <FileJson size={11} />
+                    <span>8-Type JSON सैंपल लोड करें</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSampleJson}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-[11px] font-bold border border-slate-700 flex items-center gap-1 cursor-pointer"
+                    title="8-Type Sample JSON डाउनलोड करें"
+                  >
+                    <Download size={11} />
+                    <span>सैंपल डाउनलोड</span>
                   </button>
                   {poolParsedQuestions.length > 0 && (
                     <button
@@ -936,29 +1114,51 @@ Explanation: गंगा नदी बिहार में लगभग 445 �
                 rows={9}
                 value={poolPasteText}
                 onChange={(e) => setPoolPasteText(e.target.value)}
-                placeholder={`नीचे दिए गए किसी भी आसान फॉर्मेट में प्रश्न पेस्ट करें:
+                placeholder={`नीचे दिए गए JSON या टेक्स्ट फॉर्मेट में प्रश्न पेस्ट/अपलोड करें:
 
+1) JSON फॉर्मेट (सभी 8 Types के लिए सर्वश्रेष्ठ): ऊपर "8-Type JSON सैंपल लोड करें" या "JSON फ़ाइल अपलोड करें" दबाएँ।
+
+2) टेक्स्ट फॉर्मेट:
 Q1. प्रकाश वर्ष किसका मात्रक है?
 A) समय
 B) दूरी
 C) प्रकाश की तीव्रता
 D) द्रव्यमान
-Answer: B
-Explanation: प्रकाश वर्ष खगोलीय दूरी मापने का मात्रक है।`}
+Answer: B`}
                 className="w-full p-3.5 rounded-2xl bg-slate-950/70 border border-slate-700 text-slate-200 text-xs font-mono focus:outline-none focus:border-indigo-500 leading-relaxed resize-y"
               />
 
-              {/* Realtime Detection Banner */}
-              <div className="flex items-center justify-between text-xs px-2 py-1 bg-slate-800/60 rounded-xl border border-slate-700/50">
-                <span className="text-slate-400 flex items-center gap-1.5">
+              {poolJsonError && (
+                <div className="p-2.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-2">
+                  <AlertCircle size={14} className="text-rose-400 shrink-0" />
+                  <span>{poolJsonError}</span>
+                </div>
+              )}
+
+              {/* Realtime Detection Banner with 8-Type Breakdown */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs px-3 py-2 bg-slate-800/60 rounded-xl border border-slate-700/50">
+                <span className="text-slate-300 flex items-center gap-1.5 flex-wrap">
                   <ListChecks size={13} className="text-indigo-400" />
                   <span>डिटेक्ट हुए प्रश्न:</span>
                   <strong className={poolParsedQuestions.length > 0 ? 'text-emerald-400 text-sm' : 'text-slate-500'}>
                     {poolParsedQuestions.length}
                   </strong>
+                  {Object.entries(poolTypeCounts)
+                    .filter(([, cnt]) => (cnt || 0) > 0)
+                    .map(([tKey, cnt]) => {
+                      const cfg = QUESTION_TYPES_CONFIG[tKey as MCQQuestionType];
+                      return (
+                        <span
+                          key={tKey}
+                          className="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 border border-slate-700 text-[10px] font-bold"
+                        >
+                          {cfg?.shortCode || tKey}: {cnt}
+                        </span>
+                      );
+                    })}
                 </span>
-                <span className="text-[11px] text-slate-400">
-                  स्वीकृत फॉर्मेट: Q1. / A) B) C) D) / Answer: A
+                <span className="text-[11px] text-slate-400 shrink-0">
+                  JSON (.json) + Text दोनों मान्य हैं
                 </span>
               </div>
             </div>
@@ -1141,8 +1341,23 @@ Explanation: प्रकाश वर्ष खगोलीय दूरी म
                 </div>
               </div>
 
-              {/* 1-Click Presets */}
+              {/* 1-Click Presets & Direct JSON Upload */}
               <div className="flex items-center gap-1.5 flex-wrap">
+                <input
+                  ref={genJsonFileRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleUploadGeneratorJsonFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => genJsonFileRef.current?.click()}
+                  className="px-2.5 py-1 rounded-xl text-xs font-black bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30 border border-emerald-500/40 flex items-center gap-1 cursor-pointer"
+                >
+                  <Upload size={12} />
+                  <span>📥 JSON से सेट लोड करें</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => handleApplyGenPreset('BIHAR_POLICE')}
@@ -1579,10 +1794,13 @@ Explanation: प्रकाश वर्ष खगोलीय दूरी म
                               )}
                             </div>
 
-                            {/* Question text */}
-                            <p className="text-xs sm:text-sm font-bold text-white leading-relaxed">
-                              {q.question}
-                            </p>
+                            {/* Full 8-Type Question Display */}
+                            <McqQuestionDisplay
+                              q={q}
+                              variant="dark"
+                              showTypeBadge={true}
+                              questionClassName="text-xs sm:text-sm font-bold text-white leading-relaxed"
+                            />
 
                             {/* Options Grid */}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -1853,6 +2071,16 @@ Explanation: प्रकाश वर्ष खगोलीय दूरी म
             ))}
           </div>
         </div>
+      )}
+
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {/* ── TAB 5: AI 8-FORMAT JSON BANK GENERATOR ───────────────────────────── */}
+      {/* ═══════════════════════════════════════════════════════════════════════ */}
+      {tab === 'AUTO_JSON_BANK' && (
+        <AdminCompetitionAutoJsonGenerator
+          onPreviewQuestions={(title, questions) => setPreviewModalData({ title, questions })}
+          onAlert={(text, type = 'success') => showAlert(text, type)}
+        />
       )}
 
       {/* ── QUESTION PREVIEW MODAL ── */}

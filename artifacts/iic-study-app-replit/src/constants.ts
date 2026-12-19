@@ -105,6 +105,10 @@ export const DEFAULT_SUBJECTS = {
   economics: { id: 'economics', name: 'Economics', icon: 'social', color: 'bg-white text-slate-700' },
   business: { id: 'business', name: 'Business Studies', icon: 'business', color: 'bg-white text-slate-700' },
   accounts: { id: 'accounts', name: 'Accountancy', icon: 'accounts', color: 'bg-white text-slate-700' },
+  hindi: { id: 'hindi', name: 'Hindi', icon: 'hindi', color: 'bg-white text-slate-700' },
+  english: { id: 'english', name: 'English', icon: 'english', color: 'bg-white text-slate-700' },
+  sanskrit: { id: 'sanskrit', name: 'Sanskrit', icon: 'sanskrit', color: 'bg-white text-slate-700' },
+  computer: { id: 'computer', name: 'Computer Science', icon: 'computer', color: 'bg-white text-slate-700' },
 
   lucent: { id: 'lucent', name: 'Lucent Book', icon: 'book', color: 'bg-white text-slate-700' },
   speedyScience: { id: 'speedyScience', name: 'Speedy Science', icon: 'science', color: 'bg-white text-slate-700' },
@@ -136,6 +140,10 @@ export const LUCENT_SUBJECT_OPTIONS_BASE: { id: string; name: string }[] = [
   { id: 'art_culture', name: 'कला एवं संस्कृति' },
   { id: 'sports', name: 'खेल-कूद' },
   { id: 'miscellaneous', name: 'विविध' },
+  { id: 'bihar_special', name: 'बिहार विशेष (Bihar Police/BSSC)' },
+  { id: 'hindi_grammar', name: 'सामान्य हिन्दी (व्याकरण)' },
+  { id: 'aptitude_math', name: 'अंकगणित (Competition Maths)' },
+  { id: 'reasoning', name: 'तर्कशक्ति (Reasoning)' },
 ];
 
 // Competition subject options = built-in Lucent subjects (minus admin-hidden ones)
@@ -231,7 +239,7 @@ export const getSubjectsList = (classLevel: string, stream: string | null, board
   const customKeys = allKeys.filter(k => !coreKeys.includes(k));
 
   let selectedSubjects: Subject[] = [];
-  const commonSubjects: Subject[] = []; // Removed english, hindi, computer
+  const commonSubjects: Subject[] = [pool.english, pool.hindi, pool.computer].filter(Boolean);
 
   if (classLevel === 'COMPETITION') {
       selectedSubjects = [
@@ -279,17 +287,26 @@ export const getSubjectsList = (classLevel: string, stream: string | null, board
               pool.history,
               pool.geography,
               pool.polity,
-              pool.economics
+              pool.economics,
+              pool.hindi,
+              pool.english,
+              pool.sanskrit,
+              pool.computer
           );
       } else if (isClass6to8) {
           juniorSubjects.push(
               pool.science, // Kept as general science for 6-8 based on prompt request.
               pool.history,
               pool.geography,
-              pool.polity
+              pool.polity,
+              pool.economics,
+              pool.hindi,
+              pool.english,
+              pool.sanskrit,
+              pool.computer
           );
       } else {
-          juniorSubjects.push(pool.science, pool.sst);
+          juniorSubjects.push(pool.science, pool.sst, pool.hindi, pool.english);
       }
 
       selectedSubjects = juniorSubjects.filter(Boolean);
@@ -301,6 +318,12 @@ export const getSubjectsList = (classLevel: string, stream: string | null, board
           selectedSubjects = [pool.accounts, pool.business, pool.economics, pool.math, ...commonSubjects];
       } else if (stream === 'Arts') {
           selectedSubjects = [pool.history, pool.geography, pool.polity, pool.economics, ...commonSubjects];
+      } else {
+          selectedSubjects = [
+              pool.physics, pool.chemistry, pool.math, pool.biology,
+              pool.history, pool.geography, pool.polity, pool.economics,
+              pool.accounts, pool.business, ...commonSubjects
+          ];
       }
       selectedSubjects = selectedSubjects.filter(Boolean);
   }

@@ -112,49 +112,80 @@ export const CompetitionPracticeSetLauncher: React.FC<Props> = ({
   }, [allLessons, settings]);
 
   // Convert custom practice sets configured by Admin
-  const customSetsAsMeta: (PracticeSetMeta & { customQuestions?: any[]; isCustom?: boolean; isSubjectSet?: boolean })[] = (settings?.customPracticeSets || []).map((cs: any, idx: number) => ({
-    id: cs.id,
-    setNumber: 100 + idx,
-    type: (cs.type === 'ULTRA' ? 'ULTRA' : 'BASIC') as any,
-    title: cs.title,
-    subtitle: cs.subtitle || `${cs.questions?.length || 0} प्रश्न · ${cs.durationMinutes || (cs.type === 'ULTRA' ? 120 : 60)} मिनट`,
-    description: cs.description || `${cs.targetExam || 'प्रतियोगिता परीक्षा'} स्पेशल अभ्यास सेट।`,
-    targetExam: cs.targetExam || (cs.type === 'ULTRA' ? 'BSSC Inter Level / SSC' : 'Bihar Police Constable'),
-    durationMinutes: cs.durationMinutes || (cs.type === 'ULTRA' ? 120 : 60),
-    totalQuestions: cs.questions?.length || (cs.type === 'ULTRA' ? 150 : 100),
-    negativeMarking: cs.negativeMarking ?? (cs.type === 'ULTRA'),
-    marksPerQuestion: cs.marksPerQuestion || 1,
-    negativePenalty: cs.negativePenalty ?? (cs.type === 'ULTRA' ? 0.25 : 0),
-    sections: [
-      { id: 'gk', name: 'General Knowledge', hindiName: 'सामान्य ज्ञान (GK)', icon: '📖', targetCount: Math.round((cs.questions?.length || 100) * 0.5) },
-      { id: 'gs', name: 'General Science', hindiName: 'सामान्य विज्ञान (GS)', icon: '🔬', targetCount: Math.round((cs.questions?.length || 100) * 0.3) },
-      { id: 'math', name: 'Mathematics', hindiName: 'गणित (Math)', icon: '🔢', targetCount: Math.round((cs.questions?.length || 100) * 0.2) }
-    ],
-    customQuestions: cs.questions,
-    isCustom: true
-  }));
+  const customSetsAsMeta: (PracticeSetMeta & { customQuestions?: any[]; isCustom?: boolean; isSubjectSet?: boolean })[] = (settings?.customPracticeSets || []).map((cs: any, idx: number) => {
+    const qs: any[] = Array.isArray(cs.questions) ? cs.questions : [];
+    const total = qs.length || (cs.type === 'ULTRA' ? 150 : 100);
+    const secCounts: Record<'gk' | 'gs' | 'math' | 'reasoning', number> = { gk: 0, gs: 0, math: 0, reasoning: 0 };
+    qs.forEach((q: any) => {
+      const s = q?.sectionId;
+      if (s === 'gs' || s === 'math' || s === 'reasoning') secCounts[s]++;
+      else secCounts.gk++;
+    });
+    const dynamicSections = qs.length > 0
+      ? ([
+          { id: 'gk', name: 'General Knowledge', hindiName: 'सामान्य ज्ञान (GK)', icon: '📖', targetCount: secCounts.gk },
+          { id: 'gs', name: 'General Science', hindiName: 'सामान्य विज्ञान (GS)', icon: '🔬', targetCount: secCounts.gs },
+          { id: 'math', name: 'Mathematics', hindiName: 'गणित (Math)', icon: '🔢', targetCount: secCounts.math },
+          { id: 'reasoning', name: 'Mental Ability', hindiName: 'तर्कशक्ति (Reasoning)', icon: '🧩', targetCount: secCounts.reasoning },
+        ] as const).filter(s => s.targetCount > 0)
+      : [
+          { id: 'gk' as const, name: 'General Knowledge', hindiName: 'सामान्य ज्ञान (GK)', icon: '📖', targetCount: Math.round(total * 0.5) },
+          { id: 'gs' as const, name: 'General Science', hindiName: 'सामान्य विज्ञान (GS)', icon: '🔬', targetCount: Math.round(total * 0.3) },
+          { id: 'math' as const, name: 'Mathematics', hindiName: 'गणित (Math)', icon: '🔢', targetCount: Math.round(total * 0.2) }
+        ];
+
+    return {
+      id: cs.id,
+      setNumber: 100 + idx,
+      type: (cs.type === 'ULTRA' ? 'ULTRA' : 'BASIC') as any,
+      title: cs.title,
+      subtitle: cs.subtitle || `${qs.length || 0} प्रश्न · ${cs.durationMinutes || (cs.type === 'ULTRA' ? 120 : 60)} मिनट`,
+      description: cs.description || `${cs.targetExam || 'प्रतियोगिता परीक्षा'} स्पेशल अभ्यास सेट।`,
+      targetExam: cs.targetExam || (cs.type === 'ULTRA' ? 'BSSC Inter Level / SSC' : 'Bihar Police Constable'),
+      durationMinutes: cs.durationMinutes || (cs.type === 'ULTRA' ? 120 : 60),
+      totalQuestions: total,
+      negativeMarking: cs.negativeMarking ?? (cs.type === 'ULTRA'),
+      marksPerQuestion: cs.marksPerQuestion || 1,
+      negativePenalty: cs.negativePenalty ?? (cs.type === 'ULTRA' ? 0.25 : 0),
+      sections: dynamicSections,
+      customQuestions: cs.questions,
+      isCustom: true
+    };
+  });
 
   // Convert subject-wise question pools into practice sets for subject-level training
-  const subjectSetsAsMeta: (PracticeSetMeta & { customQuestions?: any[]; isCustom?: boolean; isSubjectSet?: boolean })[] = (settings?.subjectMcqPools || []).map((pool: any, idx: number) => ({
-    id: pool.id,
-    setNumber: 200 + idx,
-    type: 'BASIC' as any,
-    title: pool.setName,
-    subtitle: `${pool.questions?.length || 0} प्रश्न · 15 मिनट · ${pool.subjectLabel || pool.subject}`,
-    description: `${pool.targetExam || 'प्रतियोगिता परीक्षा'} — ${pool.subjectLabel || pool.subject} स्पेशल विषय टेस्ट।`,
-    targetExam: pool.targetExam || 'General',
-    durationMinutes: Math.max(10, Math.round((pool.questions?.length || 10) * 1.2)),
-    totalQuestions: pool.questions?.length || 10,
-    negativeMarking: false,
-    marksPerQuestion: 1,
-    negativePenalty: 0,
-    sections: [
-      { id: 'gk', name: pool.subjectLabel || 'Subject Practice', hindiName: pool.subjectLabel || 'विषय टेस्ट', icon: '📚', targetCount: pool.questions?.length || 10 }
-    ],
-    customQuestions: pool.questions,
-    isCustom: true,
-    isSubjectSet: true
-  }));
+  const subjectSetsAsMeta: (PracticeSetMeta & { customQuestions?: any[]; isCustom?: boolean; isSubjectSet?: boolean })[] = (settings?.subjectMcqPools || []).map((pool: any, idx: number) => {
+    const subj = String(pool.subject || '').toUpperCase();
+    const mappedSectionId: 'gk' | 'gs' | 'math' | 'reasoning' =
+      subj === 'MATH' || subj === 'MATHEMATICS'
+        ? 'math'
+        : subj === 'SCIENCE' || subj === 'GS' || subj === 'PHYSICS' || subj === 'CHEMISTRY' || subj === 'BIOLOGY'
+        ? 'gs'
+        : subj === 'REASONING'
+        ? 'reasoning'
+        : 'gk';
+
+    return {
+      id: pool.id,
+      setNumber: 200 + idx,
+      type: 'BASIC' as any,
+      title: pool.setName,
+      subtitle: `${pool.questions?.length || 0} प्रश्न · 15 मिनट · ${pool.subjectLabel || pool.subject}`,
+      description: `${pool.targetExam || 'प्रतियोगिता परीक्षा'} — ${pool.subjectLabel || pool.subject} स्पेशल विषय टेस्ट।`,
+      targetExam: pool.targetExam || 'General',
+      durationMinutes: Math.max(10, Math.round((pool.questions?.length || 10) * 1.2)),
+      totalQuestions: pool.questions?.length || 10,
+      negativeMarking: false,
+      marksPerQuestion: 1,
+      negativePenalty: 0,
+      sections: [
+        { id: mappedSectionId, name: pool.subjectLabel || 'Subject Practice', hindiName: pool.subjectLabel || 'विषय टेस्ट', icon: '📚', targetCount: pool.questions?.length || 10 }
+      ],
+      customQuestions: pool.questions,
+      isCustom: true,
+      isSubjectSet: true
+    };
+  });
 
   // Combine all available sets
   const allAvailableSets = useMemo(() => [
@@ -731,12 +762,13 @@ export const CompetitionPracticeSetLauncher: React.FC<Props> = ({
             (selectedSet as any).customQuestions?.length > 0
               ? (selectedSet as any).customQuestions.map((q: any, i: number) => ({
                   ...q,
-                  sectionId: q.sectionId || 'gk',
+                  sectionId: q.sectionId || selectedSet.sections?.[0]?.id || 'gk',
                   setQuestionNumber: i + 1
                 }))
               : buildPracticeSetQuestions(selectedSet, {
                   lucentNotes: settings?.lucentNotes || [],
                   competitionMcqs: settings?.competitionMcqs || [],
+                  subjectMcqPools: settings?.subjectMcqPools || [],
                   mcqLessons: compMcqPracticeLessons,
                   customMcqs: user?.customMcqs || []
                 })

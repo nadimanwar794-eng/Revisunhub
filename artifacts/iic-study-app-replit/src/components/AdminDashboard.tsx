@@ -8,10 +8,13 @@ import { List, GraduationCap, LayoutDashboard, Users, Search, Trash2, Save, X, E
 import { getSubjectsList, DEFAULT_SUBJECTS, DEFAULT_APP_FEATURES, ALL_APP_FEATURES, STUDENT_APP_FEATURES, DEFAULT_CONTENT_INFO_CONFIG, ADMIN_PERMISSIONS, APP_VERSION, STATIC_SYLLABUS, LEVEL_UNLOCKABLE_FEATURES, LUCENT_SUBJECT_OPTIONS_BASE, getClassSubjectOptions, SUPPORT_PHONE } from '../constants';
 import { AdminClassMcqManager } from './AdminClassMcqManager';
 import { AdminCompetitionMcqManager } from './AdminCompetitionMcqManager';
+import { AdminUnifiedMcqStudio } from './admin/AdminUnifiedMcqStudio';
 import { CoachingMcqEditor } from './CoachingMcqEditor';
 import { fetchChapters, fetchLessonContent } from '../services/groq';
 import { runAutoPilot, runCommandMode } from '../services/autoPilot';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
+import { parseCompetitionMcqJson } from '../utils/mcqJsonParser';
+import McqQuestionDisplay from './McqQuestionDisplay';
 import { saveTopicNotes } from '../utils/revisionTrackerV2';
 import { TOP_BAR_EFFECTS, EFFECT_CATEGORIES, TopBarEffectsLayer } from '../utils/topBarEffects';
 import { LEVEL_INFO, getLevelTopBarEffects, DEFAULT_LEVEL_ANIMATION_SPEED, clampLevelAnimationSpeed } from '../utils/levelSystem';
@@ -183,6 +186,7 @@ type AdminTab =
   | 'COACHING_MANAGER' // 🏫 Full Coaching School System
   | 'COACHING_CENTRES' // 🏫 Create/Assign/Subscription — Super Admin
   | 'COMPETITION_MCQ_MANAGER' // MCQ Practice Manager for Competition Books
+  | 'MCQ_PROMPT_STUDIO' // Unified Class 6-12 (CBSE/BSEB) + Competition MCQ Bank & Prompt Studio
   | 'MATH_MANAGER' // 📐 Math Master Manager (Book/Notes/Solution/MCQ)
   | 'PEDRO_MANAGER'; // 🤖 Pedro AI Robot Guide Master
 
@@ -5014,6 +5018,13 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                       {/* System links — always outside the feature categories below */}
                       <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-1.5 flex-wrap justify-center">
                           <button
+                              onClick={() => setActiveTab('MCQ_PROMPT_STUDIO')}
+                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-slate-950 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 shadow-md shadow-amber-500/25 hover:from-amber-300 hover:to-yellow-300 transition-all cursor-pointer"
+                          >
+                              <Sparkles size={14} /> MCQ Bank & Prompt Studio (6–12 · CBSE · BSEB · Comp)
+                          </button>
+
+                          <button
                               onClick={() => setActiveTab('MATH_MANAGER')}
                               className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-gradient-to-b from-blue-600 to-indigo-700 shadow-md shadow-blue-600/25 hover:from-blue-500 hover:to-indigo-600 transition-all cursor-pointer"
                           >
@@ -7642,8 +7653,12 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           localStorage.removeItem('nsta_first_assembly_seen');
                           sessionStorage.removeItem('nsta_home_assembly_seen');
                         } catch (_) {}
-                        setLocalSettings({ ...localSettings, enableHomeAssemblyAnimation: true });
-                        alert('✅ Cinematic Assembly Animation reset ho gayi hai! Home tab par visit ya reload karte hi full animation chalegi.');
+                        const updated = { ...localSettings, enableHomeAssemblyAnimation: true };
+                        setLocalSettings(updated);
+                        if (onUpdateSettings) onUpdateSettings(updated);
+                        try { localStorage.setItem('nst_system_settings', JSON.stringify(updated)); } catch {}
+                        handleSaveSettings(updated);
+                        alert('✅ Cinematic Assembly Animation reset & enabled ho gayi hai! Home tab par visit ya reload karte hi full animation chalegi.');
                       }}
                       className="px-2.5 py-1 text-xs font-bold rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition"
                       title="Reset and force animation on next Home visit"
@@ -7655,7 +7670,17 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                       id="toggle-home-assembly-animation"
                       onClick={() => {
                           const nextVal = !localSettings.enableHomeAssemblyAnimation;
-                          setLocalSettings({ ...localSettings, enableHomeAssemblyAnimation: nextVal });
+                          const updated = { ...localSettings, enableHomeAssemblyAnimation: nextVal };
+                          setLocalSettings(updated);
+                          if (onUpdateSettings) onUpdateSettings(updated);
+                          try {
+                            localStorage.setItem('nst_system_settings', JSON.stringify(updated));
+                            if (nextVal) {
+                              sessionStorage.removeItem('nsta_home_assembly_seen');
+                              localStorage.removeItem('nsta_first_assembly_seen');
+                            }
+                          } catch (_) {}
+                          handleSaveSettings(updated);
                       }}
                       className={`w-12 h-6 rounded-full transition-colors relative shrink-0 p-0.5 ${localSettings.enableHomeAssemblyAnimation ? 'bg-indigo-600' : 'bg-slate-300'}`}
                       title={localSettings.enableHomeAssemblyAnimation ? 'Click to Disable Assembly Animation' : 'Click to Enable Assembly Animation'}
@@ -8645,13 +8670,13 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           </div>
 
                           {/* ============================================ */}
-                          {/* SPLASH / LOADING SCREEN VIDEO (CLOUDINARY)   */}
+                          {/* SPLASH / LOADING SCREEN VIDEO (TELEGRAM CLOUD) */}
                           {/* ============================================ */}
                           <div className="bg-gradient-to-br from-sky-50 to-indigo-50 border border-sky-200 rounded-xl p-3">
                               <div className="flex items-center justify-between mb-2">
                                   <label className="text-xs font-bold uppercase text-sky-800 flex items-center gap-1.5">
                                       <Video size={14} className="text-sky-600" />
-                                      <span>🎬 Loading Screen Video (Cloudinary)</span>
+                                      <span>🎬 Loading Screen Video (Telegram Cloud Storage)</span>
                                   </label>
                                   <span className={`text-[10px] font-black px-2 py-0.5 rounded-md border ${
                                       localSettings.loadingScreenVideoEnabled !== false && localSettings.loadingScreenVideoUrl
@@ -8662,7 +8687,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                   </span>
                               </div>
                               <p className="text-[10px] font-bold text-sky-700 mb-3">
-                                  App khulne par Loading Screen me video chalayein. Aap Gallery se direct video upload (Cloudinary) kar sakte hain ya video link paste kar sakte hain.
+                                  App khulne par Loading Screen me video chalayein. Aap Gallery se direct video upload (Telegram Cloud Storage) kar sakte hain ya direct MP4/video link paste kar sakte hain.
                               </p>
 
                               {/* ON/OFF TOGGLE + PREVIEW */}
@@ -8676,8 +8701,10 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                       checked={localSettings.loadingScreenVideoEnabled !== false}
                                       onChange={() => {
                                           const next = !(localSettings.loadingScreenVideoEnabled !== false);
-                                          setLocalSettings({ ...localSettings, loadingScreenVideoEnabled: next });
+                                          const updated = { ...localSettings, loadingScreenVideoEnabled: next };
+                                          setLocalSettings(updated);
                                           try { localStorage.setItem('nst_loading_screen_video_enabled', String(next)); } catch {}
+                                          handleSaveSettings(updated);
                                       }}
                                       className="w-6 h-6 accent-sky-600 cursor-pointer shrink-0"
                                   />
@@ -8700,7 +8727,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                               {isUploadingSplashVideo && (
                                   <div className="mb-3 bg-white p-2.5 rounded-xl border border-sky-200">
                                       <div className="flex justify-between text-[10px] font-black text-sky-700 mb-1">
-                                          <span>☁️ Uploading Video to Cloudinary...</span>
+                                          <span>☁️ Uploading Video to Telegram Cloud Storage...</span>
                                           <span>{splashVideoUploadProgress}%</span>
                                       </div>
                                       <div className="w-full h-2 bg-sky-100 rounded-full overflow-hidden">
@@ -8742,8 +8769,8 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                                   } catch {}
                                                   await saveSystemSettings(updated);
                                                   if (onUpdateSettings) onUpdateSettings(updated);
-                                                  logActivity('LOADING_VIDEO_UPLOADED', `Loading screen video uploaded to Cloudinary`);
-                                                  alert('✅ Loading Screen Video Cloudinary par upload aur save ho gaya!');
+                                                  logActivity('LOADING_VIDEO_UPLOADED', `Loading screen video uploaded to Telegram Cloud Storage`);
+                                                  alert('✅ Loading Screen Video Telegram Cloud Storage par upload aur save ho gaya!');
                                               } catch (err: any) {
                                                   alert('❌ Video upload fail ho gaya: ' + (err?.message || 'Unknown error'));
                                               } finally {
@@ -8781,7 +8808,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
 
                               {/* DIRECT VIDEO URL INPUT */}
                               <div className="bg-white rounded-xl p-2.5 border border-sky-100">
-                                  <label className="text-[10px] font-bold text-slate-600 block mb-1">Ya Direct Video URL (Cloudinary / MP4) Paste Karein:</label>
+                                  <label className="text-[10px] font-bold text-slate-600 block mb-1">Ya Direct Video URL (Telegram Storage / MP4) Paste Karein:</label>
                                   <input
                                       type="url"
                                       value={localSettings.loadingScreenVideoUrl || ''}
@@ -8797,7 +8824,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                               if (val.trim()) localStorage.setItem('nst_loading_screen_video_enabled', 'true');
                                           } catch {}
                                       }}
-                                      placeholder="https://res.cloudinary.com/.../video.mp4"
+                                      placeholder="https://.../loading-video.mp4"
                                       className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-sky-500"
                                   />
                               </div>
@@ -12824,30 +12851,63 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                   })()}
                   {homeworkTab === 'COMP_MCQ' && (
                       <div className="bg-white p-6 rounded-xl border border-indigo-200 shadow-sm animate-in fade-in space-y-4 w-full">
-                          <p className="text-xs text-indigo-700 mb-2">Competition page ke "Practice MCQ Maker" me dikhne wale official MCQs. Paste karein, parse karein, save karein. Student users yahan se attempt karenge instant feedback ke saath.</p>
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                              <p className="text-xs text-indigo-700">Competition page व Bihar Police / BSSC sets me dikhne wale official MCQs. JSON file upload karein ya JSON/Text paste karein (all 8 types supported).</p>
+                              <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-black flex items-center gap-1.5">
+                                  <Upload size={13} />
+                                  <span>Upload .JSON</span>
+                                  <input
+                                      type="file"
+                                      accept=".json,application/json"
+                                      className="hidden"
+                                      onChange={async (e) => {
+                                          const file = e.target.files?.[0];
+                                          e.target.value = '';
+                                          if (!file) return;
+                                          try {
+                                              const txt = await file.text();
+                                              setNewCompMcqText(txt);
+                                          } catch {
+                                              alert('JSON file read nahi ho payi.');
+                                          }
+                                      }}
+                                  />
+                              </label>
+                          </div>
                           <div>
-                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">MCQ Text (multiple questions, same parser as Homework)</label>
+                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">JSON or MCQ Text (all 8 competitive question types supported)</label>
                               <textarea
                                   value={newCompMcqText}
                                   onChange={e => setNewCompMcqText(e.target.value)}
-                                  placeholder="Q. ... A) ... B) ... C) ... D) ... Ans: ..."
+                                  placeholder='Paste JSON ([{ "questionType": "...", ... }]) or Q. ... A) ... B) ... C) ... D) ... Ans: ...'
                                   className="w-full p-2 border border-slate-200 rounded text-sm outline-none h-40 focus:border-indigo-500 font-mono"
                               />
                           </div>
                           <div className="flex gap-2">
                               <button
                                   onClick={() => {
-                                      if (!newCompMcqText.trim()) return alert('MCQ text khaali hai.');
-                                      const parsed = parseMCQText(newCompMcqText.trim());
-                                      if (!parsed.questions || parsed.questions.length === 0) {
+                                      const raw = newCompMcqText.trim();
+                                      if (!raw) return alert('MCQ text/JSON khaali hai.');
+                                      let newQuestions: any[] = [];
+                                      if (raw.startsWith('{') || raw.startsWith('[')) {
+                                          try {
+                                              newQuestions = parseCompetitionMcqJson(raw).questions;
+                                          } catch (err: any) {
+                                              return alert('Invalid JSON: ' + (err?.message || 'Format check karein'));
+                                          }
+                                      } else {
+                                          const parsed = parseMCQText(raw);
+                                          newQuestions = parsed?.questions || [];
+                                      }
+                                      if (newQuestions.length === 0) {
                                           return alert('Parse fail ho gaya. Format check karein.');
                                       }
-                                      const merged = [...(localSettings.competitionMcqs || []), ...parsed.questions];
+                                      const merged = [...(localSettings.competitionMcqs || []), ...newQuestions];
                                       const newSettings = { ...localSettings, competitionMcqs: merged };
                                       setLocalSettings(newSettings);
                                       handleSaveSettings(newSettings);
                                       setNewCompMcqText('');
-                                      setAlertConfig({ isOpen: true, message: `✅ ${parsed.questions.length} MCQ added! Total: ${merged.length}` });
+                                      setAlertConfig({ isOpen: true, message: `✅ ${newQuestions.length} MCQ added! Total: ${merged.length}` });
                                   }}
                                   className="flex-1 bg-indigo-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:bg-indigo-700 flex items-center justify-center gap-2 transition-colors"
                               >
@@ -12870,12 +12930,14 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                               <p className="text-xs font-bold text-indigo-800 uppercase tracking-wider mb-3">Saved Competition MCQs ({(localSettings.competitionMcqs || []).length})</p>
                               <div className="space-y-2 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
                                   {(localSettings.competitionMcqs || []).length === 0 && (
-                                      <div className="text-center py-6 text-slate-400 text-sm">Koi MCQ nahi. Upar paste karke add karein.</div>
+                                      <div className="text-center py-6 text-slate-400 text-sm">Koi MCQ nahi. Upar JSON upload ya paste karke add karein.</div>
                                   )}
                                   {(localSettings.competitionMcqs || []).map((q, qi) => (
-                                      <div key={qi} className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs">
-                                          <div className="flex items-start justify-between gap-2 mb-2">
-                                              <p className="font-bold text-slate-800 flex-1 whitespace-pre-wrap">Q{qi + 1}. {q.question}</p>
+                                      <div key={qi} className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs space-y-2">
+                                          <div className="flex items-start justify-between gap-2">
+                                              <div className="flex-1">
+                                                  <McqQuestionDisplay q={{ ...q, questionNumber: qi + 1 } as any} showQuestionNumber showTypeBadge questionClassName="font-bold text-slate-800 text-xs leading-relaxed" />
+                                              </div>
                                               <button
                                                   onClick={() => {
                                                       if (!confirm('Yeh MCQ delete karein?')) return;
@@ -12884,7 +12946,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                                       setLocalSettings(newSettings);
                                                       handleSaveSettings(newSettings);
                                                   }}
-                                                  className="p-1 text-rose-400 hover:text-rose-600"
+                                                  className="p-1 text-rose-400 hover:text-rose-600 shrink-0"
                                               >
                                                   <Trash2 size={14} />
                                               </button>
@@ -12935,6 +12997,14 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                   const newSettings = {
                                       ...localSettings,
                                       customQuestionBankBundles: [],
+                                  };
+                                  setLocalSettings(newSettings);
+                                  handleSaveSettings(newSettings);
+                              }}
+                              onSaveMcqBankBaseUrl={(url) => {
+                                  const newSettings = {
+                                      ...localSettings,
+                                      mcqBankBaseUrl: url,
                                   };
                                   setLocalSettings(newSettings);
                                   handleSaveSettings(newSettings);
@@ -23647,6 +23717,49 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
       )}
 
       {/* ══════════════════════════════════════════════════════
+          UNIFIED MCQ BANK & PROMPT STUDIO (6-12 CBSE/BSEB + COMPETITION)
+          ══════════════════════════════════════════════════════ */}
+      {activeTab === 'MCQ_PROMPT_STUDIO' && (
+        <ErrorBoundary fallbackLabel="MCQ Bank & Prompt Studio" compact>
+          <AdminUnifiedMcqStudio
+            settings={localSettings}
+            onBack={() => setActiveTab('DASHBOARD')}
+            onOpenClassManager={() => setActiveTab('REVISION_MCQ_MANAGER')}
+            onOpenCompManager={() => setActiveTab('COMPETITION_MCQ_MANAGER')}
+            onSaveBundleMeta={(bundle) => {
+              const existing = localSettings.customQuestionBankBundles || [];
+              const nextBundles =
+                bundle.mode === 'REPLACE_CUSTOM'
+                  ? [bundle]
+                  : [...existing, bundle];
+              const newSettings = {
+                ...localSettings,
+                customQuestionBankBundles: nextBundles,
+              };
+              setLocalSettings(newSettings);
+              handleSaveSettings(newSettings);
+            }}
+            onClearBundles={() => {
+              const newSettings = {
+                ...localSettings,
+                customQuestionBankBundles: [],
+              };
+              setLocalSettings(newSettings);
+              handleSaveSettings(newSettings);
+            }}
+            onSaveMcqBankBaseUrl={(url) => {
+              const newSettings = {
+                ...localSettings,
+                mcqBankBaseUrl: url,
+              };
+              setLocalSettings(newSettings);
+              handleSaveSettings(newSettings);
+            }}
+          />
+        </ErrorBoundary>
+      )}
+
+      {/* ══════════════════════════════════════════════════════
           REVISION HUB MCQ MANAGER
           Class-wise MCQ directly add karein (6-12 + Competition)
           ══════════════════════════════════════════════════════ */}
@@ -23691,6 +23804,14 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
               const newSettings = {
                 ...localSettings,
                 customQuestionBankBundles: [],
+              };
+              setLocalSettings(newSettings);
+              handleSaveSettings(newSettings);
+            }}
+            onSaveMcqBankBaseUrl={(url) => {
+              const newSettings = {
+                ...localSettings,
+                mcqBankBaseUrl: url,
               };
               setLocalSettings(newSettings);
               handleSaveSettings(newSettings);

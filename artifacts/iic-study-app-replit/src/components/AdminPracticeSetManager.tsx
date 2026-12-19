@@ -15,10 +15,16 @@ import {
   ChevronRight,
   Eye,
   X,
-  HelpCircle
+  HelpCircle,
+  Upload,
+  FileJson,
+  Download
 } from 'lucide-react';
-import { SystemSettings, CustomPracticeSetEntry, MCQItem } from '../types';
+import { SystemSettings, CustomPracticeSetEntry, MCQItem, MCQQuestionType } from '../types';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
+import { parseCompetitionMcqJson, getSample8TypeJsonTemplate } from '../utils/mcqJsonParser';
+import { QUESTION_TYPES_CONFIG } from '../utils/questionTypeDetector';
+import { normalizeMcqForStorage } from '../utils/mcqStructure';
 import { hapticLight, hapticStrong } from '../utils/haptic';
 import McqQuestionDisplay from './McqQuestionDisplay';
 
@@ -51,7 +57,9 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
   const [negativePenalty, setNegativePenalty] = useState(0);
   const [rawMcqText, setRawMcqText] = useState('');
   const [parsedQuestions, setParsedQuestions] = useState<MCQItem[]>([]);
+  const [jsonError, setJsonError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const jsonFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const resetForm = () => {
     setEditingId(null);
@@ -85,12 +93,44 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
     setNegativePenalty(item.negativePenalty || 0);
     setParsedQuestions(item.questions || []);
 
-    // Format questions back into text for editing
-    const textRepr = (item.questions || []).map((q, i) => {
-      const opts = (q.options || []).map((o, oi) => `${String.fromCharCode(65 + oi)}) ${o}`).join('\n');
-      return `**Question ${i + 1}**\n❓ Question: ${q.question}\n${opts}\n✅ Correct Answer: ${q.options[q.correctAnswer] || ''}\nExplanation: ${q.explanation || ''}`;
-    }).join('\n\n');
-    setRawMcqText(textRepr);
+    const hasStructuredTypes = (item.questions || []).some(
+      (q) =>
+        (q.questionType && q.questionType !== 'DIRECT_MCQ') ||
+        Boolean(q.matchColumns) ||
+        Boolean(q.assertion) ||
+        Boolean(q.reason) ||
+        Boolean(q.passage) ||
+        Boolean(q.statements?.length) ||
+        Boolean(q.sequenceItems?.length) ||
+        Boolean(q.dataSufficiencyStatements?.length)
+    );
+
+    if (hasStructuredTypes) {
+      setRawMcqText(
+        JSON.stringify(
+          {
+            title: item.title,
+            subtitle: item.subtitle,
+            description: item.description,
+            type: item.type,
+            targetExam: item.targetExam,
+            durationMinutes: item.durationMinutes,
+            negativeMarking: item.negativeMarking,
+            negativePenalty: item.negativePenalty,
+            questions: item.questions || [],
+          },
+          null,
+          2
+        )
+      );
+    } else {
+      // Format simple questions back into text for editing
+      const textRepr = (item.questions || []).map((q, i) => {
+        const opts = (q.options || []).map((o, oi) => `${String.fromCharCode(65 + oi)}) ${o}`).join('\n');
+        return `**Question ${i + 1}**\n❓ Question: ${q.question}\n${opts}\n✅ Correct Answer: ${q.options[q.correctAnswer] || ''}\nExplanation: ${q.explanation || ''}`;
+      }).join('\n\n');
+      setRawMcqText(textRepr);
+    }
 
     setIsEditorOpen(true);
   };
@@ -112,10 +152,26 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
 
   const handleParseQuestions = (text: string) => {
     setRawMcqText(text);
-    if (!text.trim()) {
+    const trimmed = text.trim();
+    if (!trimmed) {
       setParsedQuestions([]);
+      setJsonError(null);
       return;
     }
+
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const res = parseCompetitionMcqJson(trimmed);
+        setParsedQuestions(res.questions);
+        setJsonError(res.questions.length === 0 ? 'JSON में कोई मान्य प्रश्न नहीं मिला।' : null);
+      } catch (e: any) {
+        setParsedQuestions([]);
+        setJsonError('JSON त्रुटि: ' + (e?.message || 'Invalid JSON'));
+      }
+      return;
+    }
+
+    setJsonError(null);
     try {
       const normalized = normalizeMcqPaste(text);
       const parsed = parseMCQText(normalized);
@@ -126,6 +182,55 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
     }
   };
 
+  const handleUploadJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const content = await file.text();
+      const res = parseCompetitionMcqJson(content);
+      if (res.questions.length === 0) {
+        setStatusMsg({ text: 'इस JSON फ़ाइल में कोई मान्य प्रश्न नहीं मिला।', type: 'error' });
+        return;
+      }
+      if (res.meta?.title) setTitle(res.meta.title);
+      else if (!title.trim()) setTitle(file.name.replace(/\.json$/i, ''));
+      if (res.meta?.subtitle) setSubtitle(res.meta.subtitle);
+      if (res.meta?.description) setDescription(res.meta.description);
+      if (res.meta?.type) handleTypeChange(res.meta.type);
+      if (res.meta?.targetExam) setTargetExam(res.meta.targetExam);
+      if (res.meta?.durationMinutes) setDurationMinutes(res.meta.durationMinutes);
+      if (res.meta?.negativeMarking !== undefined) setNegativeMarking(res.meta.negativeMarking);
+      if (res.meta?.negativePenalty !== undefined) setNegativePenalty(res.meta.negativePenalty);
+
+      setRawMcqText(content);
+      setParsedQuestions(res.questions);
+      setJsonError(null);
+      setStatusMsg({ text: `✅ JSON लोड हो गई! ${res.questions.length} प्रश्न पहचाने गए (सभी 8 Types सपोर्टेड)।`, type: 'success' });
+    } catch (err: any) {
+      setStatusMsg({ text: 'JSON फ़ाइल पढ़ने में त्रुटि: ' + (err?.message || 'Invalid JSON'), type: 'error' });
+    }
+  };
+
+  const handleLoadSampleJson = () => {
+    const sample = getSample8TypeJsonTemplate(targetExam || 'Bihar Police / BSSC');
+    handleParseQuestions(sample);
+    if (!title.trim()) setTitle(`${targetExam || 'Bihar Police / BSSC'} - 8-Type Sample Set`);
+  };
+
+  const handleDownloadSampleJson = () => {
+    const sample = getSample8TypeJsonTemplate(targetExam || 'Bihar Police / BSSC');
+    const blob = new Blob([sample], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `practice_set_8_types_sample.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const handleSaveSet = async () => {
     if (!title.trim()) {
       setStatusMsg({ text: 'कृपया सेट का शीर्षक (Title) अवश्य दर्ज करें।', type: 'error' });
@@ -134,9 +239,18 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
 
     let finalQuestions = parsedQuestions;
     if (finalQuestions.length === 0 && rawMcqText.trim()) {
-      const normalized = normalizeMcqPaste(rawMcqText);
-      const parsed = parseMCQText(normalized);
-      finalQuestions = Array.isArray(parsed) ? parsed : (parsed?.questions || []);
+      const trimmed = rawMcqText.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          finalQuestions = parseCompetitionMcqJson(trimmed).questions;
+        } catch {
+          finalQuestions = [];
+        }
+      } else {
+        const normalized = normalizeMcqPaste(rawMcqText);
+        const parsed = parseMCQText(normalized);
+        finalQuestions = Array.isArray(parsed) ? parsed : (parsed?.questions || []);
+      }
     }
 
     if (finalQuestions.length === 0) {
@@ -155,7 +269,11 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
       negativeMarking: Boolean(negativeMarking),
       negativePenalty: negativeMarking ? Number(negativePenalty || 0.25) : 0,
       marksPerQuestion: 1,
-      questions: finalQuestions,
+      questions: finalQuestions.map((q, idx) => ({
+        ...normalizeMcqForStorage(q, idx),
+        id: (q as any).id || `q_${idx + 1}`,
+        sectionId: (q as any).sectionId || 'gk',
+      })),
       createdAt: new Date().toISOString(),
       isPublished: true
     };
@@ -358,27 +476,65 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
             />
           </div>
 
-          {/* MCQ Paste Input Area */}
+          {/* MCQ JSON / Paste Input Area */}
           <div className="space-y-1.5 pt-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <label className="text-xs font-black text-slate-800 flex items-center gap-1.5">
                 <FileText size={14} className="text-indigo-600" />
-                <span>MCQ Questions Paste Area (प्रश्नों का टेक्स्ट पेस्ट करें) *</span>
+                <span>JSON फ़ाइल अपलोड करें या MCQ पेस्ट करें (सभी 8 Types सपोर्टेड) *</span>
               </label>
-              <span className="text-xs font-black text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
-                Parsed: {parsedQuestions.length} Questions
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  ref={jsonFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleUploadJsonFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => jsonFileInputRef.current?.click()}
+                  className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  <Upload size={12} />
+                  <span>JSON फ़ाइल अपलोड करें</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadSampleJson}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <FileJson size={12} />
+                  <span>8-Type JSON सैंपल</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleJson}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Download size={12} />
+                  <span>सैंपल डाउनलोड</span>
+                </button>
+                <span className="text-xs font-black text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
+                  Parsed: {parsedQuestions.length} Questions
+                </span>
+              </div>
             </div>
             <p className="text-[11px] text-slate-500">
-              मानक स्वरूप (Question, Options A/B/C/D, Correct Answer, Explanation) स्वतः पहचान लिया जाता है।
+              आप सीधे <strong>.json फ़ाइल अपलोड</strong> कर सकते हैं, JSON पेस्ट कर सकते हैं, या मानक MCQ टेक्स्ट पेस्ट कर सकते हैं।
             </p>
             <textarea
               rows={10}
               value={rawMcqText}
               onChange={e => handleParseQuestions(e.target.value)}
-              placeholder={`**Question 1**\n❓ Question: बिहार में 1857 की क्रांति का नेतृत्व किसने किया था?\nA) कुंवर सिंह\nB) नाना साहेब\nC) अमर सिंह\nD) पीर अली\n✅ Correct Answer: कुंवर सिंह\nExplanation: जगदीशपुर के वीर कुंवर सिंह ने 1857 की क्रांति का नेतृत्व किया था।`}
+              placeholder={`JSON या Text पेस्ट करें... या ऊपर "JSON फ़ाइल अपलोड करें" बटन दबाएँ।\n\n**Question 1**\n❓ Question: बिहार में 1857 की क्रांति का नेतृत्व किसने किया था?\nA) कुंवर सिंह\nB) नाना साहेब\nC) अमर सिंह\nD) पीर अली\n✅ Correct Answer: कुंवर सिंह`}
               className="w-full p-3.5 rounded-2xl border border-slate-300 bg-white text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none leading-relaxed"
             />
+            {jsonError && (
+              <div className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                ⚠️ {jsonError}
+              </div>
+            )}
 
             {/* Live Questions Preview */}
             {parsedQuestions.length > 0 && (
@@ -387,9 +543,21 @@ export const AdminPracticeSetManager: React.FC<Props> = ({
                   <span className="text-xs font-black text-indigo-900 flex items-center gap-1.5">
                     <span>👁️ प्रश्नों का लाइव प्रीव्यू ({parsedQuestions.length} प्रश्न पहचाने गए)</span>
                   </span>
-                  <span className="text-[10px] text-indigo-700 font-bold bg-white px-2.5 py-0.5 rounded-full border border-indigo-200 shadow-2xs">
-                    सूची Boxes व Statement Boxes सक्रिय
-                  </span>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {(Object.keys(QUESTION_TYPES_CONFIG) as MCQQuestionType[]).map((qt) => {
+                      const count = parsedQuestions.filter((q) => (q.questionType || 'DIRECT_MCQ') === qt).length;
+                      if (!count) return null;
+                      const cfg = QUESTION_TYPES_CONFIG[qt];
+                      return (
+                        <span
+                          key={qt}
+                          className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-indigo-800 border border-indigo-200 shadow-2xs"
+                        >
+                          {cfg.icon} {cfg.hindiLabel}: {count}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div className="max-h-96 overflow-y-auto space-y-2.5 pr-1">
                   {parsedQuestions.map((q, idx) => (

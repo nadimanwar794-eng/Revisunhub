@@ -745,14 +745,18 @@ export const PRACTICE_SETS_CONFIG: PracticeSetMeta[] = [
 interface PoolSource {
   lucentNotes?: any[];
   competitionMcqs?: any[];
+  subjectMcqPools?: any[];
   mcqLessons?: any[];
   customMcqs?: any[];
 }
 
 function classifyQuestionSection(q: any): 'gk' | 'gs' | 'math' | 'reasoning' {
+  if (q?.sectionId === 'gk' || q?.sectionId === 'gs' || q?.sectionId === 'math' || q?.sectionId === 'reasoning') {
+    return q.sectionId;
+  }
   const text = `${q.question || ''} ${q.topic || ''} ${q.subject || ''} ${q.explanation || ''}`.toLowerCase();
   
-  if (text.includes('रीजनिंग') || text.includes('तर्कशक्ति') || text.includes('श्रृंखला') || text.includes('दिशा') || text.includes('कोडिंग') || text.includes('रक्त संबंध') || text.includes('आकृति') || text.includes('reasoning') || text.includes('analogy') || text.includes('blood relation')) {
+  if (text.includes('रीजनिंग') || text.includes('तर्कशक्ति') || text.includes('श्रृंखला') || text.includes('दिशा') || text.includes('कोडिंग') || text.includes('रक्त संबंध') || text.includes('आकृति') || text.includes('reasoning') || text.includes('analogy') || text.includes('blood relation') || text.includes('data sufficiency')) {
     return 'reasoning';
   }
   if (text.includes('गणित') || text.includes('math') || text.includes('औसत') || text.includes('अनुपात') || text.includes('प्रतिशत') || text.includes('क्षेत्रफल') || text.includes('ब्याज') || text.includes('ल.स.') || text.includes('म.स.') || text.includes('क्रय मूल्य')) {
@@ -811,7 +815,7 @@ export function buildPracticeSetQuestions(
 
   // Ingest from Competition MCQs (admin bank)
   (sources.competitionMcqs || []).forEach((m: any) => {
-    if (m && m.question && Array.isArray(m.options) && m.options.length >= 2) {
+    if (m && (m.question || (m.assertion && m.reason)) && Array.isArray(m.options) && m.options.length >= 2) {
       const sec = classifyQuestionSection(m);
       if (sec === 'gk') gkPool.push(m);
       else if (sec === 'gs') gsPool.push(m);
@@ -820,11 +824,29 @@ export function buildPracticeSetQuestions(
     }
   });
 
+  // Ingest from Subject MCQ Pools (admin modular subject sets / JSON imports)
+  (sources.subjectMcqPools || []).forEach((pool: any) => {
+    const poolFallbackSec =
+      pool?.subject === 'MATH' ? 'math'
+      : pool?.subject === 'SCIENCE' ? 'gs'
+      : pool?.subject === 'REASONING' ? 'reasoning'
+      : undefined;
+    (pool?.questions || []).forEach((m: any) => {
+      if (m && (m.question || (m.assertion && m.reason)) && Array.isArray(m.options) && m.options.length >= 2) {
+        const sec = m.sectionId || poolFallbackSec || classifyQuestionSection(m);
+        if (sec === 'gk') gkPool.push(m);
+        else if (sec === 'gs') gsPool.push(m);
+        else if (sec === 'math') mathPool.push(m);
+        else reasoningPool.push(m);
+      }
+    });
+  });
+
   // Ingest from Competition Lessons
   (sources.mcqLessons || []).forEach((lesson: any) => {
     if (Array.isArray(lesson.mcqs)) {
       lesson.mcqs.forEach((m: any) => {
-        if (m && m.question && Array.isArray(m.options) && m.options.length >= 2) {
+        if (m && (m.question || (m.assertion && m.reason)) && Array.isArray(m.options) && m.options.length >= 2) {
           const sec = classifyQuestionSection(m);
           if (sec === 'gk') gkPool.push(m);
           else if (sec === 'gs') gsPool.push(m);

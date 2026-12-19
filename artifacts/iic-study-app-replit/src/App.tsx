@@ -117,11 +117,44 @@ import { recordCreditTx } from './utils/creditHistory';
 import { getCreditCost, getRequiredTier } from './utils/creditSystem';
 import { generateDailyChallengeQuestions, getChallengeDateKey, getChallengeWeekKey, isDailyChallenge20 } from './utils/challengeGenerator';
 import { BrainCircuit, Globe, LogOut, LayoutDashboard, BookOpen, Headphones, HelpCircle, Newspaper, KeyRound, Lock, X, ShieldCheck, FileText, UserPlus, EyeOff, WifiOff, Cloud, ArrowLeft, ExternalLink, ChevronRight } from 'lucide-react'; // eslint-disable-line @typescript-eslint/no-unused-vars
-import { SUPPORT_EMAIL, APP_VERSION } from './constants';
+import { SUPPORT_EMAIL, APP_VERSION, ADMIN_EMAIL } from './constants';
 import { CLASS_10_FAKE_LESSONS } from './constants/class10SeedLessons';
 import { StudentTab, PendingReward, MCQResult, SubscriptionHistoryEntry } from './types';
 import { PedroEngine } from './utils/engines/pedroEngine';
 import { pedroSpeak } from './utils/pedroVoiceManager';
+
+const preserveAdminRole = <T extends Record<string, any>>(candidate: T, fallback?: Record<string, any> | null): T => {
+  if (!candidate || typeof candidate !== 'object') return candidate;
+  const email = String(candidate.email || fallback?.email || '').trim().toLowerCase();
+  if (email && email === ADMIN_EMAIL.toLowerCase()) {
+    return { ...candidate, role: 'ADMIN' };
+  }
+  const fRole = fallback?.role;
+  const cRole = (candidate as any).role;
+  if (fRole === 'ADMIN' || cRole === 'ADMIN') {
+    return { ...candidate, role: 'ADMIN' };
+  }
+  if (fRole === 'SUB_ADMIN' || cRole === 'SUB_ADMIN') {
+    return { ...candidate, role: 'SUB_ADMIN' };
+  }
+  return candidate;
+};
+
+const syncLoadingVideoToLocalStorage = (s?: Partial<SystemSettings> | null) => {
+  if (!s) return;
+  try {
+    if (typeof s.loadingScreenVideoUrl === 'string') {
+      if (s.loadingScreenVideoUrl.trim()) {
+        localStorage.setItem('nst_loading_screen_video_url', s.loadingScreenVideoUrl.trim());
+      } else {
+        localStorage.removeItem('nst_loading_screen_video_url');
+      }
+    }
+    if (typeof s.loadingScreenVideoEnabled === 'boolean') {
+      localStorage.setItem('nst_loading_screen_video_enabled', String(s.loadingScreenVideoEnabled));
+    }
+  } catch {}
+};
 
 const App: React.FC = () => {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -1507,10 +1540,12 @@ const App: React.FC = () => {
       const unsubscribeSettings = subscribeToSettings((newSettings) => {
           if (newSettings) {
               setState(prev => {
-                  const hasChanges = JSON.stringify(prev.settings) !== JSON.stringify({...prev.settings, ...newSettings});
+                  const mergedSettings = {...prev.settings, ...newSettings};
+                  const hasChanges = JSON.stringify(prev.settings) !== JSON.stringify(mergedSettings);
                   if (hasChanges) {
                       localStorage.setItem('nst_system_settings', JSON.stringify(newSettings));
-                      return {...prev, settings: {...prev.settings, ...newSettings}};
+                      syncLoadingVideoToLocalStorage(mergedSettings);
+                      return {...prev, settings: mergedSettings};
                   }
                   return prev;
               });
@@ -1668,14 +1703,7 @@ const App: React.FC = () => {
                   const currentStr = JSON.stringify(state.user);
                   const cloudStr = JSON.stringify(fetchedCloudUser);
                   if (currentStr !== cloudStr) {
-                      let mergedUser = { ...state.user, ...fetchedCloudUser };
-
-                      if (state.user?.role === 'ADMIN' && fetchedCloudUser.role !== 'ADMIN') {
-                          mergedUser.role = 'ADMIN';
-                      }
-                      if (state.user?.role === 'SUB_ADMIN' && fetchedCloudUser.role !== 'SUB_ADMIN' && fetchedCloudUser.role !== 'ADMIN') {
-                          mergedUser.role = 'SUB_ADMIN';
-                      }
+                      let mergedUser = preserveAdminRole({ ...state.user, ...fetchedCloudUser }, state.user);
 
                       if (mergedUser.role !== 'ADMIN' && mergedUser.role !== 'SUB_ADMIN') {
                           mergedUser = recalculateSubscriptionStatus(mergedUser, state.settings);
@@ -1767,6 +1795,7 @@ const App: React.FC = () => {
                   };
               }
 
+              syncLoadingVideoToLocalStorage(loadedSettings);
               setState(prev => ({ 
                   ...prev, 
                   settings: loadedSettings 
@@ -1827,7 +1856,10 @@ const App: React.FC = () => {
             })();
         }
 
-        if (user.role !== 'ADMIN') {
+        if ((user.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+            user.role = 'ADMIN';
+        }
+        if (user.role !== 'ADMIN' && user.role !== 'SUB_ADMIN') {
              user = recalculateSubscriptionStatus(user, loadedSettings);
              if (JSON.stringify(user) !== loggedInUserStr) {
                  localStorage.setItem('nst_current_user', JSON.stringify(user));
@@ -2191,6 +2223,7 @@ const App: React.FC = () => {
   const updateSettings = (newSettings: SystemSettings) => {
       setState(prev => ({...prev, settings: newSettings}));
       localStorage.setItem('nst_system_settings', JSON.stringify(newSettings));
+      syncLoadingVideoToLocalStorage(newSettings);
       window.dispatchEvent(new Event('nst-dark-theme-change'));
   };
 
@@ -2238,12 +2271,12 @@ const App: React.FC = () => {
   // ── FIX: DIRECT DASHBOARD ENTRY ON LOGIN ──
   const handleLogin = async (user: User) => {
     const validId = user.id || user.uid;
-    const activeUser: User = { 
+    const activeUser: User = preserveAdminRole({ 
       ...user, 
       id: validId, 
       uid: validId, 
       profileCompleted: true 
-    };
+    }, user);
 
     const lastUserId = localStorage.getItem('nst_last_user_id');
     if (lastUserId && lastUserId !== activeUser.id) {
@@ -2273,10 +2306,12 @@ const App: React.FC = () => {
       return;
     }
 
-    // Reset assembly seen state on new auth login so the home page assembly and Pedro Welcome animation trigger cleanly
+    // Reset assembly seen state on new auth login ONLY if Admin enabled Home Assembly Animation
     try {
-      sessionStorage.removeItem('nsta_home_assembly_seen');
-      localStorage.removeItem('nsta_first_assembly_seen');
+      if (state.settings?.enableHomeAssemblyAnimation) {
+        sessionStorage.removeItem('nsta_home_assembly_seen');
+        localStorage.removeItem('nsta_first_assembly_seen');
+      }
       sessionStorage.setItem('nst_trigger_pedro_auth_welcome', 'true');
       sessionStorage.setItem('nst_trigger_pedro_vip_check', 'true');
     } catch {}
@@ -3678,7 +3713,7 @@ const App: React.FC = () => {
                            <button
                                onClick={() => {
                                    if (!state.user) return;
-                                   const mergedUser = { ...state.user, ...cloudUser };
+                                   const mergedUser = preserveAdminRole({ ...state.user, ...cloudUser }, state.user);
                                    localStorage.setItem('nst_current_user', JSON.stringify(mergedUser));
                                    saveUserToLive(mergedUser as User);
                                    setState(prev => ({...prev, user: mergedUser as User}));
@@ -3961,8 +3996,8 @@ const App: React.FC = () => {
                                 user={state.user} 
                                 dailyStudySeconds={dailyStudySeconds} 
                                 onSubjectSelect={handleSubjectSelect} 
-                                onRedeemSuccess={u => setState(prev => ({...prev, user: u}))} 
-                                onUpdateUser={u => setState(prev => ({...prev, user: u}))} 
+                                onRedeemSuccess={u => setState(prev => ({...prev, user: prev.originalAdmin ? u : preserveAdminRole(u, prev.user)}))} 
+                                onUpdateUser={u => setState(prev => ({...prev, user: prev.originalAdmin ? u : preserveAdminRole(u, prev.user)}))} 
                                 settings={state.settings} 
                                 onStartWeeklyTest={handleStartWeeklyTest} 
                                 activeTab={studentTab} 

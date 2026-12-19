@@ -3,6 +3,7 @@ import { getFirestore, initializeFirestore, persistentLocalCache, persistentMult
 import { getDatabase, ref, set, get, onValue, update, remove, query as rtdbQuery, limitToLast as rtdbLimitToLast, orderByChild as rtdbOrderByChild, equalTo as rtdbEqualTo, runTransaction, serverTimestamp } from "firebase/database";
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
 import { storage } from "./utils/storage";
+import { ADMIN_EMAIL } from "./constants";
 import { CLASS_10_FAKE_LESSONS } from "./constants/class10SeedLessons";
 import {
   sbGetChapterData,
@@ -1192,6 +1193,27 @@ const _pendingUserSaves = new Map<string, UserSaveBatch>();
 const _inFlightUserSaves = new Set<string>();
 const _lastSavedPayloadSignatures = new Map<string, string>();
 
+const PRIVILEGED_USER_ROLES = ['ADMIN', 'SUB_ADMIN'] as const;
+
+const resolvePrivilegedRole = (
+  email?: string | null,
+  ...roles: Array<string | undefined | null>
+): string => {
+  if ((email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+    return 'ADMIN';
+  }
+  for (const r of roles) {
+    if (r === 'ADMIN') return 'ADMIN';
+  }
+  for (const r of roles) {
+    if (r === 'SUB_ADMIN') return 'SUB_ADMIN';
+  }
+  for (const r of roles) {
+    if (r && typeof r === 'string' && r.trim()) return r.trim();
+  }
+  return 'STUDENT';
+};
+
 const _executeSaveUserToLive = async (user: any): Promise<boolean> => {
   if (!user || !user.id) return false;
 
@@ -1231,26 +1253,24 @@ const _executeSaveUserToLive = async (user: any): Promise<boolean> => {
 
     // ── ROLE PROTECTION ────────────────────────────────────────────────────────
     // Never downgrade a privileged role (ADMIN / SUB_ADMIN) to a lower one via
-    // a regular save. If the stored role is privileged and the incoming role is
-    // not, silently preserve the stored role. This prevents accidental demotion
-    // caused by fallback login flows or incomplete user objects.
-    const PRIVILEGED_ROLES = ['ADMIN', 'SUB_ADMIN'];
-    if (coreProfile.role && !PRIVILEGED_ROLES.includes(coreProfile.role)) {
+    // a regular save. Always check canonical ADMIN_EMAIL plus BOTH RTDB and Firestore.
+    if ((coreProfile.email || '').trim().toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+      coreProfile.role = 'ADMIN';
+    } else if (!coreProfile.role || !PRIVILEGED_USER_ROLES.includes(coreProfile.role as any)) {
       try {
-        const existingRoleSnap = await get(ref(rtdb, `users/${user.id}/role`));
-        if (existingRoleSnap.exists() && PRIVILEGED_ROLES.includes(existingRoleSnap.val())) {
-          console.warn(`[saveUserToLive] Role protection: preserving '${existingRoleSnap.val()}' for user ${user.id} — incoming role '${coreProfile.role}' ignored.`);
-          coreProfile.role = existingRoleSnap.val();
+        const [rtdbRes, fsRes] = await Promise.allSettled([
+          get(ref(rtdb, `users/${user.id}/role`)),
+          getDoc(doc(db, "users", user.id)),
+        ]);
+        const rtdbRole = rtdbRes.status === 'fulfilled' && rtdbRes.value.exists() ? rtdbRes.value.val() : undefined;
+        const fsRole = fsRes.status === 'fulfilled' && fsRes.value.exists() ? fsRes.value.data()?.role : undefined;
+        const protectedRole = resolvePrivilegedRole(coreProfile.email, rtdbRole, fsRole, coreProfile.role);
+        if (PRIVILEGED_USER_ROLES.includes(protectedRole as any)) {
+          console.warn(`[saveUserToLive] Role protection: preserving '${protectedRole}' for user ${user.id} — incoming role '${coreProfile.role}' ignored.`);
+          coreProfile.role = protectedRole;
         }
       } catch (roleCheckErr) {
-        try {
-          const fsDoc = await getDoc(doc(db, "users", user.id));
-          if (fsDoc.exists() && PRIVILEGED_ROLES.includes(fsDoc.data()?.role)) {
-            coreProfile.role = fsDoc.data().role;
-          }
-        } catch {
-          console.warn('[saveUserToLive] Role protection check failed (non-fatal):', roleCheckErr);
-        }
+        console.warn('[saveUserToLive] Role protection check failed (non-fatal):', roleCheckErr);
       }
     }
     // ──────────────────────────────────────────────────────────────────────────
@@ -1275,6 +1295,7 @@ const _executeSaveUserToLive = async (user: any): Promise<boolean> => {
 
     // Account state is written to the backend data document on every account mutation.
     Object.assign(bulkyData, accountState);
+    delete bulkyData.role;
 
     // Signature check: if no fields have changed since last successful backend write, skip network writes
     const payloadSignature = `${JSON.stringify(coreProfile)}:::${JSON.stringify(accountState)}:::${user.totalScore || 0}:::${(mcqHistory || []).length}:::${(user.inbox || []).length}`;
@@ -1541,7 +1562,14 @@ export const subscribeToUser = (userId: string, callback: (user: any) => void) =
         // RTDB, then the profile document. This prevents a stale local Firestore
         // profile cache from replacing the balance just received from another
         // device. Profile/settings fields continue to prefer Firestore.
-        const combined = { ...(latestRtdbCore || {}), ...(latestCore || {}), ...(latestUserData || {}) };
+        const { role: _ignoredUserDataRole, ...safeUserData } = (latestUserData || {});
+        const combined: any = { ...(latestRtdbCore || {}), ...(latestCore || {}), ...safeUserData };
+        combined.role = resolvePrivilegedRole(
+            combined.email || latestCore?.email || latestRtdbCore?.email,
+            latestCore?.role,
+            latestRtdbCore?.role,
+            combined.role,
+        );
         for (const field of ACCOUNT_STATE_FIELDS) {
             if (latestUserData && Object.prototype.hasOwnProperty.call(latestUserData, field)) {
                 combined[field] = latestUserData[field];
@@ -1648,9 +1676,12 @@ export const getUserData = async (userId: string) => {
              // Fetch segregated bulky data
              const bulkySnap = await getDoc(doc(db, "user_data", userId)).catch(() => null);
              if (bulkySnap && bulkySnap.exists()) {
-                  return { ...coreData, ...bulkySnap.data() };
+                  const { role: _ignoredBulkyRole, ...safeBulky } = (bulkySnap.data() || {});
+                  const merged = { ...coreData, ...safeBulky };
+                  merged.role = resolvePrivilegedRole(merged.email, coreData.role, merged.role);
+                  return merged;
              }
-             return coreData;
+             return { ...coreData, role: resolvePrivilegedRole(coreData.email, coreData.role) };
         }
 
         return null;
@@ -1708,7 +1739,14 @@ export const getFreshUserData = async (userId: string) => {
             } catch {}
         }
 
-        const merged = { ...(rtdbData || {}), ...coreData, ...(accountData || {}) };
+        const { role: _ignoredAccountRole, ...safeAccountData } = (accountData || {});
+        const merged: any = { ...(rtdbData || {}), ...coreData, ...safeAccountData };
+        merged.role = resolvePrivilegedRole(
+            merged.email || coreData?.email || rtdbData?.email,
+            coreData?.role,
+            rtdbData?.role,
+            merged.role,
+        );
         for (const field of ACCOUNT_STATE_FIELDS) {
             if (accountData && Object.prototype.hasOwnProperty.call(accountData, field)) {
                 merged[field] = accountData[field];
@@ -1738,17 +1776,20 @@ export const getUserByEmail = async (email: string) => {
                 if (coreData && coreData.id) {
                     const bulkySnap = await getDoc(doc(db, "user_data", coreData.id)).catch(() => null);
                     if (bulkySnap && bulkySnap.exists()) {
-                        return { ...coreData, ...bulkySnap.data() };
+                        const { role: _ignoredBulkyRole, ...safeBulky } = (bulkySnap.data() || {});
+                        const merged = { ...coreData, ...safeBulky };
+                        merged.role = resolvePrivilegedRole(merged.email, coreData.role, merged.role);
+                        return merged;
                     }
                 }
-                return coreData;
+                return { ...coreData, role: resolvePrivilegedRole(coreData.email, coreData.role) };
             }
         }
         const rtdbMatch =
             (await getUserFromRTDB('email', lower).catch(() => null)) ||
             (clean !== lower ? await getUserFromRTDB('email', clean).catch(() => null) : null);
         if (rtdbMatch && (rtdbMatch.id || rtdbMatch.uid || rtdbMatch.email)) {
-            return rtdbMatch;
+            return { ...rtdbMatch, role: resolvePrivilegedRole(rtdbMatch.email, rtdbMatch.role) };
         }
         return null;
     } catch (e) {
@@ -1774,9 +1815,14 @@ export const getUserByNameAndClass = async (name: string, classLevel: string) =>
         const coreData = matched.data();
         if (coreData?.id) {
             const bulkySnap = await getDoc(doc(db, "user_data", coreData.id)).catch(() => null);
-            if (bulkySnap && bulkySnap.exists()) return { ...coreData, ...bulkySnap.data() };
+            if (bulkySnap && bulkySnap.exists()) {
+                const { role: _ignoredBulkyRole, ...safeBulky } = (bulkySnap.data() || {});
+                const merged = { ...coreData, ...safeBulky };
+                merged.role = resolvePrivilegedRole(merged.email, coreData.role, merged.role);
+                return merged;
+            }
         }
-        return coreData;
+        return { ...coreData, role: resolvePrivilegedRole(coreData.email, coreData.role) };
     } catch (e) {
         if (!isPermissionDeniedError(e)) console.warn('[IIC] getUserByNameAndClass notice:', e);
         return null;
@@ -1792,10 +1838,13 @@ export const getUserByLinkedGoogleUid = async (googleUid: string) => {
             if (coreData && coreData.id) {
                 const bulkySnap = await getDoc(doc(db, "user_data", coreData.id)).catch(() => null);
                 if (bulkySnap && bulkySnap.exists()) {
-                    return { ...coreData, ...bulkySnap.data() };
+                    const { role: _ignoredBulkyRole, ...safeBulky } = (bulkySnap.data() || {});
+                    const merged = { ...coreData, ...safeBulky };
+                    merged.role = resolvePrivilegedRole(merged.email, coreData.role, merged.role);
+                    return merged;
                 }
             }
-            return coreData;
+            return { ...coreData, role: resolvePrivilegedRole(coreData.email, coreData.role) };
         }
         return null;
     } catch (e) {

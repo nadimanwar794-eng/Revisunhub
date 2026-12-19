@@ -1309,13 +1309,7 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                               disabled={showResult}
                               onClick={() => {
                                 setPracticeAnswers(prev => ({ ...prev, [practiceIdx]: oi }));
-                                setPracticeRevealedQuestions(prev => {
-                                  const next = new Set(prev);
-                                  next.add(practiceIdx);
-                                  return next;
-                                });
                                 setPracticeSelected(oi);
-                                setPracticeRevealed(true);
                               }}
                               className={`w-full flex items-start gap-3 border-2 rounded-2xl px-4 py-3.5 text-left transition-all active:scale-[0.99] ${optClass} ${showResult ? 'cursor-default' : 'hover:border-indigo-300 hover:bg-indigo-50/60'}`}
                             >
@@ -1331,6 +1325,47 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                             </button>
                           );
                         })}
+
+                        {/* Before reveal — allow changing selection freely, then check */}
+                        {!showResultForQuestion && (
+                          <div className="flex gap-3 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (practiceIdx > 0) {
+                                  const prevIdx = practiceIdx - 1;
+                                  setPracticeIdx(prevIdx);
+                                  setPracticeSelected(practiceAnswers[prevIdx] ?? null);
+                                  setPracticeRevealed(practiceRevealedQuestions.has(prevIdx));
+                                }
+                              }}
+                              disabled={practiceIdx === 0}
+                              className="flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-600 font-black text-sm active:scale-[0.97] transition-all disabled:opacity-30"
+                            >
+                              ← Pichla
+                            </button>
+                            <button
+                              type="button"
+                              disabled={selectedAnswer === null}
+                              onClick={() => {
+                                if (selectedAnswer === null) return;
+                                setPracticeRevealedQuestions(prev => {
+                                  const next = new Set(prev);
+                                  next.add(practiceIdx);
+                                  return next;
+                                });
+                                setPracticeRevealed(true);
+                              }}
+                              className={`flex-1 flex items-center justify-center gap-2 py-3.5 rounded-2xl font-black text-sm transition-all ${
+                                selectedAnswer !== null
+                                  ? 'bg-indigo-600 text-white active:scale-[0.97] shadow-md shadow-indigo-200'
+                                  : 'bg-slate-100 text-slate-400 cursor-not-allowed border border-slate-200'
+                              }`}
+                            >
+                              {selectedAnswer !== null ? 'Check Answer ✓' : 'Option chunein'}
+                            </button>
+                          </div>
+                        )}
 
                         {/* After reveal — Next/Back navigation */}
                         {showResultForQuestion && (
@@ -1544,36 +1579,37 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
         </div>
       )}
 
-      {/* Tab bar — always visible */}
-      <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-slate-200">
-        {/* Tab bar */}
-        <div className="flex border-t border-slate-100">
+      {/* Slim inner tab bar */}
+      <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-slate-200/80">
+        <div className="flex h-9 max-w-4xl mx-auto">
           <button
+            type="button"
             onClick={() => setActiveTab('daily')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-black transition-colors ${
+            className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'daily'
-                ? 'text-indigo-600 border-b-2 border-indigo-600 bg-indigo-50/60'
-                : 'text-slate-500 hover:text-slate-700'
+                ? 'text-indigo-600 border-b-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <ListChecks size={14} />
-            Aaj Ka Kaam
+            <ListChecks size={13} />
+            <span>Aaj Ka Kaam</span>
             {totalDue > 0 && (
-              <span className="bg-rose-500 text-white text-[9px] font-black rounded-full w-4 h-4 flex items-center justify-center">
-                {totalDue > 9 ? '9+' : totalDue}
+              <span className="text-[11px] font-bold tabular-nums opacity-75">
+                ({totalDue > 99 ? '99+' : totalDue})
               </span>
             )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('results')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 text-xs font-black transition-colors ${
+            className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
               activeTab === 'results'
-                ? 'text-indigo-600 border-b-2 border-indigo-600 bg-indigo-50/60'
-                : 'text-slate-500 hover:text-slate-700'
+                ? 'text-indigo-600 border-b-2 border-indigo-600'
+                : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <BarChart3 size={14} />
-            Performance
+            <BarChart3 size={13} />
+            <span>Performance</span>
           </button>
         </div>
       </div>
@@ -1592,388 +1628,328 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
         </div>
       )}
 
-      <div className="p-4 space-y-5">
+      <div className="p-3 space-y-2.5 max-w-4xl mx-auto">
 
         {/* ═══════════════════════════════════════════════════════
             TAB 1 — AAJ KA KAAM (Daily Tasks)
         ════════════════════════════════════════════════════════ */}
         {activeTab === 'daily' && (
           <>
-            {/* Tier banner for Lite users */}
-            {isLiteMode && (
-              <div className="rounded-2xl bg-gradient-to-r from-cyan-50 via-indigo-50 to-amber-50 border border-cyan-200 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                    <Zap size={13} className="text-cyan-600 shrink-0" />
-                    <span>Revision Hub Lite</span>
-                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800">BASIC</span>
-                  </p>
-                  <p className="text-[10px] text-slate-600 mt-0.5">
-                    Kamjor topics aur MCQ practice unlock hai · Revision Notes sirf Ultra (Pro) mein
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={openProUpgrade}
-                  className="shrink-0 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-[10px] font-black shadow-sm active:scale-95 transition flex items-center gap-1"
-                >
-                  <Crown size={11} /> {hasProAccess && onSwitchToPro ? 'Pro Mode' : 'Pro Lo'}
-                </button>
+            {/* Compact single-row summary stats + primary action */}
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-slate-200/90">
+              <div className="flex items-center gap-1.5 text-xs text-slate-600 min-w-0 flex-wrap tabular-nums">
+                <span className="font-bold text-slate-900">{filteredDueItems.length} Due</span>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                {isLiteMode ? (
+                  <button
+                    type="button"
+                    onClick={openProUpgrade}
+                    className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:text-amber-800 whitespace-nowrap"
+                  >
+                    <Lock size={10} />
+                    <span>Notes (Pro)</span>
+                  </button>
+                ) : (
+                  <span className="font-semibold text-indigo-700">{filteredDueNotes.length} Notes</span>
+                )}
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span className="font-semibold text-emerald-700">{filteredPracticeDueMcq.length} MCQ</span>
               </div>
-            )}
 
-            {/* Stats row */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-                <p className="text-2xl font-black text-indigo-600">{filteredDueItems.length}</p>
-                <p className="text-[10px] font-bold text-slate-500 uppercase">Due Today</p>
-              </div>
-              {isLiteMode ? (
-                <button
-                  type="button"
-                  onClick={openProUpgrade}
-                  className="bg-amber-50/70 rounded-2xl p-3 border border-amber-200 shadow-sm text-center hover:bg-amber-100/70 transition active:scale-95"
-                >
-                  <p className="text-xl font-black text-amber-600 flex items-center justify-center gap-1">
-                    <Lock size={16} /> Pro
-                  </p>
-                  <p className="text-[10px] font-bold text-amber-700 uppercase">Notes (Ultra)</p>
-                </button>
-              ) : (
-                <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-                  <p className="text-2xl font-black text-blue-600">{filteredDueNotes.length}</p>
-                  <p className="text-[10px] font-bold text-slate-500 uppercase">Notes</p>
-                </div>
-              )}
-              <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm text-center">
-                <p className="text-2xl font-black text-emerald-600">{filteredPracticeDueMcq.length}</p>
-                <p className="text-[10px] font-bold text-slate-500 uppercase">MCQ</p>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!isLiteMode && filteredDueNotes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedModalNotes(null); setShowAllNotesModal(true); }}
+                    className="h-8 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-[11px] font-bold transition inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <BookOpen size={12} />
+                    <span className="tabular-nums">Padho ({filteredDueNotes.length})</span>
+                  </button>
+                )}
+                {filteredPracticeDueMcq.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => startPracticeAll(filteredPracticeDueMcq)}
+                    className="h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[11px] font-bold transition inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Zap size={12} />
+                    <span className="tabular-nums">MCQ ({filteredPracticeDueMcq.length})</span>
+                  </button>
+                )}
+                {isLiteMode && filteredDueNotes.length > 0 && filteredPracticeDueMcq.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={openProUpgrade}
+                    className="h-8 px-2.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold active:scale-95 transition inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Crown size={11} />
+                    <span>{hasProAccess && onSwitchToPro ? 'Pro' : 'Get Pro'}</span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Empty state */}
             {totalTracked === 0 && totalDue === 0 && (
-              <div className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50 p-6 text-center">
-                <Sparkles size={30} className="mx-auto text-indigo-400 mb-3" />
-                <p className="font-black text-indigo-800 text-base mb-1">No topics being tracked yet</p>
-                <p className="text-sm text-indigo-600 mb-4">Get an MCQ wrong and that topic will automatically show up here.</p>
+              <div className="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/70 p-5 text-center">
+                <Sparkles size={24} className="mx-auto text-indigo-400 mb-2" />
+                <p className="font-bold text-indigo-900 text-sm mb-0.5">No topics being tracked yet</p>
+                <p className="text-xs text-indigo-700">Get an MCQ wrong and that topic will automatically show up here.</p>
               </div>
             )}
 
-            {/* Filter & Search Bar + View Mode Switches */}
+            {/* Compact Search + Mode + Subject Filter Bar */}
             {(totalTracked > 0 || dueItems.length > 0) && (
-              <div className="space-y-3 bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-                {/* Search across 200 lessons / 6000 topics */}
-                <div className="relative">
-                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={todaySearchQuery}
-                    onChange={e => setTodaySearchQuery(e.target.value)}
-                    placeholder="Search in 200 lessons & topics..."
-                    className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
-                  />
-                  {todaySearchQuery && (
-                    <button
-                      onClick={() => setTodaySearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
+              <div className="space-y-2">
+                {/* Row 1: Search + View Mode Switcher */}
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={todaySearchQuery}
+                      onChange={e => setTodaySearchQuery(e.target.value)}
+                      placeholder="Search lessons & topics..."
+                      className="w-full h-8 pl-8 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-400 transition"
+                    />
+                    {todaySearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setTodaySearchQuery('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        aria-label="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
 
-                {/* Level 1: Subject Filter Carousel */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-                  <button
-                    onClick={() => { setSelectedSubjectId('ALL'); setFocusBatchIndex(0); }}
-                    className={`shrink-0 px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 ${
-                      selectedSubjectId === 'ALL'
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    <span>🌟 Sabhi Subjects</span>
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${selectedSubjectId === 'ALL' ? 'bg-indigo-500 text-white' : 'bg-white text-slate-600'}`}>
-                      {totalDue}
-                    </span>
-                  </button>
-                  {subjectPills.map(sp => (
+                  <div className="inline-flex items-center bg-slate-100 border border-slate-200/80 p-0.5 rounded-lg shrink-0">
                     <button
-                      key={sp.subjectId}
-                      onClick={() => { setSelectedSubjectId(sp.subjectId); setFocusBatchIndex(0); }}
-                      className={`shrink-0 px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 ${
-                        selectedSubjectId === sp.subjectId
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>{sp.icon} {sp.subjectName}</span>
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${selectedSubjectId === sp.subjectId ? 'bg-indigo-500 text-white' : 'bg-white text-slate-600'}`}>
-                        {sp.count}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-
-                {/* View Mode Switcher */}
-                <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                    <Layers size={12} className="text-indigo-500" /> Mode:
-                  </span>
-                  <div className="flex items-center bg-slate-100 p-0.5 rounded-xl">
-                    <button
+                      type="button"
                       onClick={() => setTodayViewMode('hierarchy')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition flex items-center gap-1 ${
-                        todayViewMode === 'hierarchy' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                      className={`h-7 px-2 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                        todayViewMode === 'hierarchy' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                       }`}
                       title="3-Tier Subject ➔ Lesson ➔ Topic View"
                     >
-                      <Folder size={12} /> 3-Tier Hierarchy
+                      <Folder size={11} />
+                      <span>Tree</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setTodayViewMode('focus')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition flex items-center gap-1 ${
-                        todayViewMode === 'focus' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                      className={`h-7 px-2 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                        todayViewMode === 'focus' ? 'bg-white text-emerald-700 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                       }`}
                       title="Focus Batch (15 tasks per batch)"
                     >
-                      <Zap size={12} /> Focus (15)
+                      <Zap size={11} />
+                      <span>15</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setTodayViewMode('flat')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition flex items-center gap-1 ${
-                        todayViewMode === 'flat' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                      className={`h-7 px-2 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                        todayViewMode === 'flat' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                       }`}
                       title="Flat list"
                     >
-                      <ListChecks size={12} /> List
+                      <ListChecks size={11} />
+                      <span>List</span>
                     </button>
                   </div>
+                </div>
+
+                {/* Row 2: Slim Subject Filter Strip */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedSubjectId('ALL'); setFocusBatchIndex(0); }}
+                    className={`h-7 shrink-0 px-2.5 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap border ${
+                      selectedSubjectId === 'ALL'
+                        ? 'bg-slate-900 border-slate-900 text-white'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>All</span>
+                    <span className="tabular-nums opacity-75">{totalDue}</span>
+                  </button>
+                  {subjectPills.map(sp => (
+                    <button
+                      type="button"
+                      key={sp.subjectId}
+                      onClick={() => { setSelectedSubjectId(sp.subjectId); setFocusBatchIndex(0); }}
+                      className={`h-7 shrink-0 px-2.5 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap border ${
+                        selectedSubjectId === sp.subjectId
+                          ? 'bg-indigo-600 border-indigo-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="capitalize">{sp.subjectName.replace(/_/g, ' ')}</span>
+                      <span className="tabular-nums opacity-75">{sp.count}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
 
-            {/* Master Action Buttons (Padho / Practice) */}
-            {(filteredDueNotes.length > 0 || filteredPracticeDueMcq.length > 0) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {!isLiteMode && filteredDueNotes.length > 0 && (
-                  <button
-                    onClick={() => { setSelectedModalNotes(null); setShowAllNotesModal(true); }}
-                    className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-black py-3 rounded-xl shadow-md shadow-indigo-200 transition"
-                  >
-                    <BookOpen size={15} />
-                    📖 Revision Notes Padho ({filteredDueNotes.length})
-                  </button>
-                )}
-                {isLiteMode && filteredDueNotes.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={openProUpgrade}
-                    className="w-full flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-300 text-xs font-black py-3 rounded-xl transition"
-                  >
-                    <Lock size={14} />
-                    🔒 Revision Notes ({filteredDueNotes.length}) · Ultra Pro Mein
-                  </button>
-                )}
-                {filteredPracticeDueMcq.length > 0 && (
-                  <button
-                    onClick={() => startPracticeAll(filteredPracticeDueMcq)}
-                    className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs font-black py-3 rounded-xl shadow-md shadow-emerald-200 transition"
-                  >
-                    <Zap size={15} />
-                    ⚡ Saare Weak MCQ Practice Karo ({filteredPracticeDueMcq.length})
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* ── MODE 1: 3-TIER HIERARCHY (Subject ➔ Lesson ➔ 30 Topics Matrix) ── */}
+            {/* ── MODE 1: 3-TIER HIERARCHY (Subject ➔ Lesson ➔ Topics) ── */}
             {todayViewMode === 'hierarchy' && (
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {todaySubjectGroups.length === 0 ? (
                   <EmptyCard msg={todaySearchQuery ? "Koi matching lesson ya topic nahi mila!" : "Aaj ke liye koi revision baaki nahi hai!"} />
                 ) : (
-                  todaySubjectGroups.map(sg => (
-                    <div key={sg.subjectId} className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                      {/* Level 1: Subject Banner */}
-                      <div className="px-4 py-3 bg-gradient-to-r from-slate-50 to-indigo-50/40 border-b border-slate-200 flex items-center justify-between">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xl shrink-0">{sg.icon}</span>
-                          <div className="min-w-0">
-                            <h3 className="text-sm font-black text-slate-800 truncate">{sg.subjectName}</h3>
-                            <p className="text-[10px] font-semibold text-slate-500">
-                              {sg.chapters.length} Lessons • {sg.totalDue} Topics Due Today
-                            </p>
-                          </div>
+                  todaySubjectGroups.map(sg => {
+                    const sgMcqCount = isLiteMode
+                      ? sg.chapters.reduce((acc, c) => acc + c.buckets.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0).length, 0)
+                      : sg.mcqCount;
+
+                    return (
+                    <div key={sg.subjectId} className="bg-white rounded-xl border border-slate-200/90 overflow-hidden">
+                      {/* Level 1: Compact Subject Header */}
+                      <div className="px-3 py-2 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-xs font-black text-slate-900 truncate capitalize">
+                            {sg.subjectName.replace(/_/g, ' ')}
+                          </h3>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5 shrink-0 tabular-nums whitespace-nowrap">
+                          <span>{sg.chapters.length}L</span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span>{sg.totalDue} due</span>
                           {!isLiteMode && sg.notesCount > 0 && (
-                            <span className="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
-                              {sg.notesCount} Notes
-                            </span>
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="text-indigo-700 font-semibold">{sg.notesCount} notes</span>
+                            </>
                           )}
-                          {(() => {
-                            const sgMcqCount = isLiteMode
-                              ? sg.chapters.reduce((acc, c) => acc + c.buckets.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0).length, 0)
-                              : sg.mcqCount;
-                            return sgMcqCount > 0 ? (
-                              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
-                                {sgMcqCount} MCQ
-                              </span>
-                            ) : null;
-                          })()}
+                          {sgMcqCount > 0 && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="text-emerald-700 font-semibold">{sgMcqCount} MCQ</span>
+                            </>
+                          )}
                         </div>
                       </div>
 
-                      {/* Level 2: Lessons List inside Subject */}
+                      {/* Level 2: Compact Lessons List inside Subject */}
                       <div className="divide-y divide-slate-100">
                         {sg.chapters.map(cg => {
                           const chKey = `${sg.subjectId}::${cg.chapterId}`;
                           const isExpanded = expandedChapters[chKey] ?? true;
                           const totalTopics = cg.totalTopicsCount > 0 ? cg.totalTopicsCount : cg.buckets.length;
                           const progressPct = totalTopics > 0 ? Math.round((cg.completedTopicsCount / totalTopics) * 100) : 0;
+                          const cgPracticeMcqs = isLiteMode
+                            ? cg.buckets.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0)
+                            : cg.dueMcq;
 
                           return (
-                            <div key={cg.chapterId} className="transition-colors">
-                              {/* Lesson Card Row */}
-                              <div className="p-3.5 hover:bg-slate-50/80 transition">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs font-black text-indigo-600 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-md shrink-0">
-                                        Lesson
-                                      </span>
-                                      <h4 className="text-sm font-bold text-slate-800 truncate">
-                                        {cg.chapterTitle}
-                                      </h4>
-                                    </div>
-                                    {/* Progress Bar & Status */}
-                                    <div className="mt-2 flex items-center gap-2.5">
-                                      <div className="flex-1 bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                            <div key={cg.chapterId}>
+                              {/* Dense Lesson Row */}
+                              <div className="px-3 py-2.5 hover:bg-slate-50/70 transition">
+                                <div className="flex items-start justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleChapter(chKey)}
+                                    className="flex-1 min-w-0 text-left"
+                                  >
+                                    <h4 className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">
+                                      {cg.chapterTitle}
+                                    </h4>
+                                    <div className="mt-1 flex items-center gap-2">
+                                      <div className="w-20 bg-slate-100 h-1 rounded-full overflow-hidden shrink-0">
                                         <div
                                           className="bg-emerald-500 h-full rounded-full transition-all"
-                                          style={{ width: `${Math.min(100, Math.max(progressPct, 5))}%` }}
+                                          style={{ width: `${Math.min(100, Math.max(progressPct, progressPct > 0 ? 5 : 0))}%` }}
                                         />
                                       </div>
-                                      <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                        {cg.completedTopicsCount}/{totalTopics} Mastered
+                                      <span className="text-[11px] font-medium text-slate-500 tabular-nums whitespace-nowrap">
+                                        {cg.completedTopicsCount}/{totalTopics} mastered · {cg.buckets.length} topic{cg.buckets.length === 1 ? '' : 's'}
                                       </span>
                                     </div>
-                                  </div>
-
-                                  {/* Expand / Collapse Button */}
-                                  <button
-                                    onClick={() => toggleChapter(chKey)}
-                                    className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition shrink-0"
-                                    title={isExpanded ? "Collapse Topics" : "Expand Topics"}
-                                  >
-                                    {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                                   </button>
-                                </div>
 
-                                {/* Quick Action Buttons for Lesson */}
-                                {(() => {
-                                  const cgPracticeMcqs = isLiteMode
-                                    ? cg.buckets.filter(b => b.stage === 'MCQ' || (b.wrongQuestions?.length ?? 0) > 0)
-                                    : cg.dueMcq;
-                                  return (
-                                <div className="mt-2.5 flex items-center gap-2 flex-wrap">
-                                  {!isLiteMode && cg.dueNotes.length > 0 && (
-                                    <button
-                                      onClick={() => { setSelectedModalNotes(cg.dueNotes); setShowAllNotesModal(true); }}
-                                      className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-700 text-[11px] font-bold border border-indigo-200 transition flex items-center gap-1"
-                                    >
-                                      <BookOpen size={12} /> Notes Padho ({cg.dueNotes.length})
-                                    </button>
-                                  )}
-                                  {isLiteMode && cg.dueNotes.length > 0 && (
+                                  <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                                    {!isLiteMode && cg.dueNotes.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => { setSelectedModalNotes(cg.dueNotes); setShowAllNotesModal(true); }}
+                                        className="h-7 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-700 text-[11px] font-bold border border-indigo-200/80 transition inline-flex items-center gap-1 whitespace-nowrap"
+                                      >
+                                        <BookOpen size={11} />
+                                        <span className="tabular-nums">{cg.dueNotes.length}</span>
+                                      </button>
+                                    )}
+                                    {isLiteMode && cg.dueNotes.length > 0 && cgPracticeMcqs.length === 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={openProUpgrade}
+                                        className="h-7 px-2 rounded-lg bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-800 text-[11px] font-bold border border-amber-200 transition inline-flex items-center gap-1 whitespace-nowrap"
+                                      >
+                                        <Lock size={10} />
+                                        <span>Pro</span>
+                                      </button>
+                                    )}
+                                    {cgPracticeMcqs.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => startPracticeAll(cgPracticeMcqs)}
+                                        className="h-7 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 text-[11px] font-bold border border-emerald-200/80 transition inline-flex items-center gap-1 whitespace-nowrap"
+                                      >
+                                        <Zap size={11} />
+                                        <span className="tabular-nums">{cgPracticeMcqs.length}</span>
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
-                                      onClick={openProUpgrade}
-                                      className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-800 text-[11px] font-bold border border-amber-200 transition flex items-center gap-1"
+                                      onClick={() => toggleChapter(chKey)}
+                                      className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition shrink-0"
+                                      title={isExpanded ? "Collapse Topics" : "Expand Topics"}
+                                      aria-label={isExpanded ? "Collapse Topics" : "Expand Topics"}
                                     >
-                                      <Lock size={11} /> Notes (Pro)
+                                      {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
                                     </button>
-                                  )}
-                                  {cgPracticeMcqs.length > 0 && (
-                                    <button
-                                      onClick={() => startPracticeAll(cgPracticeMcqs)}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 text-[11px] font-bold border border-emerald-200 transition flex items-center gap-1"
-                                    >
-                                      <Zap size={12} /> MCQ Practice ({cgPracticeMcqs.length})
-                                    </button>
-                                  )}
-                                  <button
-                                    onClick={() => toggleChapter(chKey)}
-                                    className="ml-auto text-[11px] font-semibold text-slate-500 hover:text-slate-800 transition flex items-center gap-0.5"
-                                  >
-                                    <span>{cg.buckets.length} Topics</span>
-                                    {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                                  </button>
+                                  </div>
                                 </div>
-                                  );
-                                })()}
                               </div>
 
-                              {/* Level 3: 30-Topic Matrix Grid inside Lesson */}
+                              {/* Level 3: Clean Dense Topics inside Lesson */}
                               {isExpanded && (
-                                <div className="px-3.5 pb-3.5 pt-1 bg-slate-50/60 border-t border-slate-100">
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
+                                <div className="px-3 pb-2.5 pt-1 bg-slate-50/50 border-t border-slate-100">
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-1">
                                     {cg.buckets.map((b, bIdx) => {
                                       const isNotes = !b.stage || b.stage === 'NOTES';
                                       const wrongCount = b.wrongQuestions?.length ?? 0;
                                       const bk = bucketKey(b.subjectId, b.chapterId, b.pageKey, b.topic);
                                       const isRating = selfRateKey === bk;
 
+                                      const statusText = isLiteMode
+                                        ? (wrongCount > 0 ? `${wrongCount}Q weak` : isNotes ? 'Notes · Pro' : 'Routine MCQ')
+                                        : (isNotes ? 'Notes' : wrongCount > 0 ? `${wrongCount}Q wrong` : 'Routine MCQ');
+
+                                      const statusColor = wrongCount > 0
+                                        ? 'text-rose-700'
+                                        : isNotes
+                                          ? (isLiteMode ? 'text-amber-700' : 'text-indigo-700')
+                                          : 'text-emerald-700';
+
                                       return (
                                         <div
                                           key={`${bk}::${bIdx}`}
-                                          className={`p-2.5 rounded-xl border transition ${
-                                            wrongCount > 0
-                                              ? 'bg-rose-50/40 border-rose-100 hover:border-rose-200'
-                                              : isNotes
-                                              ? (isLiteMode ? 'bg-amber-50/40 border-amber-100' : 'bg-indigo-50/40 border-indigo-100 hover:border-indigo-200')
-                                              : 'bg-emerald-50/30 border-emerald-100 hover:border-emerald-200'
-                                          }`}
+                                          className="px-2.5 py-2 rounded-lg bg-white border border-slate-200/80 transition"
                                         >
-                                          <div className="flex items-start justify-between gap-2">
+                                          <div className="flex items-center justify-between gap-2">
                                             <div className="min-w-0 flex-1">
-                                              <div className="flex items-center gap-1.5 mb-1">
-                                                <span className="text-[10px] font-black text-slate-400">
-                                                  #{bIdx + 1}
-                                                </span>
-                                                {isLiteMode ? (
-                                                  wrongCount > 0 ? (
-                                                    <span className="text-[9px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                                                      ⚡ {wrongCount}Q WEAK
-                                                    </span>
-                                                  ) : isNotes ? (
-                                                    <span className="text-[9px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">
-                                                      🔒 NOTES (PRO)
-                                                    </span>
-                                                  ) : (
-                                                    <span className="text-[9px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded">
-                                                      🎯 ROUTINE MCQ
-                                                    </span>
-                                                  )
-                                                ) : isNotes ? (
-                                                  <span className="text-[9px] font-black bg-indigo-100 text-indigo-700 px-1.5 py-0.2 rounded">
-                                                    📖 NOTES
-                                                  </span>
-                                                ) : wrongCount > 0 ? (
-                                                  <span className="text-[9px] font-black bg-rose-100 text-rose-700 px-1.5 py-0.2 rounded">
-                                                    ⚡ {wrongCount}Q WRONG
-                                                  </span>
-                                                ) : (
-                                                  <span className="text-[9px] font-black bg-emerald-100 text-emerald-700 px-1.5 py-0.2 rounded">
-                                                    🎯 ROUTINE MCQ
-                                                  </span>
-                                                )}
-                                              </div>
                                               <p className="text-xs font-bold text-slate-800 truncate" title={b.topic}>
                                                 {b.topic}
                                               </p>
+                                              <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-500 mt-0.5 tabular-nums">
+                                                <span>#{bIdx + 1}</span>
+                                                <span aria-hidden="true" className="text-slate-300">·</span>
+                                                <span className={`font-semibold ${statusColor}`}>{statusText}</span>
+                                              </div>
                                             </div>
 
                                             {/* Action button for Topic */}
@@ -1981,8 +1957,9 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                               {isLiteMode ? (
                                                 wrongCount > 0 ? (
                                                   <button
+                                                    type="button"
                                                     onClick={() => startPracticeTopic(b)}
-                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition active:scale-95 flex items-center gap-1"
+                                                    className="h-7 px-2.5 rounded-md text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition active:scale-95 flex items-center gap-1 whitespace-nowrap"
                                                   >
                                                     <Zap size={10} /> Test
                                                   </button>
@@ -1990,38 +1967,42 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                                                   <button
                                                     type="button"
                                                     onClick={openProUpgrade}
-                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-800 hover:bg-amber-200 transition active:scale-95 flex items-center gap-1"
+                                                    className="h-7 px-2 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition active:scale-95 flex items-center gap-1 whitespace-nowrap"
                                                   >
                                                     <Lock size={9} /> Pro
                                                   </button>
                                                 ) : (
                                                   <button
+                                                    type="button"
                                                     onClick={() => setSelfRateKey(isRating ? null : bk)}
-                                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-violet-100 text-violet-700 hover:bg-violet-200 transition active:scale-95"
+                                                    className="h-7 px-2 rounded-md text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100 transition active:scale-95 whitespace-nowrap"
                                                   >
-                                                    {isRating ? 'X' : 'Rate'}
+                                                    {isRating ? 'Close' : 'Rate'}
                                                   </button>
                                                 )
                                               ) : isNotes ? (
                                                 <button
+                                                  type="button"
                                                   onClick={() => { setSelectedModalNotes([b]); setShowAllNotesModal(true); }}
-                                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition active:scale-95"
+                                                  className="h-7 px-2.5 rounded-md text-[10px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition active:scale-95 whitespace-nowrap"
                                                 >
                                                   Padho
                                                 </button>
                                               ) : wrongCount > 0 ? (
                                                 <button
+                                                  type="button"
                                                   onClick={() => startPracticeTopic(b)}
-                                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition active:scale-95 flex items-center gap-1"
+                                                  className="h-7 px-2.5 rounded-md text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition active:scale-95 flex items-center gap-1 whitespace-nowrap"
                                                 >
                                                   <Zap size={10} /> Test
                                                 </button>
                                               ) : (
                                                 <button
+                                                  type="button"
                                                   onClick={() => setSelfRateKey(isRating ? null : bk)}
-                                                  className="px-2 py-1 rounded-lg text-[10px] font-bold bg-violet-100 text-violet-700 hover:bg-violet-200 transition active:scale-95"
+                                                  className="h-7 px-2 rounded-md text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100 transition active:scale-95 whitespace-nowrap"
                                                 >
-                                                  {isRating ? 'X' : 'Rate'}
+                                                  {isRating ? 'Close' : 'Rate'}
                                                 </button>
                                               )}
                                             </div>
@@ -2061,7 +2042,8 @@ export const RevisionHubV2: React.FC<Props> = (props) => {
                         })}
                       </div>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             )}

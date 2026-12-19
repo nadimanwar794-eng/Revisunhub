@@ -13,13 +13,13 @@ import {
 const CLASSES = ['6', '7', '8', '9', '10', '11', '12', 'COMPETITION'];
 
 const DEFAULT_CLASS_SUBJECTS: Record<string, string[]> = {
-  '6': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit'],
-  '7': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit'],
-  '8': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit'],
-  '9': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit'],
-  '10': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit'],
-  '11': ['Physics', 'Chemistry', 'Biology', 'Mathematics', 'Hindi', 'English', 'History', 'Geography', 'Economics', 'Political Science'],
-  '12': ['Physics', 'Chemistry', 'Biology', 'Mathematics', 'Hindi', 'English', 'History', 'Geography', 'Economics', 'Political Science'],
+  '6': ['Science', 'Mathematics', 'Social Science', 'Economics', 'Hindi', 'English', 'Sanskrit', 'Computer Science'],
+  '7': ['Science', 'Mathematics', 'Social Science', 'Economics', 'Hindi', 'English', 'Sanskrit', 'Computer Science'],
+  '8': ['Science', 'Mathematics', 'Social Science', 'Economics', 'Hindi', 'English', 'Sanskrit', 'Computer Science'],
+  '9': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit', 'Computer Science'],
+  '10': ['Science', 'Mathematics', 'Social Science', 'Hindi', 'English', 'Sanskrit', 'Computer Science'],
+  '11': ['Physics', 'Chemistry', 'Biology', 'Mathematics', 'Accountancy', 'Business Studies', 'Hindi', 'English', 'History', 'Geography', 'Economics', 'Political Science', 'Computer Science'],
+  '12': ['Physics', 'Chemistry', 'Biology', 'Mathematics', 'Accountancy', 'Business Studies', 'Hindi', 'English', 'History', 'Geography', 'Economics', 'Political Science', 'Computer Science'],
   'COMPETITION': ['General Knowledge', 'General Science', 'Mathematics', 'Reasoning', 'Current Affairs', 'Hindi', 'English'],
 };
 
@@ -36,6 +36,7 @@ interface Props {
   onSave: (key: string, mcqs: any[]) => void;
   onSaveBundleMeta?: (bundle: CustomQuestionBankBundleMeta) => void;
   onClearBundles?: () => void;
+  onSaveMcqBankBaseUrl?: (url: string) => void;
 }
 
 type Screen = 'CLASS' | 'SUBJECT' | 'LESSON_LIST' | 'ADD_LESSON';
@@ -52,6 +53,7 @@ export const AdminClassMcqManager: React.FC<Props> = ({
   onSave,
   onSaveBundleMeta,
   onClearBundles,
+  onSaveMcqBankBaseUrl,
 }) => {
   const [screen, setScreen]               = useState<Screen>('CLASS');
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
@@ -422,6 +424,7 @@ export const AdminClassMcqManager: React.FC<Props> = ({
         settings={settings}
         onBundleUploaded={onSaveBundleMeta}
         onClearBundles={onClearBundles}
+        onSaveMcqBankBaseUrl={onSaveMcqBankBaseUrl}
       />
       <p className="text-xs font-bold text-slate-500 uppercase mb-3">Class Choose Karein</p>
       <div className="grid grid-cols-4 gap-2">

@@ -20,6 +20,11 @@ interface AutoTrackData {
   pageSameRevDone?: Record<string, number>;                                      // `${lessonId}__${pageIdx}` → Revision Hub (Same Topic) timestamp
   pageTodayRevDone?: Record<string, number>;                                     // `${lessonId}__${pageIdx}` → Revision Hub (Today Topic) timestamp
   pageMistakeDone?: Record<string, number>;                                      // `${lessonId}__${pageIdx}` → My Mistake review timestamp
+  pageFlashcardDone?: Record<string, number>;                                    // `${lessonId}__${pageIdx}` → Flashcard Active Recall timestamp
+  pageWriteOrPdfDone?: Record<string, number>;                                   // `${lessonId}__${pageIdx}` → Write Mode / PDF timestamp (or skipped)
+  pageWriteOrPdfMode?: Record<string, 'write' | 'pdf' | 'skipped'>;              // `${lessonId}__${pageIdx}` → which option completed or skipped
+  pageMediaDone?: Record<string, number>;                                        // `${lessonId}__${pageIdx}` → Video / Audio timestamp (or skipped)
+  pageMediaMode?: Record<string, 'video' | 'audio' | 'skipped'>;                 // `${lessonId}__${pageIdx}` → which media completed or skipped
 }
 
 function load(): AutoTrackData {
@@ -41,17 +46,28 @@ function load(): AutoTrackData {
         pageSameRevDone: parsed.pageSameRevDone || {},
         pageTodayRevDone: parsed.pageTodayRevDone || {},
         pageMistakeDone: parsed.pageMistakeDone || {},
+        pageFlashcardDone: parsed.pageFlashcardDone || {},
+        pageWriteOrPdfDone: parsed.pageWriteOrPdfDone || {},
+        pageWriteOrPdfMode: parsed.pageWriteOrPdfMode || {},
+        pageMediaDone: parsed.pageMediaDone || {},
+        pageMediaMode: parsed.pageMediaMode || {},
       };
     }
   } catch {}
-  return { pageReads: {}, mcqDone: {}, mcqScore: {}, pageMcqDone: {}, pageMcqScore: {}, pageMcqBest: {}, timings: {}, mistakes: {}, masks: {}, lessonRewarded: {}, pageSameRevDone: {}, pageTodayRevDone: {}, pageMistakeDone: {} };
+  return { pageReads: {}, mcqDone: {}, mcqScore: {}, pageMcqDone: {}, pageMcqScore: {}, pageMcqBest: {}, timings: {}, mistakes: {}, masks: {}, lessonRewarded: {}, pageSameRevDone: {}, pageTodayRevDone: {}, pageMistakeDone: {}, pageFlashcardDone: {}, pageWriteOrPdfDone: {}, pageWriteOrPdfMode: {}, pageMediaDone: {}, pageMediaMode: {} };
 }
 
 function save(data: AutoTrackData): void {
   try { localStorage.setItem(AUTO_KEY, JSON.stringify(data)); } catch {}
 }
 
-/** Called when user navigates to a page in the Lucent viewer (credit-gated — only called after cost deducted) */
+function emitSeqUpdate(lessonId: string, pageIdx: number): void {
+  try {
+    window.dispatchEvent(new CustomEvent('nst-sequential-updated', { detail: { lessonId, pageIdx } }));
+  } catch {}
+}
+
+/** Called when user navigates to a page or completes required reading time */
 export function markRoutinePageRead(lessonId: string, pageIdx: number): void {
   if (!lessonId) return;
   const d = load();
@@ -59,6 +75,7 @@ export function markRoutinePageRead(lessonId: string, pageIdx: number): void {
   if (!d.pageReads[key]) {
     d.pageReads[key] = Date.now();
     save(d);
+    emitSeqUpdate(lessonId, pageIdx);
   }
 }
 
@@ -77,14 +94,19 @@ export function markRoutinePageMcqDone(lessonId: string, pageIdx: number): void 
   if (!lessonId) return;
   const d = load();
   const key = `${lessonId}__${pageIdx}`;
+  let changed = false;
   if (!d.pageMcqDone[key]) {
     d.pageMcqDone[key] = Date.now();
-    save(d);
+    changed = true;
   }
   // Also set lesson-level for backward compat
   if (!d.mcqDone[lessonId]) {
     d.mcqDone[lessonId] = Date.now();
+    changed = true;
+  }
+  if (changed) {
     save(d);
+    emitSeqUpdate(lessonId, pageIdx);
   }
 }
 
@@ -269,35 +291,124 @@ export function isRoutineMistakeRevDone(lessonId: string, pageIdx: number): bool
   return !!(d.pageMistakeDone && d.pageMistakeDone[`${lessonId}__${pageIdx}`]);
 }
 
+/** Mark Flashcard Active Recall completed for a specific page */
+export function markRoutinePageFlashcardDone(lessonId: string, pageIdx: number): void {
+  if (!lessonId) return;
+  const d = load();
+  const key = `${lessonId}__${pageIdx}`;
+  d.pageFlashcardDone = d.pageFlashcardDone || {};
+  d.pageFlashcardDone[key] = Date.now();
+  save(d);
+  emitSeqUpdate(lessonId, pageIdx);
+}
+
+/** Check if Flashcard Active Recall is completed for a specific page */
+export function isRoutinePageFlashcardDone(lessonId: string, pageIdx: number): boolean {
+  const d = load();
+  return !!(d.pageFlashcardDone && d.pageFlashcardDone[`${lessonId}__${pageIdx}`]);
+}
+
+/** Mark Write Mode or PDF completed/skipped for a specific page */
+export function markRoutinePageWriteOrPdfDone(
+  lessonId: string,
+  pageIdx: number,
+  mode: 'write' | 'pdf' | 'skipped' = 'write'
+): void {
+  if (!lessonId) return;
+  const d = load();
+  const key = `${lessonId}__${pageIdx}`;
+  d.pageWriteOrPdfDone = d.pageWriteOrPdfDone || {};
+  d.pageWriteOrPdfMode = d.pageWriteOrPdfMode || {};
+  d.pageWriteOrPdfDone[key] = Date.now();
+  d.pageWriteOrPdfMode[key] = mode;
+  save(d);
+  emitSeqUpdate(lessonId, pageIdx);
+}
+
+/** Check if Write Mode or PDF is completed/skipped for a specific page */
+export function isRoutinePageWriteOrPdfDone(lessonId: string, pageIdx: number): boolean {
+  const d = load();
+  return !!(d.pageWriteOrPdfDone && d.pageWriteOrPdfDone[`${lessonId}__${pageIdx}`]);
+}
+
+export function getRoutinePageWriteOrPdfMode(lessonId: string, pageIdx: number): 'write' | 'pdf' | 'skipped' | null {
+  const d = load();
+  return d.pageWriteOrPdfMode?.[`${lessonId}__${pageIdx}`] || null;
+}
+
+/** Mark Video / Audio media completed or skipped for a specific page */
+export function markRoutinePageMediaDone(
+  lessonId: string,
+  pageIdx: number,
+  mode: 'video' | 'audio' | 'skipped' = 'video'
+): void {
+  if (!lessonId) return;
+  const d = load();
+  const key = `${lessonId}__${pageIdx}`;
+  d.pageMediaDone = d.pageMediaDone || {};
+  d.pageMediaMode = d.pageMediaMode || {};
+  d.pageMediaDone[key] = Date.now();
+  d.pageMediaMode[key] = mode;
+  save(d);
+  emitSeqUpdate(lessonId, pageIdx);
+}
+
+/** Check if Video / Audio is completed or skipped for a specific page */
+export function isRoutinePageMediaDone(lessonId: string, pageIdx: number): boolean {
+  const d = load();
+  return !!(d.pageMediaDone && d.pageMediaDone[`${lessonId}__${pageIdx}`]);
+}
+
+export function getRoutinePageMediaMode(lessonId: string, pageIdx: number): 'video' | 'audio' | 'skipped' | null {
+  const d = load();
+  return d.pageMediaMode?.[`${lessonId}__${pageIdx}`] || null;
+}
+
+export interface SequentialStepOptions {
+  hasMcq?: boolean;
+  hasFlashcard?: boolean;
+  hasWriteOrPdf?: boolean;
+  hasMedia?: boolean;
+}
+
 /**
- * Returns current sequential step for a page:
- * 1. READING
- * 2. MCQ
- * 3. REV_SAME (Revision Hub Same Topic)
- * 4. REV_TODAY (Revision Hub Today Topic)
- * 5. MISTAKE (My Mistake)
- * -> COMPLETED (All 5 steps done, next page ready to unlock)
+ * Returns current sequential step for a page in the Active Recall Flow:
+ * 1. READING (Study required time)
+ * 2. FLASHCARD (Active Recall — auto-skipped if no flashcards/MCQs on page)
+ * 3. WRITE_OR_PDF (Write Mode OR PDF, skippable — auto-skipped if neither is accessible/available)
+ * 4. MCQ (Page MCQ practice — auto-skipped if no MCQs)
+ * 5. MEDIA (Video OR Audio, skippable — auto-skipped if neither is accessible/available)
+ * -> COMPLETED (Unlocks next page)
  */
 export function getSequentialPageStep(
   lessonId: string,
   pageIdx: number,
-  hasMcq: boolean = true
-): 'READING' | 'MCQ' | 'REV_SAME' | 'REV_TODAY' | 'MISTAKE' | 'COMPLETED' {
+  hasMcqOrOpts: boolean | SequentialStepOptions = true
+): 'READING' | 'FLASHCARD' | 'WRITE_OR_PDF' | 'MCQ' | 'MEDIA' | 'COMPLETED' {
+  const opts: SequentialStepOptions = typeof hasMcqOrOpts === 'boolean'
+    ? { hasMcq: hasMcqOrOpts, hasFlashcard: hasMcqOrOpts, hasWriteOrPdf: false, hasMedia: false }
+    : hasMcqOrOpts;
+
+  const hasMcq = opts.hasMcq !== false;
+  const hasFlashcard = opts.hasFlashcard ?? hasMcq;
+  const hasWriteOrPdf = Boolean(opts.hasWriteOrPdf);
+  const hasMedia = Boolean(opts.hasMedia);
+
   if (!isRoutinePageRead(lessonId, pageIdx)) return 'READING';
+  if (hasFlashcard && !isRoutinePageFlashcardDone(lessonId, pageIdx)) return 'FLASHCARD';
+  if (hasWriteOrPdf && !isRoutinePageWriteOrPdfDone(lessonId, pageIdx)) return 'WRITE_OR_PDF';
   if (hasMcq && !isRoutinePageMcqDone(lessonId, pageIdx)) return 'MCQ';
-  if (!isRoutineSameTopicRevDone(lessonId, pageIdx)) return 'REV_SAME';
-  if (!isRoutineTodayTopicRevDone(lessonId, pageIdx)) return 'REV_TODAY';
-  if (!isRoutineMistakeRevDone(lessonId, pageIdx)) return 'MISTAKE';
+  if (hasMedia && !isRoutinePageMediaDone(lessonId, pageIdx)) return 'MEDIA';
   return 'COMPLETED';
 }
 
-/** Check if a page's complete 5-step sequence is finished */
+/** Check if a page's complete sequential flow is finished */
 export function isPageSequenceCompleted(
   lessonId: string,
   pageIdx: number,
-  hasMcq: boolean = true
+  hasMcqOrOpts: boolean | SequentialStepOptions = true
 ): boolean {
-  return getSequentialPageStep(lessonId, pageIdx, hasMcq) === 'COMPLETED';
+  return getSequentialPageStep(lessonId, pageIdx, hasMcqOrOpts) === 'COMPLETED';
 }
 
 /**

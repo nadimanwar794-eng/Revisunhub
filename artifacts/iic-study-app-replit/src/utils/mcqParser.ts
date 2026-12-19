@@ -21,6 +21,15 @@ export function normalizeMcqPaste(raw: string): string {
     // Convert Devnagari numerals (०-९) to ASCII digits (0-9)
     text = text.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
 
+    // Split concatenated single-line blocks like "...?A) ...B) ...Answer: BExplanation: ...Q2. ..."
+    text = text
+        .replace(/(?<=[?।.!)"'\d\u0900-\u097Fa-zA-Z])(?=(?:Q|Question|प्रश्न)\s*\d+\s*[\.\:\-)])/g, '\n')
+        .replace(/(?<=[^\n\s])(?=(?:Answer|Correct\s+Answer|Ans|Explanation|Exp|सही\s*उत्तर|उत्तर|व्याख्या)\s*[:：])/gi, '\n')
+        .replace(/(?<=[?।.\u0900-\u097F\]\)\d])\s*(?=[A-D]\)\s*\S)/g, '\n')
+        .replace(/(?<=[^\n])(?=(?:अभिकथन\s*\(A\)|कारण\s*\(R\)|Assertion\s*\(A\)|Reason\s*\(R\)|सूची-I\b|कथन\s*I+\s*[:：]|<\/PASSAGE>))/gi, '\n')
+        .replace(/<PASSAGE>/gi, '\n<PASSAGE>\n')
+        .replace(/<\/PASSAGE>/gi, '\n</PASSAGE>\n');
+
     // Strip common AI chatbot preambles
     text = text.replace(/^[ \t]*(?:यहाँ\s+(?:आपके\s+)?(?:दिए\s+गए\s+)?(?:नोट्स|प्रश्नों|सभी|कुल)?|तालिका\s+में\s+दिए\s+गए|दिए\s+गए\s+प्रश्न|Sure,?\s+here\s+are|Here\s+are\s+the|Below\s+are\s+the|Following\s+are\s+the)[^\n]*?(?:\n|$)/gim, '');
     // Strip format category section headers like "फॉर्मेट 1: बहु-कथन परीक्षण (Statement Evaluation — 10 प्रश्न)"

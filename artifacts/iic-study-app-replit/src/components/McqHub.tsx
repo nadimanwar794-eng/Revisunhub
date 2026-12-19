@@ -35,7 +35,8 @@ import {
   SkipForward,
   FastForward,
   Clock,
-  AlertTriangle
+  AlertTriangle,
+  SlidersHorizontal
 } from 'lucide-react';
 import {
   getOfficial100Mcqs,
@@ -68,6 +69,9 @@ import { CompetitionPracticeSetLauncher } from './CompetitionPracticeSetLauncher
 import {
   preloadDefaultBankForClass,
   DEFAULT_BANK_UPDATED_EVENT,
+  isCompetitionNcertMixEnabled,
+  setCompetitionNcertMixEnabled,
+  getCompetitionHybridCounts,
 } from '../services/defaultQuestionBank';
 import { acquireExamLock, releaseExamLock } from '../utils/pwaUpdateManager';
 
@@ -262,6 +266,9 @@ export const McqHub: React.FC<McqHubProps> = ({
     return 'ALL';
   });
 
+  // Compact mode: collapse Class/Board/Review/Reset/Sound toolbar by default on Daily 100
+  const [showOfficialControls, setShowOfficialControls] = useState(false);
+
   // Trigger re-compute once the static/IndexedDB default bank for selected class finishes loading
   const [defaultBankVersion, setDefaultBankVersion] = useState<number>(0);
   useEffect(() => {
@@ -270,15 +277,17 @@ export const McqHub: React.FC<McqHubProps> = ({
       if (!cancelled) setDefaultBankVersion((v) => v + 1);
     };
     window.addEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdated);
-    if (officialClass !== 'Competition') {
-      preloadDefaultBankForClass(
-        officialClass,
-        officialBoardFilter === 'ALL' ? null : officialBoardFilter,
-        settings
-      ).then(() => {
-        if (!cancelled) setDefaultBankVersion((v) => v + 1);
-      }).catch(() => {});
-    }
+    const targetClass = officialClass === 'Competition' ? 'COMPETITION' : officialClass;
+    const targetBoard = officialClass === 'Competition'
+      ? 'COMPETITION'
+      : (officialBoardFilter === 'ALL' ? null : officialBoardFilter);
+    preloadDefaultBankForClass(
+      targetClass,
+      targetBoard,
+      settings
+    ).then(() => {
+      if (!cancelled) setDefaultBankVersion((v) => v + 1);
+    }).catch(() => {});
     return () => {
       cancelled = true;
       window.removeEventListener(DEFAULT_BANK_UPDATED_EVENT, onBankUpdated);
@@ -1849,12 +1858,12 @@ export const McqHub: React.FC<McqHubProps> = ({
           }}
         />
       )}
-      {/* ── Top Header: Back button (Left) + Mode Switcher (Fills top bar) + Close button (Right) ── */}
+      {/* ── Compact Single-Row Header: Back + Mode Switcher + Filter Toggle ── */}
       <header
-        className={`sticky top-0 z-30 px-2 sm:px-4 py-1.5 border-b backdrop-blur-md shrink-0 flex items-center justify-between gap-2 w-full ${
+        className={`sticky top-0 z-30 px-2.5 sm:px-4 h-12 border-b backdrop-blur-md shrink-0 flex items-center justify-between gap-2 w-full ${
           isDarkMode
             ? 'bg-slate-900/95 border-slate-800 text-white'
-            : 'bg-white/95 border-slate-200 text-slate-900 shadow-2xs'
+            : 'bg-white/95 border-slate-200/80 text-slate-900'
         }`}
       >
         {/* Left: Back button */}
@@ -1864,18 +1873,19 @@ export const McqHub: React.FC<McqHubProps> = ({
           onClick={() => {
             if (onBack) onBack();
           }}
-          className={`w-8 h-8 rounded-xl border flex items-center justify-center active:scale-95 transition-all shrink-0 cursor-pointer ${
+          className={`w-8 h-8 rounded-lg flex items-center justify-center active:scale-95 transition-all shrink-0 cursor-pointer ${
             isDarkMode
-              ? 'border-slate-800 bg-slate-800 text-slate-200 hover:bg-slate-700'
-              : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+              ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
           }`}
           title="Wapas Jayein"
+          aria-label="Back"
         >
-          <ArrowLeft size={17} />
+          <ArrowLeft size={16} />
         </button>
 
-        {/* Center: Top 3 Main Mode Buttons spanning full top bar */}
-        <div className="flex-1 flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 min-w-0">
+        {/* Center: Compact 3-mode segmented switcher */}
+        <div className="flex-1 flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 min-w-0 max-w-md">
           <button
             id="mcq-tab-official"
             type="button"
@@ -1883,14 +1893,13 @@ export const McqHub: React.FC<McqHubProps> = ({
               setActiveSubMode('OFFICIAL');
               if (soundOn) playSoundClick();
             }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-black text-xs transition-all cursor-pointer truncate ${
+            className={`flex-1 py-1.5 px-2 rounded-md font-bold text-[11px] transition-all cursor-pointer whitespace-nowrap truncate ${
               activeSubMode === 'OFFICIAL'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-blue-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Sparkles size={13} className={activeSubMode === 'OFFICIAL' ? 'text-amber-300' : 'text-blue-500'} />
-            <span className="truncate">Daily 100</span>
+            Daily 100
           </button>
 
           <button
@@ -1900,14 +1909,13 @@ export const McqHub: React.FC<McqHubProps> = ({
               setActiveSubMode('PRACTICE_SETS');
               if (soundOn) playSoundClick();
             }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-black text-xs transition-all cursor-pointer truncate ${
+            className={`flex-1 py-1.5 px-2 rounded-md font-bold text-[11px] transition-all cursor-pointer whitespace-nowrap truncate ${
               activeSubMode === 'PRACTICE_SETS'
-                ? 'bg-amber-500 text-slate-950 shadow-xs'
+                ? 'bg-amber-500 text-slate-950 shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Trophy size={13} className={activeSubMode === 'PRACTICE_SETS' ? 'text-slate-950' : 'text-amber-500'} />
-            <span className="truncate">Practice Sets</span>
+            Sets
           </button>
 
           <button
@@ -1917,43 +1925,59 @@ export const McqHub: React.FC<McqHubProps> = ({
               setActiveSubMode('BATTLES');
               if (soundOn) playSoundClick();
             }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-black text-xs transition-all cursor-pointer truncate ${
+            className={`flex-1 py-1.5 px-2 rounded-md font-bold text-[11px] transition-all cursor-pointer whitespace-nowrap truncate flex items-center justify-center gap-1 ${
               activeSubMode === 'BATTLES'
-                ? 'bg-purple-600 text-white shadow-xs'
+                ? 'bg-purple-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Swords size={13} className={activeSubMode === 'BATTLES' ? 'text-amber-300' : 'text-purple-500'} />
-            <span className="truncate">Battle</span>
+            <span>Battle</span>
             {battleList.length > 0 && (
-              <span
-                className={`text-[10px] font-black px-1.5 py-0.2 rounded-full shrink-0 ${
-                  activeSubMode === 'BATTLES'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-purple-100 text-purple-700 dark:bg-purple-900/60 dark:text-purple-300'
-                }`}
-              >
-                {battleList.length}
-              </span>
+              <span className={`text-[10px] tabular-nums opacity-85`}>({battleList.length})</span>
             )}
           </button>
         </div>
 
-        {/* Right: Cross / Close button */}
-        <button
-          type="button"
-          onClick={() => {
-            if (onBack) onBack();
-          }}
-          className={`w-8 h-8 rounded-xl border flex items-center justify-center active:scale-95 transition-all shrink-0 cursor-pointer ${
-            isDarkMode
-              ? 'border-slate-800 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-rose-400'
-              : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-rose-600'
-          }`}
-          title="Band Karein"
-        >
-          <X size={17} />
-        </button>
+        {/* Right: Single contextual action (Filter drawer on Daily 100, Sound toggle otherwise) */}
+        {activeSubMode === 'OFFICIAL' ? (
+          <button
+            id="mcq-toggle-controls-btn"
+            type="button"
+            onClick={() => {
+              setShowOfficialControls((prev) => !prev);
+              if (soundOn) playSoundClick();
+            }}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center active:scale-95 transition-all shrink-0 cursor-pointer border ${
+              showOfficialControls
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : isDarkMode
+                ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+            title="Class, Board aur Test Controls"
+            aria-label="Toggle controls"
+            aria-expanded={showOfficialControls}
+          >
+            <SlidersHorizontal size={15} />
+          </button>
+        ) : (
+          <button
+            id="mcq-btn-sound"
+            type="button"
+            onClick={toggleSound}
+            className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
+              soundOn
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-400'
+                : isDarkMode
+                ? 'border-slate-700 bg-slate-800 text-slate-400'
+                : 'bg-slate-100 border-slate-200 text-slate-400'
+            }`}
+            title={soundOn ? 'Sound Mute' : 'Sound On'}
+            aria-label={soundOn ? 'Sound Mute' : 'Sound On'}
+          >
+            {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+          </button>
+        )}
       </header>
 
       {/* ── SKIP NOTIFICATION TOAST (Spaced Repetition Auto-Skip Notification) ── */}
@@ -2006,251 +2030,210 @@ export const McqHub: React.FC<McqHubProps> = ({
         </div>
       )}
 
-      {/* ── Sub-bar: Compact Controls & Class Selector ── */}
-      <div
-        className={`sticky top-[44px] z-20 px-3 py-1 border-b shrink-0 flex items-center justify-between gap-2 backdrop-blur-md ${
-          isDarkMode
-            ? 'bg-slate-900/90 border-slate-800/80 text-white'
-            : 'bg-white/90 border-slate-200/80 text-slate-900'
-        }`}
-      >
-        {activeSubMode === 'OFFICIAL' ? (
-          <>
-            {/* Left: Class Drawer Trigger Button showing selected class */}
-            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              <button
-                id="mcq-class-drawer-trigger-official"
-                type="button"
-                onClick={() => {
-                  setShowClassDrawer(true);
-                  if (soundOn) playSoundClick();
-                }}
-                className={`h-7 px-2.5 rounded-lg border flex items-center gap-1.5 font-bold text-xs active:scale-95 transition-all cursor-pointer shadow-2xs ${
-                  isDarkMode
-                    ? 'bg-slate-800/90 border-blue-500/40 text-slate-200 hover:bg-slate-800'
-                    : 'bg-blue-50/90 border-blue-200 text-blue-900 hover:bg-blue-100'
-                }`}
-                title="Class Drawer kholen (Class badalne ke liye)"
-              >
-                <GraduationCap size={13} className="text-blue-600 dark:text-blue-400 shrink-0" />
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Class:</span>
-                <span className="font-black text-blue-600 dark:text-blue-400">
-                  {AVAILABLE_CLASSES.find((c) => c.id === officialClass)?.label || `Class ${officialClass}`}
-                </span>
-                <ChevronDown size={12} className="text-slate-400 dark:text-slate-500 shrink-0 ml-0.5" />
-              </button>
+      {/* ── Sub-bar: Collapsible on Daily 100, compact on Sets/Battle ── */}
+      {(activeSubMode !== 'OFFICIAL' || showOfficialControls) && (
+        <div
+          className={`sticky top-12 z-20 px-3 py-1.5 border-b shrink-0 flex items-center justify-between gap-2 backdrop-blur-md ${
+            isDarkMode
+              ? 'bg-slate-900/95 border-slate-800/80 text-white'
+              : 'bg-white/95 border-slate-200/80 text-slate-900'
+          }`}
+        >
+          {activeSubMode === 'OFFICIAL' ? (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto">
+                <button
+                  id="mcq-class-drawer-trigger-official"
+                  type="button"
+                  onClick={() => {
+                    setShowClassDrawer(true);
+                    if (soundOn) playSoundClick();
+                  }}
+                  className={`h-7 px-2 rounded-lg border flex items-center gap-1 font-bold text-[11px] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+                    isDarkMode
+                      ? 'bg-slate-800 border-blue-500/40 text-blue-300'
+                      : 'bg-blue-50 border-blue-200 text-blue-800'
+                  }`}
+                  title="Class Drawer kholen"
+                >
+                  <GraduationCap size={12} className="shrink-0" />
+                  <span>{AVAILABLE_CLASSES.find((c) => c.id === officialClass)?.label || `Class ${officialClass}`}</span>
+                  <ChevronDown size={11} className="opacity-70 shrink-0" />
+                </button>
 
-              {officialClass !== 'Competition' && (
-                <div className={`inline-flex items-center rounded-lg border p-0.5 shrink-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
-                  {(['ALL', 'CBSE', 'BSEB'] as const).map((bOpt) => (
+                {officialClass !== 'Competition' && (
+                  <div className={`inline-flex items-center rounded-lg border p-0.5 shrink-0 ${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-slate-100 border-slate-200'}`}>
+                    {(['ALL', 'CBSE', 'BSEB'] as const).map((bOpt) => (
+                      <button
+                        key={bOpt}
+                        type="button"
+                        onClick={() => {
+                          setOfficialBoardFilter(bOpt);
+                          if (soundOn) playSoundClick();
+                        }}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                          officialBoardFilter === bOpt
+                            ? 'bg-blue-600 text-white'
+                            : isDarkMode
+                            ? 'text-slate-400 hover:text-white'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {bOpt === 'ALL' ? 'All' : bOpt === 'CBSE' ? 'CBSE' : 'BSEB'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {officialClass === 'Competition' && (() => {
+                  const mixOn = isCompetitionNcertMixEnabled();
+                  return (
                     <button
-                      key={bOpt}
                       type="button"
                       onClick={() => {
-                        setOfficialBoardFilter(bOpt);
-                        if (soundOn) playSoundClick();
+                        const next = !mixOn;
+                        setCompetitionNcertMixEnabled(next);
+                        if (next) {
+                          preloadDefaultBankForClass('COMPETITION', 'COMPETITION', settings)
+                            .then(() => setDefaultBankVersion((v) => v + 1))
+                            .catch(() => {});
+                        } else {
+                          setDefaultBankVersion((v) => v + 1);
+                        }
                       }}
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-black transition-all cursor-pointer ${
-                        officialBoardFilter === bOpt
-                          ? 'bg-blue-600 text-white shadow-2xs'
+                      className={`h-7 px-2 rounded-lg text-[10px] font-bold border transition cursor-pointer shrink-0 whitespace-nowrap ${
+                        mixOn
+                          ? 'bg-indigo-600 border-indigo-600 text-white'
                           : isDarkMode
-                          ? 'text-slate-400 hover:text-white'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-slate-800 border-slate-700 text-slate-300'
+                          : 'bg-slate-100 border-slate-200 text-slate-700'
                       }`}
                     >
-                      {bOpt === 'ALL' ? 'All' : bOpt === 'CBSE' ? 'CBSE (EN)' : 'BSEB (HI)'}
+                      {mixOn ? '70/30 Mix ON' : 'Core Only'}
                     </button>
-                  ))}
-                </div>
-              )}
+                  );
+                })()}
+              </div>
 
-              <span className="text-[11px] text-slate-400 font-medium hidden md:inline truncate">
-                (Tap to change class)
+              <div className="flex items-center gap-1 shrink-0">
+                {totalOfficialCount > 0 && (
+                  <>
+                    <button
+                      id="mcq-btn-review-all"
+                      type="button"
+                      onClick={() => {
+                        setShowReviewAll((prev) => !prev);
+                        if (soundOn) playSoundClick();
+                      }}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                        showReviewAll
+                          ? 'bg-amber-500 border-amber-500 text-white'
+                          : isDarkMode
+                          ? 'border-amber-800/80 bg-amber-950/40 text-amber-300'
+                          : 'border-amber-200 bg-amber-50 text-amber-800'
+                      }`}
+                      title="Review All"
+                    >
+                      <BookOpen size={13} />
+                    </button>
+
+                    <button
+                      id="mcq-btn-restart"
+                      type="button"
+                      onClick={handleResetOfficialSet}
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                        isDarkMode
+                          ? 'border-slate-700 bg-slate-800 text-slate-300 hover:text-rose-400'
+                          : 'border-slate-200 bg-slate-100 text-slate-600 hover:text-rose-600'
+                      }`}
+                      title="Restart Test"
+                    >
+                      <RotateCcw size={13} />
+                    </button>
+                  </>
+                )}
+
+                <button
+                  id="mcq-btn-sound"
+                  type="button"
+                  onClick={toggleSound}
+                  className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                    soundOn
+                      ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-400'
+                      : 'bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-800 dark:border-slate-700'
+                  }`}
+                  title={soundOn ? 'Sound Mute' : 'Sound On'}
+                >
+                  {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                </button>
+              </div>
+            </>
+          ) : activeSubMode === 'PRACTICE_SETS' ? (
+            <div className="flex items-center justify-between gap-2 w-full">
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
+                Practice Sets &amp; Weekly Tests
+              </span>
+              <span className="text-[11px] text-slate-400 shrink-0 hidden sm:inline">
+                Class 10, 12 &amp; Competitive
               </span>
             </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <button
+                  id="mcq-class-drawer-trigger-battle"
+                  type="button"
+                  onClick={() => {
+                    setShowClassDrawer(true);
+                    if (soundOn) playSoundClick();
+                  }}
+                  className={`h-7 px-2 rounded-lg border flex items-center gap-1 font-bold text-[11px] active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
+                    isDarkMode
+                      ? 'bg-slate-800 border-purple-500/40 text-purple-300'
+                      : 'bg-purple-50 border-purple-200 text-purple-800'
+                  }`}
+                >
+                  <GraduationCap size={12} className="shrink-0" />
+                  <span>
+                    {battleClassFilter === 'ALL'
+                      ? 'All Classes'
+                      : (AVAILABLE_CLASSES.find((c) => c.id === battleClassFilter)?.label || `Class ${battleClassFilter}`)}
+                  </span>
+                  <ChevronDown size={11} className="opacity-70 shrink-0" />
+                </button>
+              </div>
 
-            {/* Right: Compact Action Buttons (Review All, Restart, Sound) */}
-            <div className="flex items-center gap-1 shrink-0">
-              {totalOfficialCount > 0 && (
-                <>
-                  <button
-                    id="mcq-btn-review-all"
-                    type="button"
-                    onClick={() => {
-                      setShowReviewAll((prev) => !prev);
-                      if (soundOn) playSoundClick();
-                    }}
-                    className={`h-6.5 px-2 rounded-lg border flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-all cursor-pointer ${
-                      showReviewAll
-                        ? 'bg-amber-500 border-amber-500 text-white shadow-2xs'
-                        : isDarkMode
-                        ? 'border-amber-800/80 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50'
-                        : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    }`}
-                    title="Review All (Sabhi 100 questions scroll karke dekhein)"
-                  >
-                    <BookOpen size={12} />
-                    <span className="hidden sm:inline">Review</span>
-                  </button>
-
-                  <button
-                    id="mcq-btn-restart"
-                    type="button"
-                    onClick={handleResetOfficialSet}
-                    className={`h-6.5 px-1.5 rounded-lg border flex items-center justify-center text-[11px] font-bold active:scale-95 transition-all cursor-pointer ${
-                      isDarkMode
-                        ? 'border-slate-700 bg-slate-800 text-slate-300 hover:text-rose-400'
-                        : 'border-slate-200 bg-slate-100 text-slate-600 hover:text-rose-600'
-                    }`}
-                    title="Restart Test"
-                  >
-                    <RotateCcw size={12} />
-                  </button>
-                </>
-              )}
-
-              <button
-                id="mcq-btn-sound"
-                type="button"
-                onClick={toggleSound}
-                className={`w-6.5 h-6.5 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                  soundOn
-                    ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-400'
-                    : 'bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-800 dark:border-slate-700'
-                }`}
-                title={soundOn ? 'Sound Mute' : 'Sound On'}
-              >
-                {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              </button>
-            </div>
-          </>
-        ) : activeSubMode === 'PRACTICE_SETS' ? (
-          <>
-            {/* Left: Practice Sets badge */}
-            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 font-black text-xs border border-amber-500/30">
-                <Trophy size={13} className="shrink-0" />
-                <span>प्रैक्टिस सेट्स व वीकली टेस्ट</span>
-              </span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium hidden sm:inline truncate">
-                10वीं, 12वीं बोर्ड व प्रतियोगिता सेट्स
-              </span>
-            </div>
-
-            {/* Right: Sound toggle */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={toggleSound}
-                className={`w-6.5 h-6.5 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                  soundOn
-                    ? 'bg-amber-50 border-amber-200 text-amber-600 dark:bg-amber-950/50 dark:border-amber-800 dark:text-amber-400'
-                    : 'bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-800 dark:border-slate-700'
-                }`}
-                title={soundOn ? 'Sound Mute' : 'Sound On'}
-              >
-                {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Left: Class Drawer Trigger Button for Battles */}
-            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-              <button
-                id="mcq-class-drawer-trigger-battle"
-                type="button"
-                onClick={() => {
-                  setShowClassDrawer(true);
-                  if (soundOn) playSoundClick();
-                }}
-                className={`h-7 px-2.5 rounded-lg border flex items-center gap-1.5 font-bold text-xs active:scale-95 transition-all cursor-pointer shadow-2xs ${
-                  isDarkMode
-                    ? 'bg-slate-800/90 border-purple-500/40 text-slate-200 hover:bg-slate-800'
-                    : 'bg-purple-50/90 border-purple-200 text-purple-900 hover:bg-purple-100'
-                }`}
-                title="Class Drawer kholen (Class badalne ke liye)"
-              >
-                <GraduationCap size={13} className="text-purple-600 dark:text-purple-400 shrink-0" />
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Class:</span>
-                <span className="font-black text-purple-600 dark:text-purple-400">
-                  {battleClassFilter === 'ALL'
-                    ? 'All Classes 🌟'
-                    : (AVAILABLE_CLASSES.find((c) => c.id === battleClassFilter)?.label || `Class ${battleClassFilter}`)}
-                </span>
-                <ChevronDown size={12} className="text-slate-400 dark:text-slate-500 shrink-0 ml-0.5" />
-              </button>
-
-              <span className="text-[11px] text-slate-400 font-medium hidden xs:inline truncate">
-                (Tap to filter class)
-              </span>
-            </div>
-
-            {/* Right: + Post MCQ and Sound toggle */}
-            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
-                className="flex items-center gap-1 h-6.5 px-2.5 rounded-lg font-black text-xs bg-purple-600 hover:bg-purple-700 text-white shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0"
-                title="Naya Battle MCQ post karein"
+                className="flex items-center gap-1 h-7 px-2.5 rounded-lg font-bold text-[11px] bg-purple-600 hover:bg-purple-700 text-white active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Plus size={13} strokeWidth={3} />
+                <Plus size={12} strokeWidth={2.5} />
                 <span>Post MCQ</span>
               </button>
-
-              <button
-                type="button"
-                onClick={toggleSound}
-                className={`w-6.5 h-6.5 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                  soundOn
-                    ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-400'
-                    : 'bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-800 dark:border-slate-700'
-                }`}
-                title={soundOn ? 'Sound Mute' : 'Sound On'}
-              >
-                {soundOn ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {/* 1. OFFICIAL MODE VIEW */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {activeSubMode === 'OFFICIAL' && (
         <div className="flex-1 flex flex-col max-w-2xl w-full mx-auto px-3 sm:px-4 py-2 pb-28 sm:pb-36 gap-2 animate-in fade-in duration-150">
-          {/* ── Examination Action & Status Strip (Compact, Live Score Hidden, Auto-Advance Active) ── */}
-          <div
-            className={`flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl border transition-all ${
-              isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-2xs'
-            }`}
-          >
-            {/* Question Counter Badge */}
-            <div
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 font-black text-xs"
+          {/* ── Ultra-slim single-line context strip (no duplicate Submit / Auto-Advance pills) ── */}
+          <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            <button
+              type="button"
+              onClick={() => setShowOfficialControls((prev) => !prev)}
+              className="font-semibold text-slate-700 dark:text-slate-200 hover:underline truncate cursor-pointer"
             >
-              <span>
-                Q {currentQIndex + 1} / {totalOfficialCount}
-              </span>
-            </div>
-
-            {/* Auto-Advance indicator and Submit Test action */}
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold text-xs border border-blue-200/80 dark:border-blue-800/80">
-                <Sparkles size={11} className="text-amber-500 shrink-0" />
-                <span>Auto-Advance</span>
-              </span>
-              <button
-                type="button"
-                onClick={handleOfficialSubmitClick}
-                className="flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-300 dark:border-emerald-700 cursor-pointer active:scale-95 transition-all shadow-2xs"
-                title="Test submit karein (agar koi chhoota ho toh 2nd chance milega)"
-              >
-                <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400" />
-                <span>Submit</span>
-              </button>
-            </div>
+              {AVAILABLE_CLASSES.find((c) => c.id === officialClass)?.label || `Class ${officialClass}`}
+              {officialClass !== 'Competition' && officialBoardFilter !== 'ALL' ? ` · ${officialBoardFilter}` : ''}
+            </button>
+            <span className="font-bold text-slate-700 dark:text-slate-200 shrink-0">
+              Q {currentQIndex + 1} / {totalOfficialCount}
+            </span>
           </div>
 
           {/* Slim 2px Progress Bar */}
@@ -2830,10 +2813,6 @@ export const McqHub: React.FC<McqHubProps> = ({
                       )}
                     </div>
                   )}
-                  {/* Swipe / Scroll Gesture Hint */}
-                  <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium text-center pt-1.5 flex items-center justify-center gap-1 select-none">
-                    <span>👈 Swipe or use Prev/Next to scroll questions 👉</span>
-                  </div>
                 </div>
               )}
 

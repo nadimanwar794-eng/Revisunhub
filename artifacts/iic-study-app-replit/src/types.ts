@@ -1581,6 +1581,7 @@ export interface SystemSettings {
   isLogoutEnabled?: boolean; // NEW: Global Logout Toggle
   isGroupStudyEnabled?: boolean; // Master toggle to enable/disable Group Study & Live Classroom
   groupStudyConfig?: GroupStudyConfig; // Tier permissions and daily usage limits for Group Study
+  mcqBankBaseUrl?: string; // Optional CDN/remote base URL for /data/mcq-bank/*.json files
   customQuestionBankBundles?: Array<{
     id: string;
     fileName: string;

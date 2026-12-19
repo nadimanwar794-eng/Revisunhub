@@ -162,14 +162,24 @@ export const fetchChapters = async (
 
     if (chapterCache[cacheKey]) return chapterCache[cacheKey];
 
-    const staticKey = `${board}-${classLevel}-${subject.name}`;
-    let staticList = STATIC_SYLLABUS[staticKey];
+    const syllabusBoard = (board === 'NCERT_EN' || board === 'NCERT_HI') ? 'CBSE' : board;
+    const candidateKeys: string[] = [
+        `${board}-${classLevel}-${subject.name}`,
+        `${syllabusBoard}-${classLevel}-${subject.name}`,
+    ];
+    const defaultSub = Object.values(DEFAULT_SUBJECTS).find((s: any) => s.id === subject.id);
+    if (defaultSub) {
+        candidateKeys.push(
+            `${board}-${classLevel}-${(defaultSub as any).name}`,
+            `${syllabusBoard}-${classLevel}-${(defaultSub as any).name}`
+        );
+    }
 
-    if (!staticList) {
-        const defaultSub = Object.values(DEFAULT_SUBJECTS).find((s: any) => s.id === subject.id);
-        if (defaultSub) {
-            const fallbackKey = `${board}-${classLevel}-${(defaultSub as any).name}`;
-            staticList = STATIC_SYLLABUS[fallbackKey];
+    let staticList: string[] | undefined;
+    for (const key of candidateKeys) {
+        if (STATIC_SYLLABUS[key] && STATIC_SYLLABUS[key].length > 0) {
+            staticList = STATIC_SYLLABUS[key];
+            break;
         }
     }
 
