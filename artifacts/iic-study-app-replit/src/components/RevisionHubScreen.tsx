@@ -538,19 +538,12 @@ export const RevisionHubScreen: React.FC<Props> = ({
     if (alreadyAnswered && prevAns === optIdx) return;
 
     const isCorrect = optIdx === (sessionMcqs[sessionQIndex]?.correctAnswer);
-    if (!alreadyAnswered) {
+    if (!alreadyAnswered && onMcqAnswer) {
       // Apply level-based daily MCQ limit only once per question
-      if (onMcqAnswer) {
-        if (!onMcqAnswer(isCorrect)) return;
-      }
-      if (isCorrect) {
-        playSoundCorrect();
-      } else {
-        playSoundWrong();
-      }
-    } else {
-      playSoundClick();
+      if (!onMcqAnswer(isCorrect)) return;
     }
+    // Always play neutral click sound so answers are not revealed before Submit
+    playSoundClick();
 
     setSelectedOption(optIdx);
     setSessionAnswers(prev => {
@@ -904,8 +897,6 @@ export const RevisionHubScreen: React.FC<Props> = ({
         {/* ══ SESSION MODE ══ */}
         {sessionActive && currentQ && (() => {
           const answered   = sessionAnswers.filter(a => a !== null && a !== undefined).length;
-          const correct    = sessionAnswers.filter((a, i) => a !== null && a !== undefined && a === sessionMcqs[i]?.correctAnswer).length;
-          const wrong      = answered - correct;
           const isAnswered = sessionAnswers[sessionQIndex] !== null && sessionAnswers[sessionQIndex] !== undefined;
            const totalQuestions = sessionMcqs.length;
            const ready      = totalQuestions > 0 && answered >= totalQuestions;
@@ -917,40 +908,19 @@ export const RevisionHubScreen: React.FC<Props> = ({
           return (
           <div className="p-4 max-w-xl mx-auto space-y-4 pb-32">
 
-            {/* Running score counter */}
+            {/* Neutral session metadata row (no live right/wrong reveal or 50:50) */}
             <div className="flex items-center gap-2">
               {currentQ?.topic && (
-                <span className="text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
+                <span className="text-[11px] font-bold text-indigo-700 truncate">
                   {currentQ.topic}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowEliminateTool(e => !e);
-                  playSoundClick();
-                }}
-                className={`text-[10px] font-black px-2 py-0.5 rounded-full border transition-all flex items-center gap-1 ${
-                  showEliminateTool
-                    ? 'bg-purple-100 text-purple-700 border-purple-300'
-                    : 'bg-slate-100 text-slate-500 border-slate-200 hover:text-slate-700'
-                }`}
-                title="50:50 Option Elimination Mode"
-              >
-                <Slash size={10} /> 50:50
-              </button>
-              <span className="text-[10px] text-slate-400 ml-auto">{sessionQIndex + 1}/{sessionMcqs.length}</span>
-              <div className="flex items-center gap-1 font-mono font-black text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0" title="Practice Timer">
-                <Clock size={10} className="text-indigo-600 animate-pulse" />
+              <span className="text-[11px] font-semibold text-slate-500 ml-auto tabular-nums">
+                {sessionQIndex + 1}/{sessionMcqs.length}
+              </span>
+              <div className="flex items-center gap-1 font-mono font-bold text-[10px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 shrink-0 tabular-nums" title="Practice Timer">
+                <Clock size={10} className="text-slate-500" />
                 <span>{Math.floor(sessionSeconds / 60).toString().padStart(2, '0')}:{(sessionSeconds % 60).toString().padStart(2, '0')}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <CheckCircle size={10} /> {correct}
-                </span>
-                <span className="text-[10px] font-black bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <XCircle size={10} /> {wrong}
-                </span>
               </div>
             </div>
 
@@ -970,18 +940,6 @@ export const RevisionHubScreen: React.FC<Props> = ({
                  });
                  playSoundClick();
                }}
-               eliminatedOptions={sessionEliminated[sessionQIndex]}
-               onToggleEliminate={(oi) => {
-                 setSessionEliminated(prev => {
-                   const cur = prev[sessionQIndex] || new Set<number>();
-                   const next = new Set(cur);
-                   if (next.has(oi)) next.delete(oi);
-                   else next.add(oi);
-                   return { ...prev, [sessionQIndex]: next };
-                 });
-                 playSoundClick();
-               }}
-               showEliminateTool={showEliminateTool}
                actions={onSendToMcqCommunity ? (
                  <button
                    onClick={(e) => {

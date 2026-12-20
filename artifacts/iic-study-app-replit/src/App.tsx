@@ -79,6 +79,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 
 const LessonView = lazyWithRetry(() => import('./components/LessonView').then(m => ({ default: m.LessonView })), 'lesson');
 import { Auth } from './components/Auth';
+const PublicWebsiteLanding = lazyWithRetry(() => import('./components/PublicWebsiteLanding').then(m => ({ default: m.PublicWebsiteLanding })), 'public-landing');
 const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })), 'admin');
 const StudentDashboard = lazyWithRetry(() => import('./components/StudentDashboard').then(m => ({ default: m.StudentDashboard || (m as any).default })), 'student');
 const SchoolEcosystem = lazyWithRetry(() => import('./components/school/SchoolEcosystem').then(m => ({ default: m.SchoolEcosystem })), 'school');
@@ -165,7 +166,30 @@ const App: React.FC = () => {
 
   const [appMcqCommunityDraft, setAppMcqCommunityDraft] = useState<{question: string; statements?: string[]; options: [string,string,string,string]; correctAnswer: number; explanation: string} | null>(null);
 
-  const [isAppLoading, setIsAppLoading] = useState(() => sessionStorage.getItem('nst_has_loaded') !== 'true');
+  const [showWebApp, setShowWebApp] = useState<boolean>(() => {
+    try {
+      if (isNativeApp()) return true;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('app') === '1' || params.get('login') === '1' || params.get('admin') === '1') {
+        sessionStorage.setItem('nsta_entered_web_app', '1');
+        return true;
+      }
+      return sessionStorage.getItem('nsta_entered_web_app') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const [isAppLoading, setIsAppLoading] = useState(() => {
+    try {
+      if (!isNativeApp() && sessionStorage.getItem('nsta_entered_web_app') !== '1') {
+        const params = new URLSearchParams(window.location.search);
+        const directApp = params.get('app') === '1' || params.get('login') === '1' || params.get('admin') === '1';
+        if (!directApp) return false;
+      }
+    } catch {}
+    return sessionStorage.getItem('nst_has_loaded') !== 'true';
+  });
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
 
   useEffect(() => { initPerfMode(); }, []);
@@ -3619,12 +3643,72 @@ const App: React.FC = () => {
       );
   }
 
-  const bgImageStyle = (state.settings?.appBackgroundImage && state.view !== 'LESSON') ? `url(${state.settings.appBackgroundImage})` : undefined;
+  const showPublicLanding = !state.user && !isNativeApp() && !showWebApp && state.settings?.websiteShowcaseEnabled !== false;
+  const handleOpenWebAppFromLanding = () => {
+    try { sessionStorage.setItem('nsta_entered_web_app', '1'); } catch {}
+    setShowWebApp(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleDemoGuestLogin = () => {
+    if (isNativeApp()) return;
+    try {
+      const uid = 'guest_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
+      const nowIso = new Date().toISOString();
+      const todayStr = new Date().toDateString();
+
+      try {
+        localStorage.setItem('nst_streak_popup_date', todayStr);
+        localStorage.setItem('nst_is_guest', 'true');
+        sessionStorage.setItem('nsta_entered_web_app', '1');
+      } catch {}
+
+      const guestUser: User = {
+        id: uid,
+        uid,
+        displayId: '',
+        name: 'Guest Student',
+        email: '',
+        mobile: '',
+        role: 'STUDENT',
+        isGuest: true,
+        isAnonymous: true,
+        board: 'CBSE',
+        classLevel: '10',
+        credits: 50,
+        streak: 1,
+        longestStreak: 1,
+        totalScore: 0,
+        createdAt: nowIso,
+        lastLoginDate: nowIso,
+        redeemedCodes: [],
+        studyMode: 'CREDIT',
+        profileCompleted: true,
+      };
+
+      localStorage.setItem('nst_current_user', JSON.stringify(guestUser));
+      localStorage.setItem('nst_last_user_id', uid);
+      setShowWebApp(true);
+      logActivity('LOGIN', 'Entered Demo Mode from Website', guestUser);
+      handleLogin(guestUser);
+
+      if (!auth.currentUser) {
+        signInAnonymously(auth).catch((err) => {
+          console.warn('[App] Background guest signInAnonymously notice:', err);
+        });
+      }
+    } catch (err) {
+      console.error('[App] Website demo login failed:', err);
+      handleOpenWebAppFromLanding();
+    }
+  };
+
+  const bgImageStyle = !showPublicLanding && (state.settings?.appBackgroundImage && state.view !== 'LESSON') ? `url(${state.settings.appBackgroundImage})` : undefined;
 
   return (
     <ErrorBoundary>
-    <div className={`${!state.user ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} flex flex-col font-sans relative pt-[env(safe-area-inset-top,24px)] pb-[env(safe-area-inset-bottom,0px)]`} style={{
-      background: `var(--app-bar-color, ${state.settings?.appBackground || '#ffffff'})`,
+    <div className={`${!state.user && !showPublicLanding ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} flex flex-col font-sans relative ${showPublicLanding ? 'pt-0 pb-0' : 'pt-[env(safe-area-inset-top,24px)] pb-[env(safe-area-inset-bottom,0px)]'}`} style={{
+      backgroundColor: showPublicLanding ? '#f8fafc' : `var(--app-bar-color, ${state.settings?.appBackground || '#ffffff'})`,
       backgroundImage: bgImageStyle,
       backgroundSize: bgImageStyle ? 'cover' : undefined,
       backgroundPosition: bgImageStyle ? 'center' : undefined,
@@ -3879,11 +3963,23 @@ const App: React.FC = () => {
 
       {/* Removed Pedro Login Page floating test button */}
 
-      <main id="main-content" className={`flex-1 w-full ${!state.user ? 'p-0 max-w-none h-full overflow-hidden flex flex-col' : (isFullScreen || state.view === ('STUDENT_DASHBOARD' as any) ? 'p-0 max-w-6xl mx-auto' : 'p-4 mb-8 max-w-6xl mx-auto')}`}>
+      <main id="main-content" className={`flex-1 w-full ${showPublicLanding ? 'p-0 max-w-none min-h-[100dvh] flex flex-col' : !state.user ? 'p-0 max-w-none h-full overflow-hidden flex flex-col' : (isFullScreen || state.view === ('STUDENT_DASHBOARD' as any) ? 'p-0 max-w-6xl mx-auto' : 'p-4 mb-8 max-w-6xl mx-auto')}`}>
         {!state.user ? (
-            <ErrorBoundary fallbackLabel="Login" compact>
-              <Auth onLogin={handleLogin} logActivity={logActivity} appSettings={state.settings} />
-            </ErrorBoundary>
+            showPublicLanding ? (
+              <ErrorBoundary fallbackLabel="Website">
+                <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-9 h-9 border-4 border-teal-600 border-t-transparent rounded-full animate-spin" /></div>}>
+                  <PublicWebsiteLanding
+                    settings={state.settings}
+                    onOpenWebApp={handleOpenWebAppFromLanding}
+                    onTryDemoLogin={handleDemoGuestLogin}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            ) : (
+              <ErrorBoundary fallbackLabel="Login" compact>
+                <Auth onLogin={handleLogin} logActivity={logActivity} appSettings={state.settings} />
+              </ErrorBoundary>
+            )
         ) : (
             <ErrorBoundary resetKey={state.view}>
             <>
@@ -4479,13 +4575,17 @@ const App: React.FC = () => {
 
       <PwaInstallPrompt
         suppress={Boolean(
-          !isNativeApp() &&
-          state.settings?.apkDownloadPopupEnabled !== false &&
-          state.settings?.apkDownloadUrl?.trim()
+          showPublicLanding || (
+            !isNativeApp() &&
+            state.settings?.apkDownloadPopupEnabled !== false &&
+            state.settings?.apkDownloadUrl?.trim()
+          )
         )}
       />
 
-      <ApkDownloadPopup settings={state.settings} appName={state.settings?.appName} />
+      {!showPublicLanding && (
+        <ApkDownloadPopup settings={state.settings} appName={state.settings?.appName} />
+      )}
 
       {showUpdatePopup && state.settings.latestVersion && state.settings.updateUrl && (
           <UpdatePopup

@@ -1536,6 +1536,8 @@ export interface SystemSettings {
   apkDownloadPopupEnabled?: boolean; // Toggle web APK download prompt (default true when URL set)
   apkDownloadTitle?: string; // Custom popup title (default: "Install & Unlock Full Potential")
   apkDownloadSubtitle?: string; // Custom popup subtitle
+  websiteDemoVideoUrl?: string; // Editable demo video link (YouTube or direct MP4) for public website showcase
+  websiteShowcaseEnabled?: boolean; // Toggle public website showcase landing page for non-APK visitors (default true)
   bottomNavAnimStyle?: BottomNavAnimStyle; // Admin-selectable bottom nav active button animation (10 modes)
   bottomNavLightColor?: string; // Optional custom lighting color on bottom nav tab switch
   launchDate?: string; // NEW: Timer for App Launch (ISO)
@@ -1858,6 +1860,7 @@ export interface MatchColumnData {
 }
 
 export interface MCQItem {
+  id?: string;
   question: string;
   subject?: string;
   /** Stable exam question number used by Revision Hub tracking (Q1, Q2...). */

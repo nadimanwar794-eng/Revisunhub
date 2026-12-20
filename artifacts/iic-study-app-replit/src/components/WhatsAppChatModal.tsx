@@ -2651,8 +2651,8 @@ export const WhatsAppChatModal: React.FC<Props> = ({
       if (!uploadedUrl) {
         try {
           const tgResult = await uploadImageToTelegram(file);
-          if (tgResult && tgResult.url) {
-            uploadedUrl = tgResult.url;
+          if (tgResult) {
+            uploadedUrl = tgResult;
           }
         } catch {}
       }
@@ -5087,7 +5087,7 @@ export const WhatsAppChatModal: React.FC<Props> = ({
                           {
                             id: selectedGroup.id,
                             name: selectedGroup.name,
-                            members: selectedGroup.members,
+                            members: Object.keys(selectedGroup.members || {}),
                           },
                           'audio'
                         );
@@ -5126,7 +5126,7 @@ export const WhatsAppChatModal: React.FC<Props> = ({
                           {
                             id: selectedGroup.id,
                             name: selectedGroup.name,
-                            members: selectedGroup.members,
+                            members: Object.keys(selectedGroup.members || {}),
                           },
                           'video'
                         );
@@ -6679,7 +6679,7 @@ export const WhatsAppChatModal: React.FC<Props> = ({
                                   onClick={async () => {
                                     if (matchedGroup) {
                                       const res = await activeCallManager.startGroupCall(
-                                        { id: matchedGroup.id, name: matchedGroup.name, members: matchedGroup.members },
+                                        { id: matchedGroup.id, name: matchedGroup.name, members: Object.keys(matchedGroup.members || {}) },
                                         'audio'
                                       );
                                       if (!res.ok && res.error) showToast(res.error);
@@ -6713,7 +6713,7 @@ export const WhatsAppChatModal: React.FC<Props> = ({
                                   onClick={async () => {
                                     if (matchedGroup) {
                                       const res = await activeCallManager.startGroupCall(
-                                        { id: matchedGroup.id, name: matchedGroup.name, members: matchedGroup.members },
+                                        { id: matchedGroup.id, name: matchedGroup.name, members: Object.keys(matchedGroup.members || {}) },
                                         'video'
                                       );
                                       if (!res.ok && res.error) showToast(res.error);

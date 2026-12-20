@@ -1751,34 +1751,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                       </button>
                     </div>
 
-                    {/* Hairline Divider */}
-                    <div className="w-full flex items-center my-5">
-                      <div className="flex-1 border-t border-slate-200" />
-                      <span className="px-3 text-xs font-medium text-slate-400">or</span>
-                      <div className="flex-1 border-t border-slate-200" />
-                    </div>
-
-                    {/* Continue as Guest */}
-                    <div id="field-guest_btn" className="relative w-full">
-                      {highlightedField === 'guest_btn' && (
-                        <div className="absolute -top-3.5 right-2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[10px] font-bold tracking-wide shadow-md animate-bounce z-30 pointer-events-none">
-                          <span>👉 Bina Account ke 1-Click Guest Try</span>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleContinueAsGuest}
-                        disabled={loading}
-                        className={`w-full h-12 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 active:scale-[0.99] transition-all flex items-center justify-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer ${
-                          highlightedField === 'guest_btn'
-                            ? 'ring-4 ring-emerald-500 bg-emerald-50/70 shadow-[0_0_24px_rgba(16,185,129,0.45)] scale-[1.01] border-emerald-400'
-                            : ''
-                        }`}
-                      >
-                        <UserIcon size={17} className="text-slate-500 shrink-0" />
-                        <span>Continue as Guest</span>
-                      </button>
-                    </div>
+                    {/* Continue as Guest is only available from the public website landing page */}
                   </>
                 ) : (
                   <>
@@ -1976,21 +1949,7 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
                       </button>
                     </p>
 
-                    <div className="w-full flex items-center my-4">
-                      <div className="flex-1 border-t border-slate-200" />
-                      <span className="px-3 text-xs font-medium text-slate-400">or</span>
-                      <div className="flex-1 border-t border-slate-200" />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleContinueAsGuest}
-                      disabled={loading}
-                      className="w-full h-12 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-800 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-[0.99]"
-                    >
-                      <UserIcon size={17} className="text-slate-500 shrink-0" />
-                      <span>Continue as Guest</span>
-                    </button>
+                    {/* Continue as Guest is only available from the public website landing page */}
                   </>
                 )}
               </div>

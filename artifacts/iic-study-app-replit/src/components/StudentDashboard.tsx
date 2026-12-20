@@ -7,6 +7,7 @@ import { ModernAudioPlayer } from './ModernAudioPlayer';
 import { ModernPdfViewer } from './ModernPdfViewer';
 import { OfflineDownloadsHub } from './OfflineDownloadsHub';
 import { AdminLucentMediaModal } from './AdminLucentMediaModal';
+import { NstaMcqBankScreen } from './NstaMcqBankScreen';
 import { createPortal } from "react-dom";
 import { registerNativeBackHandler, isNativeApp } from "../utils/nativeAndroid";
 import { FeatureHints, FeatureTipsList } from "./FeatureHints";
@@ -5048,6 +5049,7 @@ export const StudentDashboard: React.FC<Props> = ({
   // ---- COMPETITION CUSTOM MCQ HUB (admin + student created practice MCQs) ----
   const [showCompMcqHub, setShowCompMcqHub] = useState(false);
   const [showPracticeSetsModal, setShowPracticeSetsModal] = useState(false);
+  const [showNstaMcqBank, setShowNstaMcqBank] = useState(false);
   const [compMcqTab, setCompMcqTab] = useState<'PRACTICE' | 'CREATE'>('PRACTICE');
   const [compMcqDraft, setCompMcqDraft] = useState<{ question: string; options: string[]; correctAnswer: number }>({
     question: '',
@@ -9501,6 +9503,7 @@ export const StudentDashboard: React.FC<Props> = ({
     showPedro3DViewer:         !!showPedro3DViewer,
     showMcqCommunityPopup:     !!showMcqCommunityPopup,
     showPracticeSetsModal:     !!showPracticeSetsModal,
+    showNstaMcqBank:           !!showNstaMcqBank,
     showContentNewSheet:       !!showContentNewSheet,
     showLoginHistory:          !!showLoginHistory,
     selectedLevelDetail:       !!selectedLevelDetail,
@@ -9594,6 +9597,7 @@ export const StudentDashboard: React.FC<Props> = ({
     showPedro3DViewer:         !!showPedro3DViewer,
     showMcqCommunityPopup:     !!showMcqCommunityPopup,
     showPracticeSetsModal:     !!showPracticeSetsModal,
+    showNstaMcqBank:           !!showNstaMcqBank,
     showContentNewSheet:       !!showContentNewSheet,
     showLoginHistory:          !!showLoginHistory,
     selectedLevelDetail:       !!selectedLevelDetail,
@@ -9696,6 +9700,7 @@ export const StudentDashboard: React.FC<Props> = ({
       !s.showPedro3DViewer &&
       !s.showMcqCommunityPopup &&
       !s.showPracticeSetsModal &&
+      !s.showNstaMcqBank &&
       !s.showContentNewSheet &&
       !s.showLoginHistory &&
       !s.selectedLevelDetail &&
@@ -9784,6 +9789,7 @@ export const StudentDashboard: React.FC<Props> = ({
     if (s.showReferralPopup)         { setShowReferralPopup(false); return true; }
     if (s.showMcqCommunityPopup)     { setShowMcqCommunityPopup(false); return true; }
     if (s.showPracticeSetsModal)     { setShowPracticeSetsModal(false); return true; }
+    if (s.showNstaMcqBank)           { setShowNstaMcqBank(false); return true; }
     if (s.showContentNewSheet)       { setShowContentNewSheet(false); return true; }
     if (s.showLoginHistory)          { setShowLoginHistory(false); return true; }
     if (s.selectedLevelDetail)       { setSelectedLevelDetail(null); return true; }
@@ -10013,7 +10019,7 @@ export const StudentDashboard: React.FC<Props> = ({
       s.showStudyModeModal, s.showSubDetailsModal, s.premiumUpgradeModal, s.guestRestrictionModal,
       s.levelUpCelebrationData, s.showWMUnlockPrompt, s.showSchoolPicker, s.showCoachingPicker,
       s.showClassPickerDrawer, s.showBoardPromptForClass, s.showReferralPopup, s.showNstaQuickWheel,
-      s.showPedro3DViewer, s.showMcqCommunityPopup, s.showPracticeSetsModal, s.showContentNewSheet,
+      s.showPedro3DViewer, s.showMcqCommunityPopup, s.showPracticeSetsModal, s.showNstaMcqBank, s.showContentNewSheet,
       s.showLoginHistory, s.selectedLevelDetail, s.showPhotoFullscreen, s.showExpiryPopup,
       s.showMonthlyReport, s.showDotsMenu, s.showSysStatus, s.showProfileSettings, s.showLevelChooser,
       s.showFeatureMatrix, s.showCreditsMini, s.lucentLessonCompare, s.viewingUserHistory,
@@ -15978,6 +15984,7 @@ export const StudentDashboard: React.FC<Props> = ({
               listCardBg={settings?.contentListCardBg}
               listCardBorder={settings?.contentListCardBorder}
               onOpenPracticeSets={() => setShowPracticeSetsModal(true)}
+              onOpenNstaMcqBank={() => setShowNstaMcqBank(true)}
               onSelect={(subject) => {
                 setSelectedSubject(subject);
                 setHomeworkSubjectView(null);
@@ -22639,6 +22646,16 @@ export const StudentDashboard: React.FC<Props> = ({
           </div>
         );
       })()}
+
+      {/* NSTA MCQ BANK (Subject-wise & Mix, Core + Class 6-12 combined, zero class picker) */}
+      {showNstaMcqBank && (
+        <NstaMcqBankScreen
+          user={user}
+          settings={settings}
+          onBack={() => setShowNstaMcqBank(false)}
+          onUpdateUser={onUpdateUser}
+        />
+      )}
 
       {/* COMPETITION PRACTICE SETS MODAL (Bihar Police 60m & BSSC 120m) */}
       {showPracticeSetsModal && (

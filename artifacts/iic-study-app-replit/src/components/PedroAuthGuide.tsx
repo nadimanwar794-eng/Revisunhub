@@ -64,13 +64,6 @@ const LOGIN_TOUR_STEPS: TourStep[] = [
     pose: 'wave',
     isPointing: true,
   },
-  {
-    field: 'guest_btn',
-    label: '6. Continue as Guest',
-    speech: 'Ya bina account banaye seedha app try karne ke liye Continue as Guest par tap karein!',
-    pose: 'pointing',
-    isPointing: true,
-  },
 ];
 
 const SIGNUP_TOUR_STEPS: TourStep[] = [
@@ -710,31 +703,6 @@ export const PedroAuthGuide: React.FC<PedroAuthGuideProps> = ({
                   <ArrowRight size={16} className="text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
                 </button>
               )}
-
-              {/* Tour 4: Continue as Guest */}
-              <button
-                type="button"
-                onClick={() => startTour('GUEST')}
-                className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-emerald-50/70 border border-slate-200/80 hover:border-emerald-300 text-left transition-all group flex items-center gap-3.5 cursor-pointer shadow-sm hover:shadow"
-              >
-                <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-colors shadow-sm">
-                  <UserIcon size={20} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <span className="text-xs font-black text-slate-900 group-hover:text-emerald-900">
-                      Continue as Guest
-                    </span>
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200">
-                      1-Click Try
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 leading-snug">
-                    Bina account ya password banaye 1 click me Guest mode me app try karne ka direct highlight tour.
-                  </p>
-                </div>
-                <ArrowRight size={16} className="text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all shrink-0" />
-              </button>
             </div>
 
             {/* Note */}

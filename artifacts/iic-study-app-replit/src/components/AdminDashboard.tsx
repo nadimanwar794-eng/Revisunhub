@@ -8236,6 +8236,38 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                   </div>
                               </div>
 
+                              <div className="pt-2 border-t border-indigo-200/70 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                      <label className="text-[11px] font-bold uppercase text-indigo-800 block">
+                                          Website Demo Video Link (YouTube / MP4)
+                                      </label>
+                                      <button
+                                          type="button"
+                                          onClick={() => setLocalSettings({
+                                              ...localSettings,
+                                              websiteShowcaseEnabled: localSettings.websiteShowcaseEnabled === false ? true : false
+                                          })}
+                                          className={`px-2.5 py-1 rounded-full text-[10px] font-black border cursor-pointer transition-colors ${
+                                              localSettings.websiteShowcaseEnabled !== false
+                                                  ? 'bg-emerald-600 text-white border-emerald-700'
+                                                  : 'bg-white text-slate-500 border-slate-300'
+                                          }`}
+                                      >
+                                          {localSettings.websiteShowcaseEnabled !== false ? 'Website ON' : 'Website OFF'}
+                                      </button>
+                                  </div>
+                                  <input
+                                      type="url"
+                                      value={localSettings.websiteDemoVideoUrl || ''}
+                                      onChange={e => setLocalSettings({ ...localSettings, websiteDemoVideoUrl: e.target.value })}
+                                      placeholder="https://youtube.com/watch?v=... ya direct .mp4 link"
+                                      className="w-full p-2.5 bg-white border border-indigo-200 rounded-xl text-xs text-slate-800 outline-none focus:border-indigo-500"
+                                  />
+                                  <p className="text-[10px] text-indigo-700">
+                                      Public website (/) par Demo Video section me yehi video chalega. Desktop/iPhone login direct link: <strong>/?app=1</strong>
+                                  </p>
+                              </div>
+
                               <div className="flex items-center justify-between gap-2 pt-1">
                                   <span className="text-[10px] text-indigo-700 font-medium">
                                       Link khali rakhne par popup nahi dikhega.

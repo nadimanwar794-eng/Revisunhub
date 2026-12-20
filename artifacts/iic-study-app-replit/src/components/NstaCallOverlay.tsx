@@ -112,6 +112,7 @@ const RemoteVideoElement: React.FC<{
         if (el.srcObject === mediaStream) el.srcObject = null;
       };
     }
+    return undefined;
   }, [track, mediaStream, streamRev]);
 
   return (
@@ -154,6 +155,7 @@ const RemoteAudioElement: React.FC<{
         if (el.srcObject === mediaStream) el.srcObject = null;
       };
     }
+    return undefined;
   }, [track, mediaStream, streamRev, muted]);
 
   return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
@@ -774,6 +776,7 @@ export const NstaCallOverlay: React.FC<Props> = ({
         if (el.srcObject === localP2pStream) el.srcObject = null;
       };
     }
+    return undefined;
   }, [localVideoTrack, localP2pStream, isCameraOn, isMinimized]);
 
   if (phase === 'IDLE' || !call) return null;

@@ -1895,7 +1895,7 @@ export const McqHub: React.FC<McqHubProps> = ({
             }}
             className={`flex-1 py-1.5 px-2 rounded-md font-bold text-[11px] transition-all cursor-pointer whitespace-nowrap truncate ${
               activeSubMode === 'OFFICIAL'
-                ? 'bg-blue-600 text-white shadow-2xs'
+                ? 'bg-teal-600 text-white shadow-2xs'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -1949,7 +1949,7 @@ export const McqHub: React.FC<McqHubProps> = ({
             }}
             className={`w-8 h-8 rounded-lg flex items-center justify-center active:scale-95 transition-all shrink-0 cursor-pointer border ${
               showOfficialControls
-                ? 'bg-blue-600 border-blue-600 text-white'
+                ? 'bg-teal-600 border-teal-600 text-white'
                 : isDarkMode
                 ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
                 : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1967,7 +1967,7 @@ export const McqHub: React.FC<McqHubProps> = ({
             onClick={toggleSound}
             className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
               soundOn
-                ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-400'
+                ? 'bg-teal-50 border-teal-200 text-teal-700 dark:bg-teal-950/50 dark:border-teal-800 dark:text-teal-400'
                 : isDarkMode
                 ? 'border-slate-700 bg-slate-800 text-slate-400'
                 : 'bg-slate-100 border-slate-200 text-slate-400'
@@ -2051,8 +2051,8 @@ export const McqHub: React.FC<McqHubProps> = ({
                   }}
                   className={`h-7 px-2 rounded-lg border flex items-center gap-1 font-bold text-[11px] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                     isDarkMode
-                      ? 'bg-slate-800 border-blue-500/40 text-blue-300'
-                      : 'bg-blue-50 border-blue-200 text-blue-800'
+                      ? 'bg-slate-800 border-teal-500/40 text-teal-300'
+                      : 'bg-teal-50 border-teal-200 text-teal-800'
                   }`}
                   title="Class Drawer kholen"
                 >
@@ -2073,7 +2073,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                         }}
                         className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
                           officialBoardFilter === bOpt
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-teal-600 text-white'
                             : isDarkMode
                             ? 'text-slate-400 hover:text-white'
                             : 'text-slate-600 hover:text-slate-900'
@@ -2103,7 +2103,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                       }}
                       className={`h-7 px-2 rounded-lg text-[10px] font-bold border transition cursor-pointer shrink-0 whitespace-nowrap ${
                         mixOn
-                          ? 'bg-indigo-600 border-indigo-600 text-white'
+                          ? 'bg-teal-600 border-teal-600 text-white'
                           : isDarkMode
                           ? 'bg-slate-800 border-slate-700 text-slate-300'
                           : 'bg-slate-100 border-slate-200 text-slate-700'
@@ -2159,7 +2159,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                   onClick={toggleSound}
                   className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
                     soundOn
-                      ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/50 dark:border-indigo-800 dark:text-indigo-400'
+                      ? 'bg-teal-50 border-teal-200 text-teal-700 dark:bg-teal-950/50 dark:border-teal-800 dark:text-teal-400'
                       : 'bg-slate-100 border-slate-200 text-slate-400 dark:bg-slate-800 dark:border-slate-700'
                   }`}
                   title={soundOn ? 'Sound Mute' : 'Sound On'}
@@ -2239,7 +2239,7 @@ export const McqHub: React.FC<McqHubProps> = ({
           {/* Slim 2px Progress Bar */}
           <div className="w-full bg-slate-200 dark:bg-slate-800 h-1 rounded-full overflow-hidden">
             <div
-              className="bg-blue-600 h-full transition-all duration-300 rounded-full"
+              className="bg-teal-600 h-full transition-all duration-300 rounded-full"
               style={{
                 width: `${
                   totalOfficialCount > 0
@@ -2253,7 +2253,7 @@ export const McqHub: React.FC<McqHubProps> = ({
           {/* If No MCQs Exist for this Class */}
           {totalOfficialCount === 0 ? (
             <div
-              className={`flex flex-col items-center justify-center text-center p-8 rounded-3xl border transition-all ${
+              className={`flex flex-col items-center justify-center text-center p-5 rounded-2xl border transition-all ${
                 isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
               }`}
             >
@@ -2281,7 +2281,7 @@ export const McqHub: React.FC<McqHubProps> = ({
             <div ref={reviewContainerRef} className="flex flex-col gap-3 pb-28 animate-in fade-in duration-150">
               {/* Review All Header Card */}
               <div
-                className={`p-3.5 sm:p-4 rounded-2xl border transition-all ${
+                className={`p-2.5 sm:p-3 rounded-xl border transition-all ${
                   isDarkMode ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900 shadow-2xs'
                 }`}
               >
@@ -2349,7 +2349,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                     onClick={() => setReviewFilter('ALL')}
                     className={`shrink-0 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       reviewFilter === 'ALL'
-                        ? 'bg-blue-600 text-white shadow-2xs'
+                        ? 'bg-teal-600 text-white shadow-2xs'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                     }`}
                   >
@@ -2409,7 +2409,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                     <div
                       key={idx}
                       id={`review-q-${idx}`}
-                      className={`p-3.5 sm:p-4 rounded-2xl border transition-all ${
+                      className={`p-2.5 sm:p-3 rounded-xl border transition-all ${
                         isCorrect
                           ? 'border-emerald-300/80 dark:border-emerald-900/60 bg-emerald-50/25 dark:bg-emerald-950/15'
                           : isWrong
@@ -2422,7 +2422,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                       {/* Question Item Header */}
                       <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-100 dark:border-slate-800">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="px-2 py-0.5 rounded-md text-xs font-black bg-blue-600 text-white">
+                          <span className="px-2 py-0.5 rounded-md text-xs font-black bg-teal-600 text-white">
                             Q {idx + 1}
                           </span>
                           {q.subject && (
@@ -2454,7 +2454,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                             handleJumpToOfficialQ(idx);
                             setShowReviewAll(false);
                           }}
-                          className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 shrink-0 cursor-pointer"
+                          className="text-[11px] font-bold text-teal-700 dark:text-teal-400 hover:underline flex items-center gap-1 shrink-0 cursor-pointer"
                           title="Is prashna par quiz me jayein"
                         >
                           <span>Quiz me Kholein</span>
@@ -2529,8 +2529,8 @@ export const McqHub: React.FC<McqHubProps> = ({
 
                       {/* Explanation */}
                       {q.explanation && (
-                        <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/50 text-xs text-blue-950 dark:text-blue-200 leading-relaxed">
-                          <strong className="font-bold flex items-center gap-1 text-blue-700 dark:text-blue-400 mb-1">
+                        <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-900/50 text-xs text-teal-950 dark:text-teal-200 leading-relaxed">
+                          <strong className="font-bold flex items-center gap-1 text-teal-700 dark:text-teal-400 mb-1">
                             <Sparkles size={12} /> व्याख्या (Explanation):
                           </strong>
                           <div
@@ -2574,7 +2574,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowReviewAll(false)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold active:scale-95 transition-all cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold active:scale-95 transition-all cursor-pointer"
                 >
                   <span>Quiz me</span>
                   <ChevronRight size={13} />
@@ -2589,7 +2589,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                   id="mcq-question-card"
                   onTouchStart={handleOfficialTouchStart}
                   onTouchEnd={handleOfficialTouchEnd}
-                  className={`flex flex-col p-3.5 sm:p-4 rounded-2xl border transition-all shadow-2xs ${
+                  className={`flex flex-col p-2.5 sm:p-3 rounded-xl border transition-all shadow-2xs ${
                     isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
                   }`}
                 >
@@ -2603,7 +2603,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                               ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
                               : officialSecondsLeft <= 10 && !progress.answers[currentQIndex]
                               ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700'
-                              : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                              : 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
                           }`}
                         >
                           <Timer size={13} className={officialSecondsLeft <= 5 && !progress.answers[currentQIndex] ? 'animate-spin' : ''} />
@@ -2639,7 +2639,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                               ? 'bg-rose-500 animate-pulse'
                               : officialSecondsLeft <= 10
                               ? 'bg-amber-500'
-                              : 'bg-blue-600'
+                              : 'bg-teal-600'
                           }`}
                           style={{
                             width: `${Math.max(0, Math.min(100, (officialSecondsLeft / officialMaxSeconds) * 100))}%`,
@@ -2652,7 +2652,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                   {/* Question metadata header */}
                   <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded-md text-[11px] font-black bg-blue-600 text-white">
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-black bg-teal-600 text-white">
                         Q{currentQIndex + 1}
                       </span>
                       {currentQ.topic && (
@@ -2854,7 +2854,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                   <button
                     type="button"
                     onClick={handleNextOfficialQ}
-                    className="flex items-center gap-1 px-3 sm:px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs transition-all cursor-pointer active:scale-95 shrink-0"
+                    className="flex items-center gap-1 px-3 sm:px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black shadow-xs transition-all cursor-pointer active:scale-95 shrink-0"
                     title={currentQIndex === maxIndex ? 'Antim Prashna / Submit check' : 'Agla Prashna (Next)'}
                   >
                     <span>{currentQIndex === maxIndex ? 'Finish' : 'Next'}</span>
@@ -2865,7 +2865,7 @@ export const McqHub: React.FC<McqHubProps> = ({
 
               {/* Completion Milestone Card */}
               {isCompleted && (
-                <div className="p-5 rounded-3xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-xl flex flex-col items-center text-center gap-3">
+                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-xl flex flex-col items-center text-center gap-3">
                   <Trophy size={48} className="text-amber-200 animate-bounce" />
                   <div>
                     <h3 className="text-xl font-black">बधाई हो! आज के MCQs पूरे हुए!</h3>
@@ -2979,7 +2979,7 @@ export const McqHub: React.FC<McqHubProps> = ({
               </div>
             ) : visibleBattles.length === 0 ? (
               <div
-                className={`p-8 text-center rounded-3xl border flex flex-col items-center gap-3 ${
+                className={`p-5 text-center rounded-2xl border flex flex-col items-center gap-3 ${
                   isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
                 }`}
               >
@@ -3008,7 +3008,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                 <div className="flex flex-col gap-2">
                   <div
                     id="battle-active-card"
-                    className={`flex flex-col p-3.5 sm:p-4 rounded-2xl border transition-all shadow-2xs ${
+                    className={`flex flex-col p-2.5 sm:p-3 rounded-xl border transition-all shadow-2xs ${
                       isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
                     }`}
                   >
@@ -3090,7 +3090,7 @@ export const McqHub: React.FC<McqHubProps> = ({
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {currentBattleItem.classLevel && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
                             Class {currentBattleItem.classLevel}
                           </span>
                         )}
@@ -3140,7 +3140,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                             key={optIdx}
                             disabled={hasAnswered}
                             onClick={() => handleAnswerBattle(currentBattleItem.id, optIdx, currentBattleItem.correctAnswer)}
-                            className={`flex items-center gap-2.5 p-2.5 sm:p-3 rounded-2xl border text-left transition-all active:scale-[0.99] cursor-pointer ${optClass}`}
+                            className={`flex items-center gap-2.5 p-2 sm:p-2.5 rounded-xl border text-left transition-all active:scale-[0.99] cursor-pointer ${optClass}`}
                           >
                             <span
                               className={`w-6 h-6 rounded-lg flex items-center justify-center font-black text-xs shrink-0 ${badgeClass}`}
@@ -3246,7 +3246,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                   <div
                     key={`battle-feed-${battle.id}-${bIndex}`}
                     id={`battle-card-${battle.id}`}
-                    className={`flex flex-col p-4 sm:p-5 rounded-3xl border transition-all ${
+                    className={`flex flex-col p-4 sm:p-3.5 rounded-2xl border transition-all ${
                       isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
                     }`}
                   >
@@ -3278,7 +3278,7 @@ export const McqHub: React.FC<McqHubProps> = ({
 
                       <div className="flex items-center gap-1.5 shrink-0">
                         {battle.classLevel && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
                             Class {battle.classLevel}
                           </span>
                         )}
@@ -3328,7 +3328,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                             key={optIdx}
                             disabled={hasAnswered}
                             onClick={() => handleAnswerBattle(battle.id, optIdx, battle.correctAnswer)}
-                            className={`flex items-center gap-2.5 p-2.5 sm:p-3 rounded-2xl border text-left transition-all active:scale-[0.99] cursor-pointer ${optClass}`}
+                            className={`flex items-center gap-2.5 p-2 sm:p-2.5 rounded-xl border text-left transition-all active:scale-[0.99] cursor-pointer ${optClass}`}
                           >
                             <span
                               className={`w-6 h-6 rounded-lg flex items-center justify-center font-black text-xs shrink-0 ${badgeClass}`}
@@ -3410,7 +3410,7 @@ export const McqHub: React.FC<McqHubProps> = ({
               {/* ── Battle End Score Card (Antim Parinam / Summary) ── */}
               {battleAttemptedCount > 0 && (
                 <div
-                  className={`p-5 rounded-3xl border text-center transition-all ${
+                  className={`p-3.5 rounded-2xl border text-center transition-all ${
                     isDarkMode ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-md'
                   }`}
                 >
@@ -3425,17 +3425,17 @@ export const McqHub: React.FC<McqHubProps> = ({
                   </p>
 
                   <div className="grid grid-cols-3 gap-2 max-w-sm mx-auto mb-3">
-                    <div className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                    <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
                       <div className="text-[10px] font-bold text-slate-500 uppercase">Kiye Gaye</div>
                       <div className="text-base font-black text-slate-900 dark:text-white">
                         {battleAttemptedCount} / {visibleBattles.length}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
+                    <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800">
                       <div className="text-[10px] font-bold text-emerald-600 uppercase">Sahi</div>
                       <div className="text-base font-black text-emerald-600">{battleCorrectCount}</div>
                     </div>
-                    <div className="p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800">
+                    <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800">
                       <div className="text-[10px] font-bold text-rose-600 uppercase">Galat</div>
                       <div className="text-base font-black text-rose-600">{battleWrongCount}</div>
                     </div>
@@ -3460,12 +3460,12 @@ export const McqHub: React.FC<McqHubProps> = ({
       {secondChanceModal && secondChanceModal.isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-in fade-in duration-200">
           <div
-            className={`max-w-md w-full rounded-3xl p-6 border shadow-2xl flex flex-col gap-4 text-center transform transition-all animate-in zoom-in-95 ${
+            className={`max-w-md w-full rounded-2xl p-4 border shadow-2xl flex flex-col gap-4 text-center transform transition-all animate-in zoom-in-95 ${
               isDarkMode ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
             {/* Top Graphic / Badge */}
-            <div className="mx-auto w-16 h-16 rounded-3xl bg-gradient-to-tr from-amber-500 via-orange-500 to-amber-600 flex items-center justify-center text-white shadow-xl shadow-orange-500/30">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 via-orange-500 to-amber-600 flex items-center justify-center text-white shadow-xl shadow-orange-500/30">
               <Sparkles size={32} className="animate-pulse" />
             </div>
 
@@ -3539,14 +3539,14 @@ export const McqHub: React.FC<McqHubProps> = ({
       {showQuestionGrid && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
           <div
-            className={`max-w-md w-full rounded-3xl p-5 border flex flex-col max-h-[85vh] shadow-2xl ${
+            className={`max-w-md w-full rounded-2xl p-4 border flex flex-col max-h-[85vh] shadow-2xl ${
               isDarkMode ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="font-black text-base flex items-center gap-1.5">
-                  <LayoutGrid size={18} className="text-blue-600" />
+                  <LayoutGrid size={18} className="text-teal-700" />
                   <span>Question Navigator ({totalOfficialCount} MCQs)</span>
                 </h3>
                 <p className="text-xs text-slate-500">Kisi bhi prashna par direct jump karein (30s timer ke sath)</p>
@@ -3591,7 +3591,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Skip Ho Gaya
               </span>
               <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Current
+                <span className="w-2.5 h-2.5 rounded-full bg-teal-600" /> Current
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-700" /> Baaki
@@ -3614,7 +3614,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                 }
 
                 if (isCurrent) {
-                  btnBg += ' ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-slate-900';
+                  btnBg += ' ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-slate-900';
                 }
 
                 return (
@@ -3673,7 +3673,7 @@ export const McqHub: React.FC<McqHubProps> = ({
       {showBattleGrid && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
           <div
-            className={`max-w-md w-full rounded-3xl p-5 border flex flex-col max-h-[85vh] shadow-2xl ${
+            className={`max-w-md w-full rounded-2xl p-4 border flex flex-col max-h-[85vh] shadow-2xl ${
               isDarkMode ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
@@ -3782,7 +3782,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                   setShowBattleGrid(false);
                   handleBattleSubmitClick();
                 }}
-                className="px-3.5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs rounded-xl cursor-pointer active:scale-95 flex items-center gap-1.5 shadow-sm"
+                className="px-3.5 py-2 bg-gradient-to-r from-purple-600 to-teal-600 hover:from-purple-700 hover:to-teal-700 text-white font-bold text-xs rounded-xl cursor-pointer active:scale-95 flex items-center gap-1.5 shadow-sm"
               >
                 <CheckCircle2 size={13} />
                 <span>Submit Battle ({battleAttemptedCount}/{visibleBattles.length})</span>
@@ -3805,7 +3805,7 @@ export const McqHub: React.FC<McqHubProps> = ({
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in">
           <div
-            className={`max-w-lg w-full rounded-3xl p-5 border flex flex-col max-h-[90vh] shadow-2xl overflow-hidden ${
+            className={`max-w-lg w-full rounded-2xl p-4 border flex flex-col max-h-[90vh] shadow-2xl overflow-hidden ${
               isDarkMode ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
@@ -4007,7 +4007,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                 <div
                   className={`p-2 rounded-xl shrink-0 ${
                     activeSubMode === 'OFFICIAL'
-                      ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
+                      ? 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-400'
                       : 'bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400'
                   }`}
                 >
@@ -4024,7 +4024,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                     <span
                       className={`text-[11px] font-black px-2 py-0.2 rounded-md truncate ${
                         activeSubMode === 'OFFICIAL'
-                          ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300'
+                          ? 'bg-teal-100 text-teal-700 dark:bg-teal-900/60 dark:text-teal-300'
                           : 'bg-purple-100 text-purple-700 dark:bg-purple-900/60 dark:text-purple-300'
                       }`}
                     >
@@ -4118,7 +4118,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                     className={`w-full p-3 rounded-2xl border flex items-center justify-between transition-all cursor-pointer text-left ${
                       isSelected
                         ? activeSubMode === 'OFFICIAL'
-                          ? 'bg-blue-500/10 border-blue-500 text-blue-700 dark:text-blue-300 shadow-xs ring-1 ring-blue-500/50'
+                          ? 'bg-teal-500/10 border-teal-500 text-teal-700 dark:text-teal-300 shadow-xs ring-1 ring-teal-500/50'
                           : 'bg-purple-500/10 border-purple-500 text-purple-700 dark:text-purple-300 shadow-xs ring-1 ring-purple-500/50'
                         : isDarkMode
                         ? 'bg-slate-800/50 border-slate-800 text-slate-200 hover:bg-slate-800'
@@ -4130,7 +4130,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                         className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs ${
                           isSelected
                             ? activeSubMode === 'OFFICIAL'
-                              ? 'bg-blue-600 text-white shadow-xs'
+                              ? 'bg-teal-600 text-white shadow-xs'
                               : 'bg-purple-600 text-white shadow-xs'
                             : isDarkMode
                             ? 'bg-slate-800 text-slate-300 border border-slate-700'
@@ -4164,7 +4164,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                       <div
                         className={`flex items-center gap-1 font-black text-xs px-2.5 py-1 rounded-lg ${
                           activeSubMode === 'OFFICIAL'
-                            ? 'bg-blue-600 text-white shadow-xs'
+                            ? 'bg-teal-600 text-white shadow-xs'
                             : 'bg-purple-600 text-white shadow-xs'
                         }`}
                       >
@@ -4195,7 +4195,7 @@ export const McqHub: React.FC<McqHubProps> = ({
                 onClick={() => setShowClassDrawer(false)}
                 className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeSubMode === 'OFFICIAL'
-                    ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white shadow-xs'
                     : 'bg-purple-600 hover:bg-purple-700 text-white shadow-xs'
                 }`}
               >

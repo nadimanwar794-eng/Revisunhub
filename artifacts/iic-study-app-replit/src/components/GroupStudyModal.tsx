@@ -165,7 +165,7 @@ const StudyRoomSetupProgress = ({ currentStep }: { currentStep: 1 | 2 | 3 }) => 
             key={label}
             className={`flex min-w-0 items-center gap-2 rounded-xl px-2 py-2 ${
               isCurrent
-                ? 'bg-indigo-500/15 text-white ring-1 ring-indigo-400/40'
+                ? 'bg-teal-500/15 text-white ring-1 ring-teal-400/40'
                 : isComplete
                 ? 'text-emerald-300'
                 : 'text-slate-500'
@@ -174,7 +174,7 @@ const StudyRoomSetupProgress = ({ currentStep }: { currentStep: 1 | 2 | 3 }) => 
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-black ${
                 isCurrent
-                  ? 'border-indigo-300 bg-indigo-500 text-white'
+                  ? 'border-teal-300 bg-teal-500 text-white'
                   : isComplete
                   ? 'border-emerald-400/50 bg-emerald-400/10 text-emerald-300'
                   : 'border-slate-700 bg-slate-900 text-slate-500'
@@ -1554,7 +1554,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
                 sourceType: 'CURATED',
                 emoji: '🎯',
                 tag: '🎯 Chapter',
-                badgeColor: 'bg-cyan-900/60 text-cyan-300 border-cyan-700/50',
+                badgeColor: 'bg-emerald-900/60 text-emerald-300 border-emerald-700/50',
                 questions: qs,
               });
             }
@@ -1567,7 +1567,7 @@ export const GroupStudyModal: React.FC<GroupStudyModalProps> = ({
           const typeLabel = isHw ? 'Homework' : 'Notes';
           const badgeColor = isHw
             ? 'bg-emerald-900/60 text-emerald-300 border-emerald-700/50'
-            : 'bg-cyan-900/60 text-cyan-300 border-cyan-700/50';
+            : 'bg-emerald-900/60 text-emerald-300 border-emerald-700/50';
 
           sets.push({
             id: l.id,
@@ -3794,7 +3794,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
     );
   }, [activeRooms, roomSearchQuery]);
 
-  const brandColor = tierTheme?.primary || '#6366f1';
+  const brandColor = '#0d9488';
 
   const formatSeconds = (sec: number) => {
     if (typeof sec !== 'number' || isNaN(sec) || !isFinite(sec) || sec < 0) return '00:00';
@@ -3920,10 +3920,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
             ? 'bg-black border-zinc-800 text-white'
             : roomTheme === 'white'
             ? 'bg-slate-50 border-slate-300 text-slate-900'
-            : 'bg-slate-900 border-slate-700/70 text-slate-100'
+            : 'bg-zinc-900 border-zinc-700/80 text-zinc-100'
         } shadow-2xl flex flex-col overflow-hidden transition-colors duration-200`}
         style={{
-          boxShadow: `0 25px 50px -12px ${brandColor}33`,
+          boxShadow: `0 25px 50px -12px rgba(0,0,0,0.45)`,
         }}
       >
         {/* ── TOP NAV BAR ── */}
@@ -3932,7 +3932,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
             ? 'bg-zinc-950 border-zinc-800 text-white'
             : roomTheme === 'white'
             ? 'bg-white border-slate-200 text-slate-900'
-            : 'bg-slate-950/90 border-slate-800 text-slate-100'
+            : 'bg-zinc-950/95 border-zinc-800 text-zinc-100'
         }`}>
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 pr-1 shrink-0">
             <div
@@ -3953,7 +3953,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black border shrink-0 ${
                       currentRoom.mcqType === 'REVISION_HUB'
                         ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
-                        : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                     }`}
                   >
                     {currentRoom.mcqType === 'REVISION_HUB'
@@ -4001,7 +4001,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   <button
                     type="button"
                     onClick={() => toggleRoomTheme('blue')}
-                    className={`w-5 h-5 rounded-full bg-indigo-600 transition-transform cursor-pointer ${roomTheme === 'blue' ? 'ring-2 ring-white scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
+                    className={`w-5 h-5 rounded-full bg-teal-600 transition-transform cursor-pointer ${roomTheme === 'blue' ? 'ring-2 ring-white scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
                     title="Blue Theme (Indigo Slate)"
                   />
                   <button
@@ -4013,7 +4013,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   <button
                     type="button"
                     onClick={() => toggleRoomTheme('white')}
-                    className={`w-5 h-5 rounded-full bg-white border border-slate-400 transition-transform cursor-pointer ${roomTheme === 'white' ? 'ring-2 ring-indigo-600 scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
+                    className={`w-5 h-5 rounded-full bg-white border border-slate-400 transition-transform cursor-pointer ${roomTheme === 'white' ? 'ring-2 ring-teal-600 scale-110 shadow-sm' : 'opacity-60 hover:opacity-100'}`}
                     title="White Theme (Clean Day White)"
                   />
                 </div>
@@ -4128,9 +4128,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
             {/* Banner with Tier Quotas */}
             <div
-              className="rounded-2xl p-5 relative overflow-hidden border border-indigo-500/30 shadow-lg"
+              className="rounded-2xl p-4 relative overflow-hidden border border-zinc-700/80 shadow-md"
               style={{
-                background: `linear-gradient(135deg, ${brandColor}22, #0f172a 80%)`,
+                background: roomTheme === 'black' ? '#09090b' : '#18181b',
               }}
             >
               <div className="relative z-10 max-w-2xl">
@@ -4142,7 +4142,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         : userTier === 'ULTRA'
                         ? 'bg-purple-500/20 text-purple-300 border-purple-400/40'
                         : userTier === 'BASIC'
-                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40'
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
                         : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                     }`}
                   >
@@ -4162,7 +4162,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   <button
                     type="button"
                     onClick={() => setShowRulesGuideModal(true)}
-                    className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-500/30 flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
+                    className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-teal-500/20 text-teal-300 border border-teal-500/40 hover:bg-teal-500/30 flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
                   >
                     <BookOpen size={11} className="text-amber-400" />
                     <span>📖 Room Rules & Capacity (100 Users & Limits)</span>
@@ -4258,7 +4258,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           setJoinNameInput(e.target.value);
                           setJoinCodeError('');
                         }}
-                        className="w-full bg-slate-900 border border-slate-700 focus:border-indigo-400 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none transition"
+                        className="w-full bg-slate-900 border border-slate-700 focus:border-teal-400 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none transition"
                         maxLength={30}
                       />
                     </div>
@@ -4317,7 +4317,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     placeholder="Search by Room Code, Name, Subject or Host..."
                     value={roomSearchQuery}
                     onChange={(e) => setRoomSearchQuery(e.target.value)}
-                    className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-indigo-500 transition"
+                    className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-500 transition"
                   />
                   {roomSearchQuery && (
                     <button
@@ -4338,7 +4338,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     const modeBadge =
                       room.mcqType === 'REVISION_HUB'
                         ? { label: '⚡ MCQ +', bg: 'bg-purple-500/20 text-purple-300 border-purple-500/40' }
-                        : { label: '🎯 MCQ', bg: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' };
+                        : { label: '🎯 MCQ', bg: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' };
 
                     const expiry = room.expiresAt || (room.createdAt + (room.durationMinutes || 30) * 60 * 1000);
                     const remainingMin = Math.max(0, Math.ceil((expiry - Date.now()) / (60 * 1000)));
@@ -4403,7 +4403,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             </div>
                           </div>
 
-                          <h4 className="font-black text-sm text-white group-hover:text-indigo-300 transition line-clamp-1">
+                          <h4 className="font-black text-sm text-white group-hover:text-teal-300 transition line-clamp-1">
                             {room.name}
                           </h4>
                           <p className="text-[11px] text-slate-400 mb-2">
@@ -4518,7 +4518,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 </div>
               ) : (
                 <div className="rounded-2xl border border-dashed border-slate-700 p-8 text-center bg-slate-900/50">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center mx-auto mb-3 text-indigo-400">
+                  <div className="w-12 h-12 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-center justify-center mx-auto mb-3 text-teal-400">
                     <Trophy size={24} />
                   </div>
                   <h4 className="text-base font-black text-white mb-1">
@@ -4611,12 +4611,12 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         }}
                         className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
                           showMobileHostControls
-                            ? 'bg-indigo-500/20 text-indigo-300 border-indigo-500/50 shadow-sm'
+                            ? 'bg-teal-500/20 text-teal-300 border-teal-500/50 shadow-sm'
                             : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
                         }`}
                         title="Per Question Timer aur Host Settings"
                       >
-                        <Settings size={12} className="text-indigo-400 shrink-0" />
+                        <Settings size={12} className="text-teal-400 shrink-0" />
                         <span>Host Settings ⚙️</span>
                       </button>
 
@@ -4626,20 +4626,20 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         onClick={() => setShowQuestionPalette((prev) => !prev)}
                         className={`h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-black border transition cursor-pointer flex items-center gap-1 shrink-0 ${
                           showQuestionPalette
-                            ? 'bg-indigo-600 text-white border-indigo-400 shadow-sm'
+                            ? 'bg-teal-600 text-white border-teal-400 shadow-sm'
                             : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
                         }`}
                         title="Question Grid kholein ya band karein"
                       >
-                        <LayoutGrid size={12} className="text-indigo-400 shrink-0" />
+                        <LayoutGrid size={12} className="text-teal-400 shrink-0" />
                         <span>Sawal Grid ({Object.keys(localBattleStats.answers).length}/{currentRoom.liveMcq?.totalQuestions || currentRoom.liveMcq?.questions?.length || 0})</span>
                       </button>
                     </div>
 
                     {/* Right Side: Live Pulse Badge */}
                     <div className="flex items-center gap-1 shrink-0 ml-auto pl-1">
-                      <span className="font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-500/40 px-2 py-0.5 rounded-md text-[10px] font-black flex items-center gap-1 shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping shrink-0" /> Live
+                      <span className="font-mono text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 px-2 py-0.5 rounded-md text-[10px] font-black flex items-center gap-1 shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping shrink-0" /> Live
                       </span>
                     </div>
                   </div>
@@ -4647,7 +4647,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               ) : (
                 <>
                   {/* Top Banner: Host Controls & Room Status */}
-                  <div className="mb-4 p-3.5 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/70 to-slate-900 border border-indigo-500/30 text-white">
+                  <div className="mb-4 p-3.5 rounded-2xl bg-gradient-to-r from-slate-900 via-teal-950/70 to-slate-900 border border-teal-500/30 text-white">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
                         <span className="relative flex h-2.5 w-2.5">
@@ -4666,7 +4666,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             onClick={() => handleSwitchMcqType('PROJECTOR_MODE')}
                             className={`px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer transition ${
                               currentRoom.mcqType === 'PROJECTOR_MODE' || currentRoom.mcqType === 'MCQ_PRACTICE'
-                                ? 'bg-cyan-500 text-slate-950 shadow-sm'
+                                ? 'bg-emerald-500 text-slate-950 shadow-sm'
                                 : 'bg-slate-800 text-slate-300 hover:text-white'
                             }`}
                             title="Ek Lesson ke Pure MCQs (Notes, Lucent & Homework)"
@@ -4735,7 +4735,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           type="button"
                           onClick={() => handleSendAppInviteNotification(currentRoom)}
                           disabled={sendingInviteNotif || inviteNotifSent}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-md active:scale-95 transition cursor-pointer shrink-0 disabled:opacity-80"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-teal-600 to-purple-600 hover:from-teal-500 hover:to-purple-500 text-white text-xs font-black shadow-md active:scale-95 transition cursor-pointer shrink-0 disabled:opacity-80"
                           title="Class ke sabhi doston ko direct App Push Notification bhejein (WhatsApp ki zaroorat nahi)"
                         >
                           <Radio size={13} className={sendingInviteNotif ? "animate-spin text-amber-300" : inviteNotifSent ? "text-emerald-300" : "text-amber-300"} />
@@ -4829,9 +4829,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
               {/* Collapsible Host Settings during active MCQ */}
               {isMcqRunning && isHost && showMobileHostControls && (
-                <div className="mb-3 p-3 rounded-2xl bg-slate-900 border border-indigo-500/40 text-white text-xs space-y-2 animate-in slide-in-from-top duration-150">
+                <div className="mb-3 p-3 rounded-2xl bg-slate-900 border border-teal-500/40 text-white text-xs space-y-2 animate-in slide-in-from-top duration-150">
                   <div className="flex items-center justify-between">
-                    <span className="text-indigo-400 font-black flex items-center gap-1">
+                    <span className="text-teal-400 font-black flex items-center gap-1">
                       <Settings size={13} /> Host Battle Controls:
                     </span>
                     <button onClick={() => setShowMobileHostControls(false)} className="text-slate-400 hover:text-white text-[11px] cursor-pointer">✕ Close</button>
@@ -4918,7 +4918,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       onClick={() => setActiveTab('MCQ')}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                         activeTab === 'MCQ'
-                          ? 'bg-indigo-600 text-white shadow'
+                          ? 'bg-teal-600 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -4930,7 +4930,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       onClick={() => setActiveTab('LEADERBOARD')}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                         activeTab === 'LEADERBOARD'
-                          ? 'bg-indigo-600 text-white shadow'
+                          ? 'bg-teal-600 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -4942,7 +4942,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       onClick={() => setActiveTab('MEMBERS')}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
                         activeTab === 'MEMBERS'
-                          ? 'bg-indigo-600 text-white shadow'
+                          ? 'bg-teal-600 text-white shadow'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -4985,10 +4985,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
                       {isHost ? (
                         <div className="space-y-4 w-full max-w-3xl mx-auto pt-2 text-left">
-                          <div className="rounded-2xl border border-indigo-400/25 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/30 p-4 sm:p-5 shadow-xl">
+                          <div className="rounded-2xl border border-teal-400/25 bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/30 p-4 sm:p-5 shadow-xl">
                             <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
                               <div>
-                                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-indigo-300">Assessment builder · Step 02</p>
+                                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-teal-300">Assessment builder · Step 02</p>
                                 <h4 className="text-lg sm:text-xl font-black text-white tracking-tight mt-1">Exam question set tayyar karein</h4>
                                 <p className="text-xs text-slate-400 mt-1">Mode aur syllabus chunein, phir questions ko set karke test launch ya schedule karein.</p>
                               </div>
@@ -5006,17 +5006,17 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             <button
                               type="button"
                               onClick={() => setActiveSetupDrawer('ASSESSMENT_MODE')}
-                              className="p-2.5 sm:p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 hover:border-cyan-400/60 transition cursor-pointer text-left flex flex-col justify-between gap-2 shadow-md active:scale-[0.98]"
+                              className="p-2.5 sm:p-3 rounded-2xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 hover:border-emerald-400/60 transition cursor-pointer text-left flex flex-col justify-between gap-2 shadow-md active:scale-[0.98]"
                             >
                               <div className="flex items-center justify-between w-full">
                                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-base shrink-0 ${
                                   currentRoom.mcqType === 'REVISION_HUB'
                                     ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                    : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                                 }`}>
                                   {currentRoom.mcqType === 'REVISION_HUB' ? '⚡' : '🎯'}
                                 </div>
-                                <div className="flex items-center gap-0.5 text-slate-400 group-hover:text-cyan-300">
+                                <div className="flex items-center gap-0.5 text-slate-400 group-hover:text-emerald-300">
                                   <span className="text-[9px] font-bold text-slate-500 hidden sm:inline">Badlein</span>
                                   <ChevronRight size={13} />
                                 </div>
@@ -5026,7 +5026,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 <p className="text-xs font-black text-white truncate mt-0.5">
                                   {currentRoom.mcqType === 'REVISION_HUB' ? '⚡ MCQ + Mode (100 Qs)' : '🎯 MCQ Mode (Variable)'}
                                 </p>
-                                <p className="text-[10px] text-cyan-400/90 truncate mt-0.5">
+                                <p className="text-[10px] text-emerald-400/90 truncate mt-0.5">
                                   {currentRoom.mcqType === 'REVISION_HUB' ? '1 Lesson • Revision Hub Result' : 'Multi-Subject & Multi-Lesson'}
                                 </p>
                               </div>
@@ -5042,7 +5042,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center text-base shrink-0 ${
                                   battleDomain === 'COMPETITION'
                                     ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                    : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                                    : 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
                                 }`}>
                                   {battleDomain === 'COMPETITION' ? '🏆' : '📚'}
                                 </div>
@@ -5250,7 +5250,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           </div>
 
                           {/* 5. Launch or Schedule Action Section (Last Step after choosing questions) */}
-                          <div className="space-y-3.5 p-4 rounded-2xl bg-slate-900/80 border border-indigo-400/20 shadow-lg">
+                          <div className="space-y-3.5 p-4 rounded-2xl bg-slate-900/80 border border-teal-400/20 shadow-lg">
                             {/* Toggle between Launch Now vs Schedule */}
                             <div className="p-1 rounded-2xl bg-slate-950 border border-slate-800 grid grid-cols-2 gap-1">
                               <button
@@ -5258,7 +5258,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 onClick={() => setLobbyActionTab('LAUNCH')}
                                 className={`py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
                                   lobbyActionTab === 'LAUNCH'
-                                    ? 'bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-md'
+                                    ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-md'
                                     : 'text-slate-400 hover:text-white'
                                 }`}
                               >
@@ -5337,7 +5337,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                   availableBattleSets.length === 0
                                     ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                                     : currentRoom.mcqType === 'REVISION_HUB'
-                                    ? 'bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white shadow-purple-900/30'
+                                    ? 'bg-gradient-to-r from-purple-500 to-teal-600 hover:from-purple-400 hover:to-teal-500 text-white shadow-purple-900/30'
                                     : 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-amber-900/30'
                                 }`}
                               >
@@ -5445,7 +5445,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           {/* Kitne User Aaye Hain (Count Banner) */}
                           <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
                             <div className="flex items-center gap-2.5">
-                              <div className="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-black">
+                              <div className="w-9 h-9 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center font-black">
                                 <Users size={18} />
                               </div>
                               <div>
@@ -5493,7 +5493,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     key={m.id || `m_${idx}`}
                                     className={`p-2.5 rounded-xl border flex items-center justify-between text-xs transition ${
                                       isSelf
-                                        ? 'bg-indigo-950/40 border-indigo-500/40'
+                                        ? 'bg-teal-950/40 border-teal-500/40'
                                         : 'bg-slate-800/60 border-slate-700/60'
                                     }`}
                                   >
@@ -5509,14 +5509,14 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         <p className="font-bold text-slate-200 truncate text-xs flex items-center gap-1.5">
                                           <span>{m.name || 'Student'}</span>
                                           {isSelf && (
-                                            <span className="text-[10px] text-indigo-400 font-black">(Aap)</span>
+                                            <span className="text-[10px] text-teal-400 font-black">(Aap)</span>
                                           )}
                                         </p>
                                         <div className="flex items-center gap-2 mt-0.5">
                                           <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold text-[9px] border border-amber-500/30">
                                             Lvl {m.level || 1}
                                           </span>
-                                          <span className="text-[10px] text-indigo-300 font-semibold">
+                                          <span className="text-[10px] text-teal-300 font-semibold">
                                             ⭐ {m.xp ?? m.totalXp ?? 0} XP
                                           </span>
                                           {(m.roomXp || 0) > 0 && (
@@ -5589,7 +5589,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           className={`flex-1 flex flex-col justify-between space-y-3.5 ${
                             isAntiCheatActive ? 'select-none' : ''
                           } ${
-                            isProjector ? 'p-2 sm:p-4 rounded-3xl bg-slate-950 border-2 border-cyan-500/40' : ''
+                            isProjector ? 'p-2 sm:p-4 rounded-3xl bg-slate-950 border-2 border-emerald-500/40' : ''
                           }`}
                         >
                           {/* ── EARLY SUBMITTED STATE: Waiting for Room Timer to Complete ── */}
@@ -5633,13 +5633,13 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 </div>
                                 <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-center">
                                   <span className="block text-[10px] font-bold text-slate-400">Accuracy</span>
-                                  <span className="text-lg font-black text-cyan-300">
+                                  <span className="text-lg font-black text-emerald-300">
                                     {Math.round(((savedMyScore?.correctCount ?? localBattleStats.correctCount) / Math.max(totalQuestions, 1)) * 100)}%
                                   </span>
                                 </div>
                                 <div className="p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-center">
                                   <span className="block text-[10px] font-bold text-slate-400">Kul Attempt</span>
-                                  <span className="text-lg font-black text-indigo-300">
+                                  <span className="text-lg font-black text-teal-300">
                                     {savedMyScore?.totalAnswered ?? localBattleStats.totalAnswered}
                                   </span>
                                 </div>
@@ -5670,7 +5670,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               {/* Progress & Countdown Header */}
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-300">
-                                  <span className={isProjector ? 'text-sm font-black text-cyan-300 shrink-0' : 'shrink-0'}>
+                                  <span className={isProjector ? 'text-sm font-black text-emerald-300 shrink-0' : 'shrink-0'}>
                                     Q {qIdx + 1}/{totalQuestions}
                                     {isHost && isRevision && (
                                       <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-500/30 text-purple-300 border border-purple-500/50">
@@ -5729,8 +5729,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                             onClick={() => setShowQuestionPalette((prev) => !prev)}
                                             className={`px-2.5 py-1 rounded-xl text-xs font-black border transition cursor-pointer flex items-center gap-1 ${
                                               showQuestionPalette
-                                                ? 'bg-indigo-600 text-white border-indigo-400 shadow'
-                                                : 'bg-slate-800/90 hover:bg-slate-700 text-indigo-300 border-indigo-500/40'
+                                                ? 'bg-teal-600 text-white border-teal-400 shadow'
+                                                : 'bg-slate-800/90 hover:bg-slate-700 text-teal-300 border-teal-500/40'
                                             }`}
                                             title="Sawal Grid kholein ya band karein"
                                           >
@@ -5743,7 +5743,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         <button
                                           type="button"
                                           onClick={() => setShowSubmitConfirmModal(true)}
-                                          className="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs transition cursor-pointer shadow flex items-center gap-1"
+                                          className="px-2.5 py-1 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs transition cursor-pointer shadow flex items-center gap-1"
                                         >
                                           <CheckCircle2 size={13} /> Submit
                                         </button>
@@ -5761,8 +5761,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                             onClick={() => setShowQuestionPalette((prev) => !prev)}
                                             className={`px-2.5 py-1 rounded-xl text-xs font-black border transition cursor-pointer flex items-center gap-1 ${
                                               showQuestionPalette
-                                                ? 'bg-indigo-600 text-white border-indigo-400 shadow'
-                                                : 'bg-slate-800/90 hover:bg-slate-700 text-indigo-300 border-indigo-500/40'
+                                                ? 'bg-teal-600 text-white border-teal-400 shadow'
+                                                : 'bg-slate-800/90 hover:bg-slate-700 text-teal-300 border-teal-500/40'
                                             }`}
                                             title="Sawal Grid kholein ya band karein"
                                           >
@@ -5796,7 +5796,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     />
                                   ) : isSelfPaced ? (
                                     <div
-                                      className="h-full bg-gradient-to-r from-emerald-500 to-indigo-500 transition-all duration-500"
+                                      className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500"
                                       style={{
                                         width: `${Math.min(100, Math.max(5, (answeredQuestionsCount / totalQuestions) * 100))}%`,
                                       }}
@@ -5814,10 +5814,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
                               {/* ── QUESTION PALETTE / GRID (OPENS VIA BUTTON, CLOSED BY DEFAULT) ── */}
                               {showQuestionPalette && (
-                                <div className="rounded-2xl bg-slate-900/95 border border-indigo-500/50 p-3 space-y-2 shadow-2xl animate-in slide-in-from-top duration-200">
+                                <div className="rounded-2xl bg-slate-900/95 border border-teal-500/50 p-3 space-y-2 shadow-2xl animate-in slide-in-from-top duration-200">
                                   <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-1.5">
-                                      <LayoutGrid size={14} className="text-indigo-400" />
+                                      <LayoutGrid size={14} className="text-teal-400" />
                                       <span className="text-xs font-black text-white">
                                         Question Palette (Sawal Grid)
                                       </span>
@@ -5829,7 +5829,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       <div className="flex items-center gap-2 text-[10px] text-slate-400 hidden sm:flex">
                                         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Done</span>
                                         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Skipped</span>
-                                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-indigo-500" /> Current</span>
+                                        <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-teal-500" /> Current</span>
                                         <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-slate-700" /> Left</span>
                                       </div>
                                       <button
@@ -5859,7 +5859,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                           }}
                                           className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl text-xs font-black transition flex items-center justify-center cursor-pointer select-none ${
                                             isCurrent
-                                              ? 'bg-indigo-600 text-white ring-2 ring-indigo-300 ring-offset-2 ring-offset-slate-950 scale-105 shadow-md z-10'
+                                              ? 'bg-teal-600 text-white ring-2 ring-teal-300 ring-offset-2 ring-offset-slate-950 scale-105 shadow-md z-10'
                                               : isLockedSkipped
                                               ? 'bg-rose-900/70 text-rose-200 border border-rose-500/60'
                                               : isAnswered
@@ -5949,7 +5949,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 <div
                                   className={`rounded-2xl p-4 sm:p-5 shadow-xl transition-all ${
                                     isProjector
-                                      ? 'bg-slate-900 border border-cyan-500/50'
+                                      ? 'bg-slate-900 border border-emerald-500/50'
                                       : 'bg-slate-800/90 border border-slate-700'
                                   }`}
                                 >
@@ -5958,7 +5958,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       <span
                                         className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
                                           isProjector
-                                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                             : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                                         }`}
                                       >
@@ -6008,7 +6008,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                       showTypeBadge={isHost}
                                       questionClassName={
                                         isProjector
-                                          ? 'text-lg sm:text-2xl font-black text-cyan-50 leading-relaxed'
+                                          ? 'text-lg sm:text-2xl font-black text-emerald-50 leading-relaxed'
                                           : 'text-base sm:text-lg font-bold text-white leading-relaxed'
                                       }
                                     />
@@ -6019,15 +6019,15 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                   {q.options.map((opt, optIdx) => {
                                     let btnStyle = isProjector
-                                      ? 'bg-slate-900/90 border-slate-700 text-white hover:border-cyan-400 text-base sm:text-lg'
+                                      ? 'bg-slate-900/90 border-slate-700 text-white hover:border-emerald-400 text-base sm:text-lg'
                                       : 'bg-slate-800/70 border-slate-700 text-slate-200 hover:bg-slate-700 text-xs md:text-sm';
 
                                     if (isCurrentQLockedSkip && !isReveal) {
                                       btnStyle = 'bg-slate-900/40 border-rose-500/30 text-slate-500 opacity-60';
                                     } else if (activeSelectedOption === optIdx) {
                                       btnStyle = isProjector
-                                        ? 'bg-cyan-600/50 border-cyan-400 text-white ring-2 ring-cyan-400'
-                                        : 'bg-indigo-600/40 border-indigo-400 text-white ring-2 ring-indigo-400';
+                                        ? 'bg-emerald-600/50 border-emerald-400 text-white ring-2 ring-emerald-400'
+                                        : 'bg-teal-600/40 border-teal-400 text-white ring-2 ring-teal-400';
                                     }
 
                                     // Only show answer colors if reveal is active!
@@ -6050,7 +6050,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         <span
                                           className={`w-7 h-7 rounded-lg flex items-center justify-center font-black shrink-0 mt-0.5 sm:mt-0 ${
                                             isProjector
-                                              ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40 text-sm'
+                                              ? 'bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-sm'
                                               : 'bg-slate-950/70 text-slate-300 text-xs'
                                           }`}
                                         >
@@ -6133,13 +6133,13 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                   style={{ touchAction: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}
                                   className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl border font-bold text-xs sm:text-sm flex items-center justify-center gap-2 select-none cursor-pointer transition-colors ${
                                     isHoldingReveal
-                                      ? 'bg-indigo-600/30 border-indigo-400 text-indigo-100 ring-2 ring-indigo-400/40'
-                                      : 'bg-slate-900 border-indigo-500/40 text-indigo-200 hover:bg-slate-800'
+                                      ? 'bg-teal-600/30 border-teal-400 text-teal-100 ring-2 ring-teal-400/40'
+                                      : 'bg-slate-900 border-teal-500/40 text-teal-200 hover:bg-slate-800'
                                   }`}
                                 >
                                   {isHoldingReveal ? (
                                     <>
-                                      <Eye size={16} className="text-indigo-300 shrink-0" />
+                                      <Eye size={16} className="text-teal-300 shrink-0" />
                                       <span className="truncate">
                                         Sawal Dikh Raha Hai — Padh Kar Option A / B / C / D Chunein
                                       </span>
@@ -6184,14 +6184,14 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         onClick={() => setShowQuestionPalette((prev) => !prev)}
                                         className={`px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl border text-xs font-black flex items-center gap-1.5 transition active:scale-95 cursor-pointer shrink-0 ${
                                           showQuestionPalette
-                                            ? 'bg-indigo-600 text-white border-indigo-400 shadow-md'
-                                            : 'bg-indigo-950/40 hover:bg-indigo-900/50 text-indigo-300 border-indigo-500/40'
+                                            ? 'bg-teal-600 text-white border-teal-400 shadow-md'
+                                            : 'bg-teal-950/40 hover:bg-teal-900/50 text-teal-300 border-teal-500/40'
                                         }`}
                                         title="Sawal Grid kholein ya band karein"
                                       >
                                         <LayoutGrid size={15} />
                                         <span className="hidden sm:inline">Sawal Grid</span>
-                                        <span className="px-1.5 py-0.5 rounded-full bg-indigo-500/30 text-[10px] font-black text-white">
+                                        <span className="px-1.5 py-0.5 rounded-full bg-teal-500/30 text-[10px] font-black text-white">
                                           {answeredQuestionsCount}/{totalQuestions}
                                         </span>
                                       </button>
@@ -6209,7 +6209,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     <button
                                       type="button"
                                       onClick={handleNextMcqQuestion}
-                                      className="px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs shadow-lg active:scale-95 transition flex items-center gap-1 cursor-pointer shrink-0"
+                                      className="px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs shadow-lg active:scale-95 transition flex items-center gap-1 cursor-pointer shrink-0"
                                     >
                                       {qIdx + 1 >= totalQuestions ? (
                                         <>Podium 🏆</>
@@ -6235,7 +6235,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         setPaceResetCounter((c) => c + 1);
                                         setHasPaceAlertTriggered(false);
                                       }}
-                                      className="px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl border border-indigo-500 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-600 text-xs font-black text-white flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-lg shadow-indigo-600/30 shrink-0"
+                                      className="px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl border border-teal-500 bg-gradient-to-r from-teal-600 to-teal-500 hover:from-teal-500 hover:to-teal-600 text-xs font-black text-white flex items-center gap-1 transition active:scale-95 cursor-pointer shadow-lg shadow-teal-600/30 shrink-0"
                                     >
                                       <span>Agla</span> <ChevronRight size={16} />
                                     </button>
@@ -6310,8 +6310,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
                         {/* Staggered Syncing Queue Banner */}
                         {isSubmittingBatch && (
-                          <div className="p-3.5 rounded-2xl bg-indigo-950/80 border border-indigo-500/40 text-center space-y-2 animate-in fade-in duration-200">
-                            <div className="flex items-center justify-center gap-2 text-indigo-300 font-bold text-xs">
+                          <div className="p-3.5 rounded-2xl bg-teal-950/80 border border-teal-500/40 text-center space-y-2 animate-in fade-in duration-200">
+                            <div className="flex items-center justify-center gap-2 text-teal-300 font-bold text-xs">
                               <span className="animate-spin text-sm">⏳</span>
                               <span>
                                 Sabhi participants ka result queue mein sync ho raha hai... (Aapka Slot: {batchSyncSecondsRemaining}s)
@@ -6319,7 +6319,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             </div>
                             <div className="w-full max-w-xs mx-auto bg-slate-800 rounded-full h-1.5 overflow-hidden">
                               <div
-                                className="bg-gradient-to-r from-indigo-500 to-emerald-400 h-1.5 rounded-full transition-all duration-1000"
+                                className="bg-gradient-to-r from-teal-500 to-emerald-400 h-1.5 rounded-full transition-all duration-1000"
                                 style={{ width: `${Math.max(15, 100 - batchSyncSecondsRemaining * 8)}%` }}
                               />
                             </div>
@@ -6373,7 +6373,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         {myScore && (
                           <div className="bg-slate-800/80 border border-slate-700 rounded-2xl p-4 max-w-xl mx-auto text-left space-y-3">
                             <div className="flex items-center justify-between">
-                              <h4 className="text-xs font-black uppercase text-indigo-300 tracking-wider flex items-center gap-1.5">
+                              <h4 className="text-xs font-black uppercase text-teal-300 tracking-wider flex items-center gap-1.5">
                                 <Medal size={14} className="text-amber-400" /> Aapka Performance Card
                               </h4>
                               <span className="text-xs font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
@@ -6396,12 +6396,12 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               </div>
                               <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800">
                                 <span className="block text-[10px] text-slate-400 font-bold">Accuracy</span>
-                                <span className="text-base font-black text-cyan-400">
+                                <span className="text-base font-black text-emerald-400">
                                   {myAccuracy}%
                                 </span>
                               </div>
-                              <div className="p-2.5 rounded-xl bg-indigo-950/60 border border-indigo-500/40">
-                                <span className="block text-[10px] text-indigo-300 font-bold">Room XP</span>
+                              <div className="p-2.5 rounded-xl bg-teal-950/60 border border-teal-500/40">
+                                <span className="block text-[10px] text-teal-300 font-bold">Room XP</span>
                                 <span className="text-base font-black text-white">
                                   +{myScore.userXp || 0}
                                 </span>
@@ -6614,7 +6614,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               <button
                                 type="button"
                                 onClick={() => setShowDetailedMarksheet(true)}
-                                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition cursor-pointer mt-2"
+                                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-teal-600 hover:from-purple-500 hover:to-teal-500 text-white text-xs font-black flex items-center justify-center gap-2 shadow-lg transition cursor-pointer mt-2"
                               >
                                 <span>📑</span>
                                 <span>Revision Hub Pura Marksheet Card Kholein (Solutions, Weak Topics & Audio)</span>
@@ -6642,7 +6642,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                   <div
                                     key={uid ? `score_${uid}_${idx}` : `score_${idx}`}
                                     className={`grid grid-cols-12 gap-1 p-2 text-xs items-center ${
-                                      isCurrentUser ? 'bg-indigo-950/40 font-black text-white' : 'text-slate-300'
+                                      isCurrentUser ? 'bg-teal-950/40 font-black text-white' : 'text-slate-300'
                                     }`}
                                   >
                                     <div className="col-span-2 font-black">
@@ -6650,7 +6650,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                     </div>
                                     <div className="col-span-5 truncate flex items-center gap-1.5">
                                       <span className="truncate">{data.name}</span>
-                                      {isCurrentUser && <span className="text-[9px] text-indigo-400 font-bold">(Aap)</span>}
+                                      {isCurrentUser && <span className="text-[9px] text-teal-400 font-bold">(Aap)</span>}
                                     </div>
                                     <div className="col-span-2 text-center font-bold text-emerald-400">
                                       {data.correctCount || 0}/{totalQ}
@@ -6678,7 +6678,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                   onClick={() => setReviewFilter('ALL')}
                                   className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
                                     reviewFilter === 'ALL'
-                                      ? 'bg-indigo-600 text-white shadow'
+                                      ? 'bg-teal-600 text-white shadow'
                                       : 'bg-slate-800 text-slate-400 hover:text-white'
                                   }`}
                                 >
@@ -6779,7 +6779,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         </div>
                                       </div>
 
-                                      <span className="text-[10px] font-bold text-indigo-400 shrink-0 mt-1">
+                                      <span className="text-[10px] font-bold text-teal-400 shrink-0 mt-1">
                                         {isExpanded ? 'Chhupayein' : 'Dekhein'}
                                       </span>
                                     </div>
@@ -6842,7 +6842,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                         </div>
 
                                         {questionItem.explanation && (
-                                          <div className="p-2.5 rounded-lg bg-indigo-950/40 border border-indigo-500/30 text-indigo-200 text-[11px] leading-relaxed">
+                                          <div className="p-2.5 rounded-lg bg-teal-950/40 border border-teal-500/30 text-teal-200 text-[11px] leading-relaxed">
                                             <b>Vishleshan (Explanation):</b> {questionItem.explanation}
                                           </div>
                                         )}
@@ -6878,8 +6878,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             </div>
                           ) : (
                             <div className="w-full space-y-2.5">
-                              <div className="p-3.5 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 text-center space-y-1">
-                                <p className="text-xs font-bold text-indigo-300 flex items-center justify-center gap-1.5">
+                              <div className="p-3.5 rounded-2xl bg-teal-950/40 border border-teal-500/30 text-center space-y-1">
+                                <p className="text-xs font-bold text-teal-300 flex items-center justify-center gap-1.5">
                                   <Clock size={14} className="text-amber-400" /> Host agla MCQ session isi room me shuru karenge to aap dobara attempt kar sakenge!
                                 </p>
                                 <p className="text-[11px] text-slate-400">
@@ -6890,7 +6890,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 <button
                                   type="button"
                                   onClick={() => setActiveTab('CHAT')}
-                                  className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs active:scale-95 transition cursor-pointer flex items-center gap-1.5"
+                                  className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs active:scale-95 transition cursor-pointer flex items-center gap-1.5"
                                 >
                                   <MessageSquare size={14} /> Classroom Chat & Doubts Me Jayein
                                 </button>
@@ -6920,7 +6920,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             key={uid ? `tab_score_${uid}_${idx}` : `tab_score_${idx}`}
                             className={`flex items-center justify-between p-3 rounded-xl border ${
                               uid === user?.id
-                                ? 'bg-indigo-950/50 border-indigo-500/50'
+                                ? 'bg-teal-950/50 border-teal-500/50'
                                 : 'bg-slate-800/70 border-slate-700/80'
                             }`}
                           >
@@ -6983,7 +6983,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             <div className="flex items-center gap-1.5">
                               <span className="text-xs font-black text-white">{m.name}</span>
                               {m.isHost && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-teal-500/20 text-teal-300 border border-teal-500/40">
                                   Host
                                 </span>
                               )}
@@ -6992,7 +6992,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold text-[9px] border border-amber-500/30">
                                 Lvl {m.level || 1}
                               </span>
-                              <span className="text-[10px] text-indigo-300 font-semibold">
+                              <span className="text-[10px] text-teal-300 font-semibold">
                                 ⭐ {m.xp ?? m.totalXp ?? 0} XP
                               </span>
                               {(m.roomXp || 0) > 0 && (
@@ -7051,10 +7051,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   title={isDiscussionCollapsed ? "Live Discussion kholne ke liye tap karein" : "Live Discussion hide/niche karne ke liye tap karein"}
                 >
                 <div className="flex items-center gap-1.5 sm:gap-2">
-                  <MessageSquare size={14} className="text-indigo-400 shrink-0" />
+                  <MessageSquare size={14} className="text-teal-400 shrink-0" />
                   <span className="text-xs font-black text-white whitespace-nowrap">Live Discussion</span>
                   {isDiscussionCollapsed ? (
-                    <span className="text-[10px] text-indigo-300 font-bold bg-indigo-950/70 border border-indigo-500/30 px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap">
+                    <span className="text-[10px] text-teal-300 font-bold bg-teal-950/70 border border-teal-500/30 px-2 py-0.5 rounded-full flex items-center gap-1 whitespace-nowrap">
                       Tap to Chat ▴
                     </span>
                   ) : (
@@ -7105,7 +7105,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     }}
                     className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer whitespace-nowrap ${
                       isDiscussionCollapsed
-                        ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm'
+                        ? 'bg-teal-600 hover:bg-teal-500 text-white shadow-sm'
                         : 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700'
                     }`}
                     title={isDiscussionCollapsed ? "Live Discussion Kholein (Bara Karein)" : "Live Discussion Chhupayein (Niche Bhejein)"}
@@ -7153,10 +7153,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         return (
                           <div key={msg?.id ? `msg_${msg.id}_${msgIdx}` : `msg_${msgKey}_${msgIdx}`} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} space-y-0.5`}>
                             <div className="flex items-center gap-1.5 px-1">
-                              <span className="w-4 h-4 rounded-full bg-slate-800 text-indigo-300 font-bold text-[9px] flex items-center justify-center shrink-0">
+                              <span className="w-4 h-4 rounded-full bg-slate-800 text-teal-300 font-bold text-[9px] flex items-center justify-center shrink-0">
                                 {displayName.charAt(0).toUpperCase()}
                               </span>
-                              <span className={`text-[11px] font-black ${isMe ? 'text-indigo-300' : 'text-slate-200'}`}>
+                              <span className={`text-[11px] font-black ${isMe ? 'text-teal-300' : 'text-slate-200'}`}>
                                 {displayName}
                               </span>
                               {isHostSender && (
@@ -7175,7 +7175,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 isDoubt
                                   ? 'bg-amber-950/60 border border-amber-500/50 text-amber-100'
                                   : isMe
-                                  ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white'
+                                  ? 'bg-gradient-to-r from-teal-600 to-teal-500 text-white'
                                   : 'bg-slate-800/90 border border-slate-700/80 text-slate-100'
                               }`}
                             >
@@ -7215,7 +7215,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   <button
                     type="submit"
                     disabled={!chatMessage.trim()}
-                    className="w-8 h-8 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center disabled:opacity-40 transition shrink-0 cursor-pointer"
+                    className="w-8 h-8 rounded-xl bg-teal-600 hover:bg-teal-500 text-white flex items-center justify-center disabled:opacity-40 transition shrink-0 cursor-pointer"
                   >
                     <Send size={13} />
                   </button>
@@ -7232,7 +7232,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
         <div className="fixed inset-0 z-[10002] md:hidden flex flex-col bg-slate-950/98 animate-in slide-in-from-bottom duration-200">
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-900">
             <div className="flex items-center gap-2">
-              <MessageSquare size={16} className="text-indigo-400" />
+              <MessageSquare size={16} className="text-teal-400" />
               <span className="font-black text-sm text-white">Live Discussion & Doubts</span>
             </div>
             <div className="flex items-center gap-2">
@@ -7293,10 +7293,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   return (
                     <div key={msg?.id ? `msg_${msg.id}_${msgIdx}` : `msg_${msgKey}_${msgIdx}`} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} space-y-0.5`}>
                       <div className="flex items-center gap-1.5 px-1">
-                        <span className="w-4 h-4 rounded-full bg-slate-800 text-indigo-300 font-bold text-[9px] flex items-center justify-center shrink-0">
+                        <span className="w-4 h-4 rounded-full bg-slate-800 text-teal-300 font-bold text-[9px] flex items-center justify-center shrink-0">
                           {displayName.charAt(0).toUpperCase()}
                         </span>
-                        <span className={`text-[10px] font-black ${isMe ? 'text-indigo-300' : 'text-slate-200'}`}>
+                        <span className={`text-[10px] font-black ${isMe ? 'text-teal-300' : 'text-slate-200'}`}>
                           {displayName}
                         </span>
                         {isHostSender && (
@@ -7315,7 +7315,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           isDoubt
                             ? 'bg-amber-950/50 border border-amber-500/40 text-amber-200'
                             : isMe
-                            ? 'bg-indigo-600 text-white'
+                            ? 'bg-teal-600 text-white'
                             : 'bg-slate-800 text-slate-200'
                         }`}
                       >
@@ -7355,7 +7355,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
             <button
               type="submit"
               disabled={!chatMessage.trim()}
-              className="w-9 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center disabled:opacity-40 transition shrink-0 cursor-pointer"
+              className="w-9 h-9 rounded-xl bg-teal-600 hover:bg-teal-500 text-white flex items-center justify-center disabled:opacity-40 transition shrink-0 cursor-pointer"
             >
               <Send size={14} />
             </button>
@@ -7366,14 +7366,14 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
       {/* ── CREATE ROOM MODAL (Mandatory Password & MCQ Mode Selection) ── */}
       {showCreateModal && (
         <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-black/90 animate-in zoom-in-95 duration-150">
-          <div className="w-full max-w-4xl bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/70 border border-indigo-400/25 rounded-[28px] p-4 sm:p-6 shadow-[0_28px_100px_rgba(0,0,0,0.65)] space-y-4 text-slate-100 max-h-[92vh] flex flex-col overflow-hidden">
+          <div className="w-full max-w-4xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950/70 border border-teal-400/25 rounded-[28px] p-4 sm:p-6 shadow-[0_28px_100px_rgba(0,0,0,0.65)] space-y-4 text-slate-100 max-h-[92vh] flex flex-col overflow-hidden">
             <div className="flex items-start justify-between gap-4 shrink-0">
               <div className="flex items-start gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 border border-indigo-400/25 text-indigo-300 flex items-center justify-center shrink-0">
+                <div className="w-11 h-11 rounded-2xl bg-teal-500/15 border border-teal-400/25 text-teal-300 flex items-center justify-center shrink-0">
                   <Trophy size={19} />
                 </div>
                 <div>
-                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-indigo-300">Assessment workspace · Step 01</p>
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-teal-300">Assessment workspace · Step 01</p>
                   <h3 className="text-lg sm:text-xl font-black text-white tracking-tight">Study Room tayyar karein</h3>
                   <p className="text-xs text-slate-400 mt-1">Room details set karein, phir lobby mein apna exam question set banayein.</p>
                 </div>
@@ -7398,7 +7398,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   placeholder="e.g. Mission Bihar SSC & Lucent MCQ Battle"
                   value={newRoomName}
                   onChange={(e) => setNewRoomName(e.target.value)}
-                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 transition"
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/15 transition"
                 />
               </div>
 
@@ -7416,7 +7416,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     placeholder="Khali chhodein ya secret password daalein (e.g. 1234)"
                     value={newRoomPassword}
                     onChange={(e) => setNewRoomPassword(e.target.value)}
-                    className="w-full bg-slate-950/80 border border-slate-700 focus:border-indigo-400 rounded-xl px-4 py-3 text-sm text-white outline-none pr-11 transition"
+                    className="w-full bg-slate-950/80 border border-slate-700 focus:border-teal-400 rounded-xl px-4 py-3 text-sm text-white outline-none pr-11 transition"
                   />
                   <button
                     type="button"
@@ -7432,7 +7432,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               </div>
 
               {/* Informational Card: MCQ Mode & Chapter Selection happens inside the Room Lobby */}
-              <div className="md:col-span-2 p-4 rounded-2xl bg-indigo-500/[0.07] border border-indigo-400/20 text-xs text-slate-200 flex items-start gap-3">
+              <div className="md:col-span-2 p-4 rounded-2xl bg-teal-500/[0.07] border border-teal-400/20 text-xs text-slate-200 flex items-start gap-3">
                 <span className="text-base shrink-0">💡</span>
                 <div className="space-y-1">
                   <p className="font-bold text-white text-xs">
@@ -7461,7 +7461,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 <select
                   value={newRoomDurationMinutes}
                   onChange={(e) => setNewRoomDurationMinutes(parseInt(e.target.value, 10))}
-                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-indigo-400 transition"
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-teal-400 transition"
                 >
                   {durationOptions.map((m) => (
                     <option key={`dur_opt_${m}`} value={m}>
@@ -7486,7 +7486,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 <select
                   value={newRoomMaxMembers}
                   onChange={(e) => setNewRoomMaxMembers(parseInt(e.target.value, 10))}
-                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-indigo-400 transition"
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-teal-400 transition"
                 >
                   {(isAdmin || userTier === 'ULTRA') && (
                     <option value={100}>🚀 100 Members (Mega Battle Room - Full Cohort / High Speed)</option>
@@ -7506,8 +7506,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               <div className="md:col-span-2">
                 <label className="block text-xs font-bold text-slate-300 mb-1 flex items-center justify-between">
                   <span>Room Theme / Color:</span>
-                  <span className="text-[10px] text-indigo-300 font-bold">
-                    {roomTheme === 'blue' ? '🔵 Midnight Blue' : roomTheme === 'black' ? '⚫ AMOLED Black' : '⚪ Clean White'}
+                  <span className="text-[10px] text-teal-300 font-bold">
+                    {roomTheme === 'blue' ? 'Teal Slate' : roomTheme === 'black' ? 'AMOLED Black' : 'Clean White'}
                   </span>
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -7516,7 +7516,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     onClick={() => toggleRoomTheme('blue')}
                     className={`py-2 px-3 rounded-xl border text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
                       roomTheme === 'blue'
-                        ? 'bg-indigo-600/30 border-indigo-400 text-white shadow-sm ring-1 ring-indigo-500'
+                        ? 'bg-teal-600/30 border-teal-400 text-white shadow-sm ring-1 ring-teal-500'
                         : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
                     }`}
                   >
@@ -7555,7 +7555,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       <Crown size={12} className="text-yellow-400" /> Unlimited Rooms (Admin Access)
                     </span>
                   ) : (
-                    <span className="text-indigo-300 font-bold">
+                    <span className="text-teal-300 font-bold">
                       {todayCreatedRoomsCount}/{maxRoomsPerDay} Used Today ({userTier} Plan)
                     </span>
                   )}
@@ -7610,7 +7610,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   <div>
                     <label className="block text-[11px] font-bold text-slate-300 mb-1 flex items-center justify-between">
                       <span className="flex items-center gap-1">👤 Aapka Naam (Optional)</span>
-                      <span className="text-[10px] text-cyan-400 font-medium">🌐 Sabhi Classes Allowed</span>
+                      <span className="text-[10px] text-emerald-400 font-medium">🌐 Sabhi Classes Allowed</span>
                     </label>
                     <input
                       type="text"
@@ -7684,7 +7684,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   </div>
                   <div className="flex justify-between text-slate-400">
                     <span>Subject:</span>
-                    <span className="text-indigo-300">{passwordModalRoom.subject}</span>
+                    <span className="text-teal-300">{passwordModalRoom.subject}</span>
                   </div>
                 </div>
 
@@ -7692,7 +7692,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 <div>
                   <label className="block text-[11px] font-bold text-slate-300 mb-1 flex items-center justify-between">
                     <span className="flex items-center gap-1">👤 Aapka Naam (Optional)</span>
-                    <span className="text-[10px] text-cyan-400 font-medium">🌐 Sabhi Classes Allowed</span>
+                    <span className="text-[10px] text-emerald-400 font-medium">🌐 Sabhi Classes Allowed</span>
                   </label>
                   <input
                     type="text"
@@ -7740,10 +7740,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
       {/* ── CHANGE DISPLAY NAME MODAL (Inside Study Room) ── */}
       {showChangeNameModal && (
         <div className="fixed inset-0 z-[10002] flex items-center justify-center p-4 bg-black/90 animate-in zoom-in-95 duration-150">
-          <div className="w-full max-w-sm bg-slate-900 border border-indigo-500/40 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100">
+          <div className="w-full max-w-sm bg-slate-900 border border-teal-500/40 rounded-3xl p-6 shadow-2xl space-y-4 text-slate-100">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center">
                   <User size={16} />
                 </div>
                 <div>
@@ -7769,7 +7769,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   placeholder="Apna naya naam yahan likhein..."
                   value={changeNameInputValue}
                   onChange={(e) => setChangeNameInputValue(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none focus:border-indigo-400"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none focus:border-teal-400"
                   maxLength={30}
                 />
               </div>
@@ -7801,7 +7801,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       return updated;
                     });
                   }}
-                  className="flex-1 py-2.5 rounded-xl font-black text-xs text-white bg-indigo-600 hover:bg-indigo-500 shadow-md active:scale-95 transition cursor-pointer disabled:opacity-50"
+                  className="flex-1 py-2.5 rounded-xl font-black text-xs text-white bg-teal-600 hover:bg-teal-500 shadow-md active:scale-95 transition cursor-pointer disabled:opacity-50"
                 >
                   ✓ Naam Save Karein
                 </button>
@@ -7848,7 +7848,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 <div className="flex items-center gap-2 text-slate-300">
                   <span>🆓</span> <b>Free User:</b> 2 Rooms per day (Max 30 min duration)
                 </div>
-                <div className="flex items-center gap-2 text-cyan-300">
+                <div className="flex items-center gap-2 text-emerald-300">
                   <span>⭐</span> <b>Basic User:</b> 3 Rooms per day (Max 1 Hour duration)
                 </div>
                 <div className="flex items-center gap-2 text-purple-300">
@@ -7882,10 +7882,10 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
       {/* ── ROOM RULES & CAPACITY GUIDE MODAL (100 Users & Simultaneous Rooms) ── */}
       {showRulesGuideModal && (
         <div className="fixed inset-0 z-[10002] flex items-center justify-center p-3 sm:p-4 bg-black/90 animate-in fade-in duration-150">
-          <div className="w-full max-w-xl bg-slate-900 border border-indigo-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-100 max-h-[90vh] flex flex-col">
+          <div className="w-full max-w-xl bg-slate-900 border border-teal-500/40 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 text-slate-100 max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center text-xl">
+                <div className="w-10 h-10 rounded-2xl bg-teal-500/20 text-teal-400 flex items-center justify-center text-xl">
                   📚
                 </div>
                 <div>
@@ -7911,8 +7911,8 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                   Realtime Database <b>100 Simultaneous Active Connections</b> support karta hai. Iska matlab hai ki aap alag-alag rooms me kul milakar 100 students ek sath bina kisi lag ke connect rakh sakte hain:
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
-                  <div className="p-2 rounded-xl bg-indigo-950/40 border border-indigo-500/30">
-                    <p className="font-black text-indigo-300">🚀 1 Mega Room</p>
+                  <div className="p-2 rounded-xl bg-teal-950/40 border border-teal-500/30">
+                    <p className="font-black text-teal-300">🚀 1 Mega Room</p>
                     <p className="text-[10px] text-slate-300 mt-0.5">1 Room × <b>100 Students</b><br />(Grand Mega Quiz)</p>
                   </div>
                   <div className="p-2 rounded-xl bg-emerald-950/40 border border-emerald-500/30">
@@ -7946,7 +7946,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
 
               {/* Section 3: Plan-Wise Creation Quotas */}
               <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2">
-                <div className="flex items-center gap-2 text-cyan-400 font-black text-xs">
+                <div className="flex items-center gap-2 text-emerald-400 font-black text-xs">
                   <Crown size={15} /> Plan Ke Hisaab Se Room Creation Limits
                 </div>
                 <div className="space-y-1.5 text-[11px]">
@@ -7954,9 +7954,9 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     <span className="text-slate-300">🆓 <b>Free User</b></span>
                     <span className="text-slate-400 font-bold">2 Rooms / Din • 30 Min Max • Up to 25 Members</span>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-cyan-950/30 border border-cyan-500/20">
-                    <span className="text-cyan-300">⭐ <b>Basic Plan</b></span>
-                    <span className="text-cyan-200 font-bold">3 Rooms / Din • 60 Min Max • Up to 50 Members</span>
+                  <div className="flex items-center justify-between p-2 rounded-lg bg-emerald-950/30 border border-emerald-500/20">
+                    <span className="text-emerald-300">⭐ <b>Basic Plan</b></span>
+                    <span className="text-emerald-200 font-bold">3 Rooms / Din • 60 Min Max • Up to 50 Members</span>
                   </div>
                   <div className="flex items-center justify-between p-2 rounded-lg bg-purple-950/30 border border-purple-500/20">
                     <span className="text-purple-300">👑 <b>Ultra VIP</b></span>
@@ -7973,7 +7973,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
             <button
               type="button"
               onClick={() => setShowRulesGuideModal(false)}
-              className="w-full py-2.5 rounded-xl font-black text-xs text-white bg-indigo-600 hover:bg-indigo-500 shadow-md active:scale-95 transition cursor-pointer shrink-0"
+              className="w-full py-2.5 rounded-xl font-black text-xs text-white bg-teal-600 hover:bg-teal-500 shadow-md active:scale-95 transition cursor-pointer shrink-0"
             >
               Samajh Gaya (Done)
             </button>
@@ -8085,7 +8085,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-mono text-[10px] font-black">
                               Q{qIdx + 1}
                             </span>
-                            <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 text-[10px] font-bold">
+                            <span className="px-2 py-0.5 rounded-md bg-teal-500/20 text-teal-300 text-[10px] font-bold">
                               {item.subject}
                             </span>
                             <span className="text-[10px] text-slate-400 truncate max-w-xs">
@@ -8176,7 +8176,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                 <span className="text-slate-500">🎓 Free:</span>
                 <span>Single Lesson Battle (Standard Test)</span>
               </div>
-              <div className="flex items-center gap-2 text-indigo-300 font-bold">
+              <div className="flex items-center gap-2 text-teal-300 font-bold">
                 <span>⭐ Basic:</span>
                 <span>Multiple Subjects + Multiple Chapters + Question Limits</span>
               </div>
@@ -8241,7 +8241,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center text-lg shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-500/20 border border-teal-500/30 text-teal-400 flex items-center justify-center text-lg shrink-0">
                   {activeSetupDrawer === 'ASSESSMENT_MODE' && '🎯'}
                   {activeSetupDrawer === 'SECTION' && '📚'}
                   {activeSetupDrawer === 'CLASS' && '🏫'}
@@ -8296,18 +8296,18 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     }}
                     className={`p-4 rounded-2xl border cursor-pointer transition flex items-start gap-3 ${
                       currentRoom?.mcqType !== 'REVISION_HUB'
-                        ? 'bg-cyan-600/25 border-cyan-400 text-white ring-1 ring-cyan-500 shadow-lg'
+                        ? 'bg-emerald-600/25 border-emerald-400 text-white ring-1 ring-emerald-500 shadow-lg'
                         : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:border-slate-700'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-xl shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-xl shrink-0">
                       🎯
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
                         <h4 className="text-sm font-black text-white">🎯 MCQ Mode</h4>
                         {currentRoom?.mcqType !== 'REVISION_HUB' && (
-                          <span className="px-2 py-0.5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black">
                             ✓ Active
                           </span>
                         )}
@@ -8379,18 +8379,18 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                     }}
                     className={`p-4 rounded-2xl border cursor-pointer transition flex items-start gap-3 ${
                       battleDomain === 'ACADEMIC'
-                        ? 'bg-cyan-600/25 border-cyan-400 text-white ring-1 ring-cyan-500 shadow-lg'
+                        ? 'bg-emerald-600/25 border-emerald-400 text-white ring-1 ring-emerald-500 shadow-lg'
                         : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:border-slate-700'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-xl shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-xl shrink-0">
                       📚
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
                         <h4 className="text-sm font-black text-white">📚 Academic Syllabus</h4>
                         {battleDomain === 'ACADEMIC' && (
-                          <span className="px-2 py-0.5 rounded-full bg-cyan-500 text-slate-950 text-[10px] font-black">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black">
                             ✓ Selected
                           </span>
                         )}
@@ -8482,7 +8482,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
                           battleClass === 'ALL'
-                            ? 'bg-cyan-500 text-slate-950 shadow-md ring-2 ring-cyan-300'
+                            ? 'bg-emerald-500 text-slate-950 shadow-md ring-2 ring-emerald-300'
                             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                         }`}
                       >
@@ -8498,7 +8498,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                           }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
                             battleClass === cls
-                              ? 'bg-cyan-500 text-slate-950 shadow-md ring-2 ring-cyan-300'
+                              ? 'bg-emerald-500 text-slate-950 shadow-md ring-2 ring-emerald-300'
                               : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                           }`}
                         >
@@ -8535,7 +8535,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             onClick={() => handleToggleBattleSubject('ALL')}
                             className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                               isBattleSubjectActive('ALL')
-                                ? 'bg-indigo-600 text-white font-black shadow'
+                                ? 'bg-teal-600 text-white font-black shadow'
                                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                             }`}
                           >
@@ -8550,7 +8550,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 onClick={() => handleToggleBattleSubject(sub)}
                                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
                                   isBattleSubjectActive(sub)
-                                    ? 'bg-indigo-600 text-white font-black shadow ring-1 ring-indigo-300'
+                                    ? 'bg-teal-600 text-white font-black shadow ring-1 ring-teal-300'
                                     : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                                 }`}
                               >
@@ -8575,7 +8575,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             onClick={() => setBattleCategory(cat)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
                               battleCategory === cat
-                                ? 'bg-cyan-500 text-slate-950 shadow-md'
+                                ? 'bg-emerald-500 text-slate-950 shadow-md'
                                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                             }`}
                           >
@@ -8594,7 +8594,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       value={battleSearch}
                       onChange={(e) => setBattleSearch(e.target.value)}
                       placeholder="🔍 Lesson ka naam ya chapter search karein..."
-                      className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                      className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                     />
                     {battleSearch && (
                       <button
@@ -8746,16 +8746,16 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                       </span>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-cyan-500/30 text-xs">
+                    <div className="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-emerald-500/30 text-xs">
                       <span className="font-bold text-slate-300 flex items-center gap-1.5">
-                        <span className="text-cyan-400 font-black">🎯 Multi-Lesson MCQ:</span>
+                        <span className="text-emerald-400 font-black">🎯 Multi-Lesson MCQ:</span>
                         <span>{selectedCuratedSets.length} Lessons Chune Gaye</span>
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={handleSelectAllBattleLessons}
-                          className="px-2.5 py-1 rounded-lg bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 font-bold hover:bg-cyan-600/50 cursor-pointer text-[10px]"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 font-bold hover:bg-emerald-600/50 cursor-pointer text-[10px]"
                         >
                           ✓ Sabhi Select
                         </button>
@@ -8786,7 +8786,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                               isSelected
                                 ? isRevision
                                   ? 'bg-purple-600/25 border-purple-400 text-white ring-1 ring-purple-500/50 shadow-md'
-                                  : 'bg-cyan-600/25 border-cyan-400 text-white ring-1 ring-cyan-500/50 shadow-md'
+                                  : 'bg-emerald-600/25 border-emerald-400 text-white ring-1 ring-emerald-500/50 shadow-md'
                                 : 'bg-slate-950/90 border-slate-800 text-slate-300 hover:border-slate-700'
                             }`}
                           >
@@ -8803,7 +8803,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                                 type="checkbox"
                                 checked={isSelected}
                                 onChange={() => {}}
-                                className="w-4 h-4 rounded text-cyan-500 focus:ring-cyan-400 bg-slate-900 border-slate-700 cursor-pointer shrink-0"
+                                className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-400 bg-slate-900 border-slate-700 cursor-pointer shrink-0"
                               />
                             )}
                             <span className="text-xl shrink-0">{set.emoji}</span>
@@ -8827,7 +8827,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
                             {isSelected && (
                               <CheckCircle2
                                 size={16}
-                                className={`shrink-0 ${isRevision ? 'text-purple-400' : 'text-cyan-400'}`}
+                                className={`shrink-0 ${isRevision ? 'text-purple-400' : 'text-emerald-400'}`}
                               />
                             )}
                           </div>
@@ -9098,7 +9098,7 @@ Aao dekhte hain kisme kitna hai dum! 🏆`;
               <button
                 type="button"
                 onClick={() => setActiveSetupDrawer(null)}
-                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-black text-xs text-white shadow-md active:scale-95 transition cursor-pointer"
+                className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 font-black text-xs text-white shadow-md active:scale-95 transition cursor-pointer"
               >
                 Theek Hai (Done)
               </button>
