@@ -118,7 +118,7 @@ import { recordCreditTx } from './utils/creditHistory';
 import { getCreditCost, getRequiredTier } from './utils/creditSystem';
 import { generateDailyChallengeQuestions, getChallengeDateKey, getChallengeWeekKey, isDailyChallenge20 } from './utils/challengeGenerator';
 import { BrainCircuit, Globe, LogOut, LayoutDashboard, BookOpen, Headphones, HelpCircle, Newspaper, KeyRound, Lock, X, ShieldCheck, FileText, UserPlus, EyeOff, WifiOff, Cloud, ArrowLeft, ExternalLink, ChevronRight } from 'lucide-react'; // eslint-disable-line @typescript-eslint/no-unused-vars
-import { SUPPORT_EMAIL, APP_VERSION, ADMIN_EMAIL } from './constants';
+import { SUPPORT_EMAIL, APP_VERSION, ADMIN_EMAIL, DEFAULT_APK_DOWNLOAD_URL } from './constants';
 import { CLASS_10_FAKE_LESSONS } from './constants/class10SeedLessons';
 import { StudentTab, PendingReward, MCQResult, SubscriptionHistoryEntry } from './types';
 import { PedroEngine } from './utils/engines/pedroEngine';
@@ -448,6 +448,8 @@ const App: React.FC = () => {
         appName: 'NSTA',
         appShortName: 'NSTA',
         aiName: 'NSTA AI',
+        apkDownloadUrl: DEFAULT_APK_DOWNLOAD_URL,
+        apkDownloadPopupEnabled: true,
         themeColor: '#3b82f6',
         customCSS: '',
         apiKeys: [],
@@ -1564,10 +1566,14 @@ const App: React.FC = () => {
       const unsubscribeSettings = subscribeToSettings((newSettings) => {
           if (newSettings) {
               setState(prev => {
-                  const mergedSettings = {...prev.settings, ...newSettings};
+                  const mergedSettings = {
+                      ...prev.settings,
+                      ...newSettings,
+                      apkDownloadUrl: (newSettings.apkDownloadUrl || '').trim() || prev.settings.apkDownloadUrl || DEFAULT_APK_DOWNLOAD_URL,
+                  };
                   const hasChanges = JSON.stringify(prev.settings) !== JSON.stringify(mergedSettings);
                   if (hasChanges) {
-                      localStorage.setItem('nst_system_settings', JSON.stringify(newSettings));
+                      localStorage.setItem('nst_system_settings', JSON.stringify(mergedSettings));
                       syncLoadingVideoToLocalStorage(mergedSettings);
                       return {...prev, settings: mergedSettings};
                   }

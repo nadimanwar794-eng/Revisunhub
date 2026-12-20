@@ -14,6 +14,7 @@ export const ADMIN_EMAIL = "nadiman0636indo@gmail.com";
 export const SUPPORT_EMAIL = "nadiman0636indo@gmail.com";
 export const DEVELOPER_INSTAGRAM = "thenadimanwarx";
 export const SUPPORT_INSTAGRAM_URL = "https://instagram.com/thenadimanwarx";
+export const DEFAULT_APK_DOWNLOAD_URL = "https://github.com/nadimanwar794-eng/Revisunhub/releases/latest/download/NSTA-latest.apk";
 
 export const DEFAULT_CONTENT_INFO_CONFIG = {
     freeNotes: {

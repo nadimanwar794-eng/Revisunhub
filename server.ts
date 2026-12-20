@@ -25,8 +25,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const execFileAsync = promisify(execFile);
 
-const PORT = Number(process.env.PORT) || 3000;
+function readArg(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) return process.argv[idx + 1];
+  const prefix = `${flag}=`;
+  const hit = process.argv.find((a) => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : undefined;
+}
+
+const PORT = Number(readArg('--port') || process.env.PORT) || 3000;
+const HOST = readArg('--host') || process.env.HOST || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[NSTA Server] Unhandled rejection:', reason);
+});
 
 const ALLOWED_ORIGINS = new Set(
   [
@@ -227,16 +240,21 @@ with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf
     let viteReadyPromise: Promise<any> | null = null;
     const getVite = () => {
       if (!viteReadyPromise) {
-        viteReadyPromise = import('vite').then(({ createServer: createViteServer }) =>
-          createViteServer({
-            configFile: path.resolve(__dirname, 'artifacts/iic-study-app-replit/vite.config.ts'),
-            server: {
-              middlewareMode: true,
-              hmr: false,
-            },
-            appType: 'spa',
-          })
-        );
+        viteReadyPromise = import('vite')
+          .then(({ createServer: createViteServer }) =>
+            createViteServer({
+              configFile: path.resolve(__dirname, 'artifacts/iic-study-app-replit/vite.config.ts'),
+              server: {
+                middlewareMode: true,
+                hmr: false,
+              },
+              appType: 'spa',
+            })
+          )
+          .catch((err) => {
+            viteReadyPromise = null;
+            throw err;
+          });
       }
       return viteReadyPromise;
     };
@@ -263,8 +281,13 @@ with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[NSTA Server] Running on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'dev'})`);
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`[NSTA Server] Running on http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'dev'})`);
+  });
+
+  server.on('error', (err: any) => {
+    console.error('[NSTA Server] Listen error:', err?.message || err);
+    process.exit(1);
   });
 }
 

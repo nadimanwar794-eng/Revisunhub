@@ -21,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { SystemSettings } from '../types';
+import { DEFAULT_APK_DOWNLOAD_URL } from '../constants';
 
 interface PublicWebsiteLandingProps {
   settings?: SystemSettings | null;
@@ -297,7 +298,16 @@ export const PublicWebsiteLanding: React.FC<PublicWebsiteLandingProps> = ({
   onTryDemoLogin,
 }) => {
   const appName = settings?.appName?.trim() || 'NSTA';
-  const apkUrl = settings?.apkDownloadUrl?.trim() || '';
+  const apkUrl = useMemo(() => {
+    const raw = (settings?.apkDownloadUrl || '').trim();
+    if (!raw) return DEFAULT_APK_DOWNLOAD_URL;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : DEFAULT_APK_DOWNLOAD_URL;
+    } catch {
+      return DEFAULT_APK_DOWNLOAD_URL;
+    }
+  }, [settings?.apkDownloadUrl]);
   const demoVideo = useMemo(
     () => resolveDemoVideo(settings?.websiteDemoVideoUrl),
     [settings?.websiteDemoVideoUrl],

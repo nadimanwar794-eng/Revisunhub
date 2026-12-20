@@ -8270,11 +8270,21 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
 
                               <div className="flex items-center justify-between gap-2 pt-1">
                                   <span className="text-[10px] text-indigo-700 font-medium">
-                                      Link khali rakhne par popup nahi dikhega.
+                                      {localSettings.apkDownloadUrl?.trim()
+                                          ? 'Public website par Save karte hi live update hoga.'
+                                          : 'Link khali rakhne par popup nahi dikhega.'}
                                   </span>
                                   <button
                                       type="button"
-                                      onClick={() => handleSaveSettings(localSettings)}
+                                      onClick={() => {
+                                          const cleaned = {
+                                              ...localSettings,
+                                              apkDownloadUrl: (localSettings.apkDownloadUrl || '').trim(),
+                                              websiteDemoVideoUrl: (localSettings.websiteDemoVideoUrl || '').trim(),
+                                          };
+                                          setLocalSettings(cleaned);
+                                          handleSaveSettings(cleaned);
+                                      }}
                                       disabled={isSettingsSaving}
                                       className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition-colors disabled:opacity-60"
                                   >

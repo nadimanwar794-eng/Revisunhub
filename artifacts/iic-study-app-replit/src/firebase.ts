@@ -24,6 +24,8 @@ import {
   sbSaveUniversalAnalysis,
   sbSaveAiInteraction,
   sbGetAllAiInteractions,
+  sbSavePublicWebsiteConfig,
+  sbGetPublicWebsiteConfig,
 } from "./supabase";
 
 // --- FIREBASE CONFIGURATION ---
@@ -2517,6 +2519,7 @@ export const saveSystemSettings = async (settings: any) => {
     const writes: Promise<any>[] = [
       set(ref(rtdb, 'system_settings'), sanitizedCore),
       setDoc(doc(db, "config", "system_settings"), sanitizedCore),
+      sbSavePublicWebsiteConfig(sanitizedCore),
     ];
 
     // ── homework: per-item documents (each can be large — HTML + MCQs) ───────
@@ -2597,9 +2600,19 @@ export const subscribeToSettings = (callback: (settings: any) => void) => {
   let latestOrder: string[] = [];
   let lucentEntriesConfirmed = false;
 
+  // ── Public website config (readable without Firebase login) ──────────────
+  let latestPublicConfig: any = null;
+  let unsubscribed = false;
+
   // ── Emit ─────────────────────────────────────────────────────────────────────
   const emit = () => {
-    if (latestCore == null) return;
+    if (unsubscribed) return;
+    if (latestCore == null) {
+      if (latestPublicConfig) {
+        callback({ ...latestPublicConfig });
+      }
+      return;
+    }
 
     // Prefer separately-loaded arrays; fall back to any embedded value in
     // latestCore for backward compat with data saved before this migration.
@@ -2613,6 +2626,21 @@ export const subscribeToSettings = (callback: (settings: any) => void) => {
       globalChallengeMcq:  latestGlobalChallengeMcq  ?? latestCore.globalChallengeMcq  ?? [],
     };
 
+    if (latestPublicConfig) {
+      if (!merged.apkDownloadUrl && latestPublicConfig.apkDownloadUrl) {
+        merged.apkDownloadUrl = latestPublicConfig.apkDownloadUrl;
+      }
+      if (!merged.websiteDemoVideoUrl && latestPublicConfig.websiteDemoVideoUrl) {
+        merged.websiteDemoVideoUrl = latestPublicConfig.websiteDemoVideoUrl;
+      }
+      if (typeof merged.websiteShowcaseEnabled !== 'boolean' && typeof latestPublicConfig.websiteShowcaseEnabled === 'boolean') {
+        merged.websiteShowcaseEnabled = latestPublicConfig.websiteShowcaseEnabled;
+      }
+      if (typeof merged.apkDownloadPopupEnabled !== 'boolean' && typeof latestPublicConfig.apkDownloadPopupEnabled === 'boolean') {
+        merged.apkDownloadPopupEnabled = latestPublicConfig.apkDownloadPopupEnabled;
+      }
+    }
+
     if (lucentEntriesConfirmed) {
       merged.lucentNotes = latestOrder.map(id => latestLucentMap[id]).filter(Boolean);
     }
@@ -2624,6 +2652,14 @@ export const subscribeToSettings = (callback: (settings: any) => void) => {
 
     callback(merged);
   };
+
+  sbGetPublicWebsiteConfig()
+    .then((pubCfg) => {
+      if (unsubscribed || !pubCfg) return;
+      latestPublicConfig = pubCfg;
+      emit();
+    })
+    .catch(() => {});
 
   // ── Core settings (Firestore primary, RTDB backup) ────────────────────────
   let coreFromFs = false;
@@ -2637,10 +2673,16 @@ export const subscribeToSettings = (callback: (settings: any) => void) => {
       console.warn('[firebase] unsubCoreFs error:', err?.code || err);
     }
   );
-  const unsubCoreRtdb = onValue(ref(rtdb, 'system_settings'), (snap) => {
-    if (coreFromFs) return;
-    const d = snap.val(); if (d) { latestCore = d; emit(); }
-  });
+  const unsubCoreRtdb = onValue(
+    ref(rtdb, 'system_settings'),
+    (snap) => {
+      if (coreFromFs) return;
+      const d = snap.val(); if (d) { latestCore = d; emit(); }
+    },
+    (err) => {
+      console.warn('[firebase] unsubCoreRtdb error:', (err as any)?.code || err);
+    }
+  );
 
   // ── homework: per-item collection subscription ────────────────────────────
   const unsubHomework = _subscribePerItemCollection(
@@ -2711,6 +2753,7 @@ export const subscribeToSettings = (callback: (settings: any) => void) => {
   });
 
   return () => {
+    unsubscribed = true;
     unsubCoreFs(); unsubCoreRtdb();
     unsubHomework.forEach(u => u());
     unsubCompetition();

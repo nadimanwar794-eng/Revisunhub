@@ -608,4 +608,57 @@ export async function sbUploadMedia(
   }
 }
 
+// ── 14. Public Website Config (readable without Firebase login) ──────────────
+const PUBLIC_WEBSITE_CONFIG_ID = '__nsta_public_website_config__';
 
+export interface PublicWebsiteConfig {
+  appName?: string;
+  appLogo?: string;
+  apkDownloadUrl?: string;
+  apkDownloadPopupEnabled?: boolean;
+  websiteDemoVideoUrl?: string;
+  websiteShowcaseEnabled?: boolean;
+  updatedAt?: string;
+}
+
+function sanitizePublicHttpUrl(raw?: string): string {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) return '';
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export async function sbSavePublicWebsiteConfig(settings: any): Promise<boolean> {
+  if (!settings || typeof settings !== 'object') return false;
+  const payload: PublicWebsiteConfig = {
+    appName: typeof settings.appName === 'string' && settings.appName.trim() ? settings.appName.trim() : 'NSTA',
+    appLogo: sanitizePublicHttpUrl(settings.appLogo) || undefined,
+    apkDownloadUrl: sanitizePublicHttpUrl(settings.apkDownloadUrl),
+    apkDownloadPopupEnabled: settings.apkDownloadPopupEnabled !== false,
+    websiteDemoVideoUrl: sanitizePublicHttpUrl(settings.websiteDemoVideoUrl),
+    websiteShowcaseEnabled: settings.websiteShowcaseEnabled !== false,
+    updatedAt: new Date().toISOString(),
+  };
+  return sbSaveChapterData(PUBLIC_WEBSITE_CONFIG_ID, payload);
+}
+
+export async function sbGetPublicWebsiteConfig(): Promise<PublicWebsiteConfig | null> {
+  const data = await sbGetChapterData(PUBLIC_WEBSITE_CONFIG_ID);
+  if (!data || typeof data !== 'object') return null;
+  return {
+    appName: typeof data.appName === 'string' && data.appName.trim() ? data.appName.trim() : undefined,
+    appLogo: sanitizePublicHttpUrl(data.appLogo) || undefined,
+    apkDownloadUrl: sanitizePublicHttpUrl(data.apkDownloadUrl),
+    apkDownloadPopupEnabled: typeof data.apkDownloadPopupEnabled === 'boolean' ? data.apkDownloadPopupEnabled : undefined,
+    websiteDemoVideoUrl: sanitizePublicHttpUrl(data.websiteDemoVideoUrl),
+    websiteShowcaseEnabled: typeof data.websiteShowcaseEnabled === 'boolean' ? data.websiteShowcaseEnabled : undefined,
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+  };
+}
