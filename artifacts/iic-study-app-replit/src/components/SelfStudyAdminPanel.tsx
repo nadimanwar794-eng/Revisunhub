@@ -1,0 +1,678 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  Check,
+  Download,
+  FileText,
+  FolderPlus,
+  Loader2,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  exportSelfStudyLessonJson,
+  parseSelfStudyInput,
+  type ParsedSelfStudyResult,
+  type SelfStudyLesson,
+} from '../utils/selfStudyParser';
+import {
+  deleteSelfStudyLesson,
+  loadSelfStudyIndex,
+  loadSelfStudyLesson,
+  saveSelfStudyIndex,
+  saveSelfStudyLesson,
+  type SelfStudyIndex,
+  type SelfStudyLessonMeta,
+  type SelfStudySubject,
+} from '../utils/selfStudyStore';
+
+interface SelfStudyAdminPanelProps {
+  onBack: () => void;
+  onVisibilityChange?: (enabled: boolean) => void;
+  initialEnabled?: boolean;
+}
+
+export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
+  onBack,
+  onVisibilityChange,
+  initialEnabled,
+}) => {
+  const [index, setIndex] = useState<SelfStudyIndex>({
+    enabled: Boolean(initialEnabled),
+    subjects: [],
+    lessons: [],
+    updatedAt: '',
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  // Subject management
+  const [newSubjectName, setNewSubjectName] = useState('');
+  const [confirmDeleteSubjectId, setConfirmDeleteSubjectId] = useState<string | null>(null);
+
+  // Lesson create/edit form
+  const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
+  const [selectedSubjectId, setSelectedSubjectId] = useState('');
+  const [lessonTitle, setLessonTitle] = useState('');
+  const [rawContent, setRawContent] = useState('');
+  const [saveMode, setSaveMode] = useState<'REPLACE' | 'APPEND'>('REPLACE');
+  const [filterSubjectId, setFilterSubjectId] = useState('ALL');
+  const [confirmDeleteLessonId, setConfirmDeleteLessonId] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadSelfStudyIndex()
+      .then((loaded) => {
+        if (!active) return;
+        setIndex(loaded);
+        if (loaded.subjects.length > 0) {
+          setSelectedSubjectId((prev) => prev || loaded.subjects[0].id);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const parsed: ParsedSelfStudyResult = useMemo(
+    () => parseSelfStudyInput(rawContent),
+    [rawContent],
+  );
+
+  const filteredLessons = useMemo(() => {
+    if (filterSubjectId === 'ALL') return index.lessons;
+    return index.lessons.filter((l) => l.subjectId === filterSubjectId);
+  }, [index.lessons, filterSubjectId]);
+
+  const notify = (kind: 'ok' | 'err', text: string) => {
+    setStatusMsg({ kind, text });
+    window.setTimeout(() => {
+      setStatusMsg((cur) => (cur?.text === text ? null : cur));
+    }, 4500);
+  };
+
+  const handleTogglePublic = async () => {
+    const nextEnabled = !index.enabled;
+    const nextIndex: SelfStudyIndex = { ...index, enabled: nextEnabled };
+    setIndex(nextIndex);
+    const ok = await saveSelfStudyIndex(nextIndex);
+    onVisibilityChange?.(nextEnabled);
+    notify(
+      ok ? 'ok' : 'err',
+      nextEnabled
+        ? 'Self Study ab sabhi students / friends ko dikhega (ON).'
+        : 'Self Study ab sirf Admin ko dikhega (OFF).',
+    );
+  };
+
+  const handleAddSubject = async () => {
+    const name = newSubjectName.trim();
+    if (!name) return;
+    if (index.subjects.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+      notify('err', `"${name}" subject pehle se saved hai.`);
+      return;
+    }
+    const newSub: SelfStudySubject = {
+      id: `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      createdAt: new Date().toISOString(),
+    };
+    const nextIndex: SelfStudyIndex = {
+      ...index,
+      subjects: [...index.subjects, newSub],
+    };
+    setIndex(nextIndex);
+    setSelectedSubjectId(newSub.id);
+    setNewSubjectName('');
+    const ok = await saveSelfStudyIndex(nextIndex);
+    notify(ok ? 'ok' : 'err', ok ? `Subject "${name}" save ho gaya.` : 'Local save hua, cloud sync pending.');
+  };
+
+  const handleDeleteSubject = async (subId: string) => {
+    const hasLessons = index.lessons.some((l) => l.subjectId === subId);
+    if (hasLessons) {
+      notify('err', 'Is subject ke lessons pehle delete karein.');
+      setConfirmDeleteSubjectId(null);
+      return;
+    }
+    const nextSubjects = index.subjects.filter((s) => s.id !== subId);
+    const nextIndex: SelfStudyIndex = { ...index, subjects: nextSubjects };
+    setIndex(nextIndex);
+    setConfirmDeleteSubjectId(null);
+    if (selectedSubjectId === subId) {
+      setSelectedSubjectId(nextSubjects[0]?.id || '');
+    }
+    await saveSelfStudyIndex(nextIndex);
+    notify('ok', 'Subject hata diya gaya.');
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      setRawContent(content);
+      if (!lessonTitle.trim()) {
+        setLessonTitle(file.name.replace(/\.(json|txt|md)$/i, '').replace(/[_-]+/g, ' ').trim());
+      }
+      notify('ok', `File "${file.name}" load ho gayi — preview check karke Save karein.`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const resetForm = () => {
+    setEditingLessonId(null);
+    setLessonTitle('');
+    setRawContent('');
+    setSaveMode('REPLACE');
+  };
+
+  const handleSaveLesson = async () => {
+    const sub = index.subjects.find((s) => s.id === selectedSubjectId);
+    if (!sub) {
+      notify('err', 'Pehle upar Subject add karke select karein.');
+      return;
+    }
+    const title = lessonTitle.trim();
+    if (!title) {
+      notify('err', 'Lesson Name likhein.');
+      return;
+    }
+    if (parsed.topics.length === 0 || (parsed.totalMcqs === 0 && parsed.notesCount === 0)) {
+      notify('err', 'Valid <TOPIC:...> MCQs ya JSON paste karein.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const nowIso = new Date().toISOString();
+      let finalTopics = parsed.topics;
+      let createdAt = nowIso;
+      const lessonId = editingLessonId || `les_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+      if (editingLessonId) {
+        const existing = await loadSelfStudyLesson(editingLessonId);
+        if (existing) {
+          createdAt = existing.createdAt;
+          if (saveMode === 'APPEND') {
+            const byTitle = new Map(existing.topics.map((t) => [t.title.trim().toLowerCase(), { ...t, mcqs: [...t.mcqs] }]));
+            for (const incoming of parsed.topics) {
+              const k = incoming.title.trim().toLowerCase();
+              const prev = byTitle.get(k);
+              if (prev) {
+                const seenQ = new Set(prev.mcqs.map((q) => q.question.trim().toLowerCase()));
+                for (const q of incoming.mcqs) {
+                  if (!seenQ.has(q.question.trim().toLowerCase())) {
+                    prev.mcqs.push(q);
+                    seenQ.add(q.question.trim().toLowerCase());
+                  }
+                }
+                if (incoming.noteHtml) prev.noteHtml = incoming.noteHtml;
+              } else {
+                byTitle.set(k, incoming);
+              }
+            }
+            finalTopics = Array.from(byTitle.values());
+          }
+        }
+      }
+
+      const lessonObj: SelfStudyLesson = {
+        id: lessonId,
+        subjectId: sub.id,
+        subjectName: sub.name,
+        title,
+        topics: finalTopics,
+        totalMcqs: finalTopics.reduce((s, t) => s + t.mcqs.length, 0),
+        hasNotes: finalTopics.some((t) => Boolean(t.noteHtml)),
+        createdAt,
+        updatedAt: nowIso,
+      };
+
+      const { ok, nextIndex } = await saveSelfStudyLesson(index, lessonObj);
+      setIndex(nextIndex);
+      notify(
+        ok ? 'ok' : 'err',
+        ok
+          ? `"${title}" save ho gaya (${lessonObj.topics.length} Topics · ${lessonObj.totalMcqs} MCQs).`
+          : 'Local save hua; cloud sync me error aaya.',
+      );
+      resetForm();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEditLesson = async (meta: SelfStudyLessonMeta) => {
+    setEditingLessonId(meta.id);
+    setSelectedSubjectId(meta.subjectId);
+    setLessonTitle(meta.title);
+    setSaveMode('APPEND');
+    const existing = await loadSelfStudyLesson(meta.id);
+    if (existing) {
+      setRawContent('');
+      notify(
+        'ok',
+        `Editing "${meta.title}" (${existing.totalMcqs} Qs). Naye topics/MCQs paste karke Append ya Replace karein.`,
+      );
+    }
+  };
+
+  const handleExportJson = async (meta: SelfStudyLessonMeta) => {
+    const lesson = await loadSelfStudyLesson(meta.id);
+    if (!lesson) {
+      notify('err', 'Lesson load nahi ho saka.');
+      return;
+    }
+    const json = exportSelfStudyLessonJson(lesson);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${meta.subjectName}_${meta.title}`.replace(/[^A-Za-z0-9\u0900-\u097F_-]+/g, '_') + '.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteLesson = async (lessonId: string) => {
+    const nextIndex = await deleteSelfStudyLesson(index, lessonId);
+    setIndex(nextIndex);
+    setConfirmDeleteLessonId(null);
+    if (editingLessonId === lessonId) resetForm();
+    notify('ok', 'Lesson delete ho gaya.');
+  };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[320px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-8">
+        <Loader2 className="animate-spin text-teal-600" size={26} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 animate-in fade-in duration-200">
+      {/* Header + ON/OFF Toggle */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <div>
+            <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
+              Self Study Manager
+            </h2>
+            <p className="text-xs text-slate-500">
+              {index.subjects.length} Subjects · {index.lessons.length} Lessons ·{' '}
+              {index.lessons.reduce((s, l) => s + l.totalMcqs, 0)} MCQs
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleTogglePublic}
+          className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2 text-xs font-bold transition ${
+            index.enabled
+              ? 'border-teal-700 bg-teal-600 text-white hover:bg-teal-700'
+              : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200'
+          }`}
+        >
+          <span>{index.enabled ? 'Public: ON (Sabke Liye)' : 'Public: OFF (Sirf Admin)'}</span>
+        </button>
+      </div>
+
+      {statusMsg && (
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+            statusMsg.kind === 'ok'
+              ? 'border-teal-200 bg-teal-50 text-teal-900'
+              : 'border-rose-200 bg-rose-50 text-rose-900'
+          }`}
+        >
+          {statusMsg.kind === 'ok' ? <Check size={15} /> : <AlertTriangle size={15} />}
+          <span>{statusMsg.text}</span>
+        </div>
+      )}
+
+      {/* Step 1: One-Time Subject Manager */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center gap-2">
+          <FolderPlus size={16} className="text-teal-600" />
+          <h3 className="text-sm font-bold text-slate-900">1. Subjects (Ek Baar Add Karein)</h3>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          Ek baar subject save ho jane ke baad MCQ dalte waqt bas dropdown se select karein.
+        </p>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={newSubjectName}
+            onChange={(e) => setNewSubjectName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleAddSubject();
+              }
+            }}
+            placeholder="e.g. Chemistry, History, Polity, GK"
+            className="min-w-[200px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+          />
+          <button
+            type="button"
+            onClick={handleAddSubject}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            <Plus size={15} />
+            <span>Add Subject</span>
+          </button>
+        </div>
+
+        {index.subjects.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {index.subjects.map((sub) => {
+              const count = index.lessons.filter((l) => l.subjectId === sub.id).length;
+              const confirming = confirmDeleteSubjectId === sub.id;
+              return (
+                <div
+                  key={sub.id}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                >
+                  <span>{sub.name}</span>
+                  <span className="text-[11px] font-medium text-slate-400 tabular-nums">({count})</span>
+                  {confirming ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSubject(sub.id)}
+                      className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                    >
+                      Confirm
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteSubjectId(sub.id)}
+                      aria-label={`Delete ${sub.name}`}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Step 2: Lesson + Raw <TOPIC:...> / JSON Paste */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BookOpen size={16} className="text-teal-600" />
+            <h3 className="text-sm font-bold text-slate-900">
+              {editingLessonId ? '2. Update Lesson' : '2. Add New Lesson'}
+            </h3>
+          </div>
+          {editingLessonId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-900 underline"
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Subject Select Karein</label>
+            <select
+              value={selectedSubjectId}
+              onChange={(e) => setSelectedSubjectId(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+            >
+              {index.subjects.length === 0 ? (
+                <option value="">Pehle Subject add karein</option>
+              ) : (
+                index.subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">Lesson Name</label>
+            <input
+              type="text"
+              value={lessonTitle}
+              onChange={(e) => setLessonTitle(e.target.value)}
+              placeholder="e.g. रासायनिक अभिक्रियाएँ एवं समीकरण"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+            />
+          </div>
+        </div>
+
+        {editingLessonId && (
+          <div className="mt-3 flex items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-600">Save mode:</span>
+            <button
+              type="button"
+              onClick={() => setSaveMode('APPEND')}
+              className={`rounded-lg border px-2.5 py-1 font-semibold ${
+                saveMode === 'APPEND'
+                  ? 'border-teal-600 bg-teal-50 text-teal-800'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              Append (Jodein)
+            </button>
+            <button
+              type="button"
+              onClick={() => setSaveMode('REPLACE')}
+              className={`rounded-lg border px-2.5 py-1 font-semibold ${
+                saveMode === 'REPLACE'
+                  ? 'border-teal-600 bg-teal-50 text-teal-800'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              Replace (Poora Badlein)
+            </button>
+          </div>
+        )}
+
+        <div className="mt-3">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-slate-600">
+              MCQs Paste Karein (<span className="text-teal-700">&lt;TOPIC:...&gt; + &lt;NOTE:...&gt;</span> ya <span className="text-teal-700">JSON</span>)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,.txt,.md"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Upload size={13} />
+                <span>Upload .json / .txt</span>
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={7}
+            value={rawContent}
+            onChange={(e) => setRawContent(e.target.value)}
+            placeholder={`<TOPIC: रासायनिक अभिक्रियाएँ>Q1. ... A) ... B) ... C) ... D) ... Answer: C) ... Explanation: ... <NOTE: रासायनिक अभिक्रियाएँ><h3>...</h3></NOTE>\n\nYa seedha JSON array paste karein...`}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+          />
+        </div>
+
+        {/* Live Parse Preview */}
+        {rawContent.trim() && (
+          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-900 tabular-nums">
+                Detected ({parsed.format}): {parsed.topics.length} Topics · {parsed.totalMcqs} MCQs · {parsed.notesCount} Notes
+              </span>
+              {parsed.warnings.length > 0 && (
+                <span className="font-semibold text-amber-700">
+                  {parsed.warnings.length} warning(s)
+                </span>
+              )}
+            </div>
+
+            {parsed.topics.length > 0 && (
+              <div className="mt-2 max-h-36 space-y-1 overflow-y-auto pr-1">
+                {parsed.topics.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs border border-slate-200/80"
+                  >
+                    <span className="truncate font-medium text-slate-800">{t.title}</span>
+                    <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
+                      {t.mcqs.length} Qs{t.noteHtml ? ' · Note' : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {parsed.warnings.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-[11px] text-amber-800">
+                {parsed.warnings.slice(0, 4).map((w, i) => (
+                  <li key={i}>• {w}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            disabled={saving || index.subjects.length === 0 || !lessonTitle.trim() || parsed.topics.length === 0}
+            onClick={handleSaveLesson}
+            className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+            <span>{saving ? 'Saving...' : editingLessonId ? 'Update Lesson' : 'Save Lesson'}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Step 3: Saved Lessons List */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <FileText size={16} className="text-teal-600" />
+            <span>Saved Lessons ({filteredLessons.length})</span>
+          </h3>
+          {index.subjects.length > 0 && (
+            <select
+              value={filterSubjectId}
+              onChange={(e) => setFilterSubjectId(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none"
+            >
+              <option value="ALL">All Subjects</option>
+              {index.subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {filteredLessons.length === 0 ? (
+          <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-500">
+            Abhi koi Self Study lesson save nahi hua hai. Upar Subject add karke apna pehla lesson paste karein.
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-slate-100">
+            {filteredLessons.map((les) => (
+              <div
+                key={les.id}
+                className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">{les.title}</p>
+                  <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                    {les.subjectName} · {les.topicCount} Topics · {les.totalMcqs} MCQs
+                    {les.hasNotes ? ' · Notes Included' : ''}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleEditLesson(les)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil size={12} />
+                    <span>Add / Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportJson(les)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download size={12} />
+                    <span>JSON</span>
+                  </button>
+                  {confirmDeleteLessonId === les.id ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLesson(les.id)}
+                      className="rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                    >
+                      Confirm Delete
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteLessonId(les.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
+
+export default SelfStudyAdminPanel;

@@ -1538,6 +1538,7 @@ export interface SystemSettings {
   apkDownloadSubtitle?: string; // Custom popup subtitle
   websiteDemoVideoUrl?: string; // Editable demo video link (YouTube or direct MP4) for public website showcase
   websiteShowcaseEnabled?: boolean; // Toggle public website showcase landing page for non-APK visitors (default true)
+  selfStudyEnabled?: boolean; // Toggle Self Study hub for students/friends (OFF = Admin only)
   bottomNavAnimStyle?: BottomNavAnimStyle; // Admin-selectable bottom nav active button animation (10 modes)
   bottomNavLightColor?: string; // Optional custom lighting color on bottom nav tab switch
   launchDate?: string; // NEW: Timer for App Launch (ISO)

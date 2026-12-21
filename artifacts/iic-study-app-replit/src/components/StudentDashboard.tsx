@@ -337,6 +337,8 @@ import { McqReviewHub } from "./McqReviewHub"; // NEW
 import { UniversalVideoView } from "./UniversalVideoView"; // NEW
 import { RevisionHubV2 } from "./RevisionHubV2"; // NEW: Revision Hub V2 with auto-note search
 import { RevisionHubScreen } from "./RevisionHubScreen"; // NEW: Revision Hub full-screen with top tabs
+import { SelfStudyScreen } from "./SelfStudyScreen";
+import { getCachedSelfStudyIndex, loadSelfStudyIndex } from "../utils/selfStudyStore";
 import { UpdatesPage } from "./UpdatesPage"; // NEW: Updates central hub with countdown & cards
 import { MyRoutine } from "./MyRoutine"; // My Routine full-screen
 import { DailyEventPage } from "./DailyEventPage"; // Daily Hub: Routine + Revision + Mistakes + Tracker
@@ -5476,6 +5478,20 @@ export const StudentDashboard: React.FC<Props> = ({
   }, [showStarredPage]);
 
   const [showRevisionHubScreen, setShowRevisionHubScreen] = useState(false);
+  const [showSelfStudyScreen, setShowSelfStudyScreen] = useState(false);
+  const [selfStudyPublicEnabled, setSelfStudyPublicEnabled] = useState<boolean>(() => {
+    try { return getCachedSelfStudyIndex().enabled; } catch { return false; }
+  });
+
+  useEffect(() => {
+    let active = true;
+    loadSelfStudyIndex()
+      .then((idx) => {
+        if (active) setSelfStudyPublicEnabled(Boolean(idx.enabled));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [showUpdatesPage, setShowUpdatesPage] = useState(false);
   const [showMyRoutine, setShowMyRoutine] = useState(false);
   const [showDailyEventPage, setShowDailyEventPage] = useState(false);
@@ -15656,6 +15672,62 @@ export const StudentDashboard: React.FC<Props> = ({
                                   >
                                     <Brain size={14} />
                                     <span>{_isRevPro ? 'Open Revision Hub Pro' : 'Open Revision Hub Lite'}</span>
+                                    <span>→</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* ── SELF STUDY CARD (ON = Everyone · OFF = Admin Only) ── */}
+                        {(() => {
+                          const _isAdmin = user?.role === 'ADMIN' || user?.role === 'SUB_ADMIN';
+                          const _isEnabled = Boolean(selfStudyPublicEnabled || settings?.selfStudyEnabled);
+                          if (!_isAdmin && !_isEnabled) return null;
+                          return (
+                            <div id="home-self-study-card" className="w-full flex flex-col">
+                              <div
+                                role="group"
+                                aria-label="Self Study"
+                                className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left flex flex-col justify-between flex-1"
+                              >
+                                <div className="space-y-2.5 w-full">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-center gap-3">
+                                      <div className="w-11 h-11 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                                        <BookOpen size={20} />
+                                      </div>
+                                      <div>
+                                        <h4 className="text-base font-extrabold leading-tight text-slate-900 dark:text-slate-100">
+                                          Self Study
+                                        </h4>
+                                        <p className="text-[11px] mt-0.5 font-medium text-slate-500 dark:text-slate-400">
+                                          {!_isEnabled && _isAdmin
+                                            ? 'OFF (Sirf Admin ko dikh raha hai)'
+                                            : 'Weak · Average · Strong · Smart Notes & MCQs'}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {!_isEnabled && _isAdmin && (
+                                      <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 shrink-0">
+                                        Admin Only
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 w-full">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      hapticStrong();
+                                      setShowSelfStudyScreen(true);
+                                    }}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.985]"
+                                  >
+                                    <BookOpen size={14} />
+                                    <span>Open Self Study</span>
                                     <span>→</span>
                                   </button>
                                 </div>
@@ -29283,6 +29355,15 @@ RULES:
           appLogo={(settings?.appLogo && !settings.appLogo.includes('placeholder')) ? settings.appLogo : '/branding/nsta-logo.svg'}
           onRestoreBottomNav={handleRestoreBottomNav}
           isBottomNavVisible={forceShowBottomNav}
+        />
+      )}
+
+      {/* SELF STUDY FULL-SCREEN — Custom Subjects / Lessons / Topics / Notes / Spaced Repetition */}
+      {showSelfStudyScreen && (
+        <SelfStudyScreen
+          userId={user?.id}
+          isAdmin={user?.role === 'ADMIN' || user?.role === 'SUB_ADMIN'}
+          onBack={() => setShowSelfStudyScreen(false)}
         />
       )}
 
