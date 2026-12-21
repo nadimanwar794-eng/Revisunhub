@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { PwaInstallPrompt } from "./components/PwaInstallPrompt";
 import { ApkDownloadPopup } from "./components/ApkDownloadPopup";
-import { registerNativeBackHandler, isNativeApp } from "./utils/nativeAndroid";
+import { registerNativeBackHandler, isNativeApp, setScreenCaptureAllowed } from "./utils/nativeAndroid";
 
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { 
@@ -1426,7 +1426,13 @@ const App: React.FC = () => {
     } else {
       setErrorLoggerUser(null, null, null);
     }
-  }, [state.user?.id, state.user?.name, state.user?.role]);
+    const isAdminSession = Boolean(
+      state.user?.role === 'ADMIN' ||
+      state.user?.role === 'SUB_ADMIN' ||
+      state.originalAdmin
+    );
+    setScreenCaptureAllowed(isAdminSession);
+  }, [state.user?.id, state.user?.name, state.user?.role, state.originalAdmin]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);

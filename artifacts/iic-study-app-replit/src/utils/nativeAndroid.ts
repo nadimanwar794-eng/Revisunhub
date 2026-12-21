@@ -168,6 +168,18 @@ export function registerNativeBackHandler(
 let _initialized = false;
 let _webGuardInitialized = false;
 let _examPinningRequested = false;
+let _screenCaptureAllowed = false;
+let _shieldTimer: number | null = null;
+
+function clearPrivacyShield(): void {
+  if (_shieldTimer !== null) {
+    window.clearTimeout(_shieldTimer);
+    _shieldTimer = null;
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.remove('nsta-privacy-shield');
+  }
+}
 
 /**
  * Toggles Android FLAG_SECURE (blocks screenshots & screen recording in the APK).
@@ -178,6 +190,21 @@ export async function setNativeScreenSecurity(enabled = true): Promise<void> {
     await NstaScreenSecurity.setSecure({ enabled });
   } catch {
     // Ignore if plugin is unavailable on older native wrappers
+  }
+}
+
+/**
+ * Role-aware screen capture toggle:
+ * - allowed = true (ADMIN / SUB_ADMIN): clears Android FLAG_SECURE and bypasses web privacy shield / key blocks
+ * - allowed = false (normal users / logged out): enforces Android FLAG_SECURE and activates web capture guards
+ */
+export function setScreenCaptureAllowed(allowed: boolean): void {
+  _screenCaptureAllowed = Boolean(allowed);
+  if (_screenCaptureAllowed) {
+    clearPrivacyShield();
+  }
+  if (isNativeAndroid()) {
+    void setNativeScreenSecurity(!_screenCaptureAllowed);
   }
 }
 
@@ -202,24 +229,28 @@ export async function setNativeExamPinning(enabled: boolean): Promise<boolean> {
  * - Blocks right-click context menu & media dragging
  * - Blocks PrintScreen, Print (Ctrl/Cmd+P), Save (Ctrl/Cmd+S), View Source & DevTools shortcuts
  * - Blurs app content when tab is hidden or a screenshot shortcut is pressed
+ * Automatically bypassed when setScreenCaptureAllowed(true) is active (Admin / Sub-Admin).
  */
 export function installWebScreenCaptureGuard(): void {
   if (_webGuardInitialized || typeof window === 'undefined' || typeof document === 'undefined') return;
   _webGuardInitialized = true;
 
-  let shieldTimer: number | null = null;
   const triggerPrivacyShield = (durationMs = 1800) => {
+    if (_screenCaptureAllowed) {
+      clearPrivacyShield();
+      return;
+    }
     document.documentElement.classList.add('nsta-privacy-shield');
-    if (shieldTimer !== null) {
-      window.clearTimeout(shieldTimer);
-      shieldTimer = null;
+    if (_shieldTimer !== null) {
+      window.clearTimeout(_shieldTimer);
+      _shieldTimer = null;
     }
     if (durationMs > 0) {
-      shieldTimer = window.setTimeout(() => {
-        if (!document.hidden) {
+      _shieldTimer = window.setTimeout(() => {
+        if (_screenCaptureAllowed || !document.hidden) {
           document.documentElement.classList.remove('nsta-privacy-shield');
         }
-        shieldTimer = null;
+        _shieldTimer = null;
       }, durationMs);
     }
   };
@@ -227,6 +258,7 @@ export function installWebScreenCaptureGuard(): void {
   document.addEventListener(
     'contextmenu',
     (e) => {
+      if (_screenCaptureAllowed) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
@@ -238,6 +270,7 @@ export function installWebScreenCaptureGuard(): void {
   document.addEventListener(
     'dragstart',
     (e) => {
+      if (_screenCaptureAllowed) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (target.tagName === 'IMG' || target.tagName === 'VIDEO' || target.tagName === 'CANVAS') {
@@ -248,6 +281,7 @@ export function installWebScreenCaptureGuard(): void {
   );
 
   const handleCaptureKeys = (e: KeyboardEvent) => {
+    if (_screenCaptureAllowed) return;
     const key = (e.key || '').toLowerCase();
     const ctrlOrMeta = e.ctrlKey || e.metaKey;
 
@@ -286,15 +320,20 @@ export function installWebScreenCaptureGuard(): void {
   window.addEventListener('keyup', handleCaptureKeys, { capture: true });
 
   document.addEventListener('visibilitychange', () => {
+    if (_screenCaptureAllowed) {
+      clearPrivacyShield();
+      return;
+    }
     if (document.hidden) {
       document.documentElement.classList.add('nsta-privacy-shield');
-    } else if (shieldTimer === null) {
+    } else if (_shieldTimer === null) {
       document.documentElement.classList.remove('nsta-privacy-shield');
     }
   });
 
   // Blur content immediately when user uses 3-finger screenshot swipe gesture on Android/iOS browsers
   const handleMultiTouch = (e: TouchEvent) => {
+    if (_screenCaptureAllowed) return;
     if (e.touches && e.touches.length >= 3) {
       triggerPrivacyShield(2800);
     }
@@ -306,18 +345,21 @@ export function installWebScreenCaptureGuard(): void {
   // but ignore clicks inside embedded iframes (e.g., YouTube video player)
   if (!isNativeApp()) {
     window.addEventListener('blur', () => {
+      if (_screenCaptureAllowed) return;
       window.setTimeout(() => {
+        if (_screenCaptureAllowed) return;
         const activeTag = document.activeElement?.tagName;
         if (activeTag === 'IFRAME') return;
         document.documentElement.classList.add('nsta-privacy-shield');
       }, 0);
     });
     window.addEventListener('focus', () => {
-      if (!document.hidden && shieldTimer === null) {
+      if (_screenCaptureAllowed || (!document.hidden && _shieldTimer === null)) {
         document.documentElement.classList.remove('nsta-privacy-shield');
       }
     });
     window.addEventListener('pagehide', () => {
+      if (_screenCaptureAllowed) return;
       document.documentElement.classList.add('nsta-privacy-shield');
     });
   }
@@ -326,9 +368,13 @@ export function installWebScreenCaptureGuard(): void {
   try {
     const md = navigator.mediaDevices as any;
     if (md && typeof md.getDisplayMedia === 'function') {
+      const originalGetDisplayMedia = md.getDisplayMedia.bind(md);
       Object.defineProperty(md, 'getDisplayMedia', {
         configurable: true,
-        value: async () => {
+        value: async (...args: any[]) => {
+          if (_screenCaptureAllowed) {
+            return originalGetDisplayMedia(...args);
+          }
           triggerPrivacyShield(3000);
           throw new DOMException('Screen recording is disabled for NSTA content protection.', 'NotAllowedError');
         },
@@ -362,8 +408,8 @@ export function initNativeAndroid(): void {
   if (_initialized || !isNativeApp()) return;
   _initialized = true;
 
-  // Enforce FLAG_SECURE on Android APK to block screenshots and screen recording
-  void setNativeScreenSecurity(true);
+  // Enforce FLAG_SECURE on Android APK by default until Admin / Sub-Admin session is confirmed
+  void setNativeScreenSecurity(!_screenCaptureAllowed);
 
   // 0. Bridge window.speechSynthesis to Android's native TextToSpeech engine
   //    so Notes, Audio Studio, MCQ, and Pedro voice reading work inside the APK.
