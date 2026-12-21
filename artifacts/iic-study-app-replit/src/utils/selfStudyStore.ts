@@ -21,10 +21,41 @@ export interface SelfStudyLessonMeta {
   updatedAt: string;
 }
 
+export interface SelfStudyConfig {
+  thresholds: {
+    weakMax: number;     // 0..weakMax% => WEAK (default 40)
+    strongMin: number;   // strongMin..masteryMin-1 => STRONG, (weakMax+1)..(strongMin-1) => AVERAGE (default 80)
+    masteryMin: number;  // >= masteryMin% earns +1 masteryCount (default 90)
+  };
+  masteryRequiredCount: number; // default 2 (must hit >= masteryMin twice to become MASTER)
+  intervalsDays: {
+    weak: { noteDays: number; mcqDays: number };
+    average: { noteDays: number; mcqDays: number };
+    strong: { noteDays: number; mcqDays: number };
+    mastered: { noteDays: number; mcqDays: number };
+  };
+}
+
+export const DEFAULT_SELF_STUDY_CONFIG: SelfStudyConfig = {
+  thresholds: {
+    weakMax: 40,
+    strongMin: 80,
+    masteryMin: 90,
+  },
+  masteryRequiredCount: 2,
+  intervalsDays: {
+    weak: { noteDays: 1, mcqDays: 3 },
+    average: { noteDays: 3, mcqDays: 5 },
+    strong: { noteDays: 7, mcqDays: 10 },
+    mastered: { noteDays: 30, mcqDays: 10 },
+  },
+};
+
 export interface SelfStudyIndex {
   enabled: boolean;
   subjects: SelfStudySubject[];
   lessons: SelfStudyLessonMeta[];
+  config?: SelfStudyConfig;
   updatedAt: string;
 }
 
@@ -41,8 +72,9 @@ export interface SelfStudyTopicProgress {
   hasNote: boolean;
   attempts: number;
   correct: number;
-  accuracy: number; // 0..100
-  stage: number; // 0..5
+  accuracy: number; // latest session % (0..100)
+  masteryCount?: number; // number of times scored >= masteryMin (default 90%)
+  stage: number; // 0..6
   status: SelfStudyTopicStatus;
   nextAction: 'NOTE' | 'MCQ';
   lastAttemptAt: number;
@@ -61,6 +93,7 @@ const DEFAULT_INDEX: SelfStudyIndex = {
   enabled: false, // Default OFF: Admin only until turned ON for students/friends
   subjects: [],
   lessons: [],
+  config: DEFAULT_SELF_STUDY_CONFIG,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -73,14 +106,58 @@ function safeParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+export function normalizeSelfStudyConfig(raw?: Partial<SelfStudyConfig> | null): SelfStudyConfig {
+  const clamp = (val: unknown, fallback: number, min: number, max: number) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+  const weakMax = clamp(raw?.thresholds?.weakMax, DEFAULT_SELF_STUDY_CONFIG.thresholds.weakMax, 10, 80);
+  const strongMinRaw = clamp(raw?.thresholds?.strongMin, DEFAULT_SELF_STUDY_CONFIG.thresholds.strongMin, weakMax + 5, 95);
+  const masteryMin = clamp(raw?.thresholds?.masteryMin, DEFAULT_SELF_STUDY_CONFIG.thresholds.masteryMin, strongMinRaw, 100);
+  const masteryRequiredCount = clamp(raw?.masteryRequiredCount, DEFAULT_SELF_STUDY_CONFIG.masteryRequiredCount, 1, 10);
+
+  const d = raw?.intervalsDays;
+  const def = DEFAULT_SELF_STUDY_CONFIG.intervalsDays;
+  return {
+    thresholds: {
+      weakMax,
+      strongMin: strongMinRaw,
+      masteryMin,
+    },
+    masteryRequiredCount,
+    intervalsDays: {
+      weak: {
+        noteDays: clamp(d?.weak?.noteDays, def.weak.noteDays, 1, 30),
+        mcqDays: clamp(d?.weak?.mcqDays, def.weak.mcqDays, 1, 60),
+      },
+      average: {
+        noteDays: clamp(d?.average?.noteDays, def.average.noteDays, 1, 60),
+        mcqDays: clamp(d?.average?.mcqDays, def.average.mcqDays, 1, 90),
+      },
+      strong: {
+        noteDays: clamp(d?.strong?.noteDays, def.strong.noteDays, 1, 120),
+        mcqDays: clamp(d?.strong?.mcqDays, def.strong.mcqDays, 1, 120),
+      },
+      mastered: {
+        noteDays: clamp(d?.mastered?.noteDays, def.mastered.noteDays, 1, 365),
+        mcqDays: clamp(d?.mastered?.mcqDays, def.mastered.mcqDays, 1, 365),
+      },
+    },
+  };
+}
+
 export function getCachedSelfStudyIndex(): SelfStudyIndex {
   try {
     const cached = safeParse<SelfStudyIndex | null>(localStorage.getItem(LOCAL_INDEX_KEY), null);
     if (cached && Array.isArray(cached.subjects) && Array.isArray(cached.lessons)) {
-      return cached;
+      return {
+        ...cached,
+        config: normalizeSelfStudyConfig(cached.config),
+      };
     }
   } catch {}
-  return { ...DEFAULT_INDEX };
+  return { ...DEFAULT_INDEX, config: DEFAULT_SELF_STUDY_CONFIG };
 }
 
 export async function loadSelfStudyIndex(): Promise<SelfStudyIndex> {
@@ -92,6 +169,7 @@ export async function loadSelfStudyIndex(): Promise<SelfStudyIndex> {
         enabled: Boolean(cloud.enabled),
         subjects: cloud.subjects,
         lessons: cloud.lessons,
+        config: normalizeSelfStudyConfig(cloud.config),
         updatedAt: typeof cloud.updatedAt === 'string' ? cloud.updatedAt : new Date().toISOString(),
       };
       try {
@@ -106,6 +184,7 @@ export async function loadSelfStudyIndex(): Promise<SelfStudyIndex> {
 export async function saveSelfStudyIndex(index: SelfStudyIndex): Promise<boolean> {
   const next: SelfStudyIndex = {
     ...index,
+    config: normalizeSelfStudyConfig(index.config),
     updatedAt: new Date().toISOString(),
   };
   try {
@@ -196,18 +275,10 @@ export async function deleteSelfStudyLesson(
   return nextIndex;
 }
 
-// ── Revision Hub Pro–style Spaced Repetition Progress Tracker ────────────────
+// ── Self Study Spaced Repetition Progress Tracker ────────────────────────────
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-
-const DEFAULT_THRESHOLDS = { average: 50, strong: 65, mastery: 80 };
-const DEFAULT_INTERVALS = {
-  weak: { revision: 1 * 24 * 3600, mcq: 3 * 24 * 3600 },
-  average: { revision: 3 * 24 * 3600, mcq: 5 * 24 * 3600 },
-  strong: { revision: 7 * 24 * 3600, mcq: 10 * 24 * 3600 },
-  mastered: { revision: 30 * 24 * 3600, mcq: 10 * 24 * 3600 },
-};
 
 export function makeSelfStudyTopicKey(lessonId: string, topicId: string): string {
   return `${lessonId}::${topicId}`;
@@ -219,8 +290,9 @@ function getProgressStorageKey(userId?: string | null): string {
 
 export function getSelfStudyProgressMap(
   userId?: string | null,
-  revisionConfig?: RevisionConfig,
+  selfStudyConfig?: SelfStudyConfig | null,
 ): Record<string, SelfStudyTopicProgress> {
+  const cfg = normalizeSelfStudyConfig(selfStudyConfig);
   try {
     const raw = safeParse<Record<string, SelfStudyTopicProgress>>(
       localStorage.getItem(getProgressStorageKey(userId)),
@@ -230,9 +302,11 @@ export function getSelfStudyProgressMap(
     for (const [k, entry] of Object.entries(raw)) {
       if (!entry || typeof entry !== 'object') continue;
       if ((entry.attempts || 0) > 0) {
+        const masteryCount = Math.max(0, Number(entry.masteryCount) || 0);
         normalized[k] = {
           ...entry,
-          status: classifySelfStudyStatus(entry.attempts, entry.accuracy || 0, revisionConfig),
+          masteryCount,
+          status: classifySelfStudyStatus(entry.attempts, entry.accuracy || 0, cfg, masteryCount),
         };
       } else {
         normalized[k] = entry;
@@ -253,14 +327,16 @@ function saveSelfStudyProgressMap(userId: string | null | undefined, map: Record
 export function classifySelfStudyStatus(
   attempts: number,
   accuracy: number,
-  revisionConfig?: RevisionConfig,
+  selfStudyConfig?: SelfStudyConfig | null,
+  masteryCount = 0,
 ): SelfStudyTopicStatus {
   if (attempts <= 0) return 'NEW';
-  const th = revisionConfig?.thresholds || DEFAULT_THRESHOLDS;
-  if (accuracy < th.average) return 'WEAK';
-  if (accuracy < th.strong) return 'AVERAGE';
-  if (accuracy < th.mastery) return 'STRONG';
-  return 'MASTER';
+  const cfg = normalizeSelfStudyConfig(selfStudyConfig);
+  const acc = Number.isFinite(Number(accuracy)) ? Number(accuracy) : 0;
+  if (acc <= cfg.thresholds.weakMax) return 'WEAK';
+  if (acc < cfg.thresholds.strongMin) return 'AVERAGE';
+  if (acc >= cfg.thresholds.masteryMin && masteryCount >= cfg.masteryRequiredCount) return 'MASTER';
+  return 'STRONG';
 }
 
 export function recordSelfStudyTopicAttempt(
@@ -276,10 +352,12 @@ export function recordSelfStudyTopicAttempt(
     sessionCorrect: number;
     sessionTotal: number;
     wrongMcqIds: string[];
+    selfStudyConfig?: SelfStudyConfig | null;
     revisionConfig?: RevisionConfig;
   },
 ): SelfStudyTopicProgress {
-  const map = getSelfStudyProgressMap(userId, params.revisionConfig);
+  const cfg = normalizeSelfStudyConfig(params.selfStudyConfig);
+  const map = getSelfStudyProgressMap(userId, cfg);
   const key = makeSelfStudyTopicKey(params.lessonId, params.topicId);
   const now = Date.now();
   const prev = map[key];
@@ -287,14 +365,26 @@ export function recordSelfStudyTopicAttempt(
   const attempts = (prev?.attempts || 0) + params.sessionTotal;
   const correct = (prev?.correct || 0) + params.sessionCorrect;
   const sessionAcc = params.sessionTotal > 0 ? Math.round((params.sessionCorrect / params.sessionTotal) * 100) : 0;
-  // Blend recent performance (70%) + overall (30%) so improving topics genuinely move to Average/Strong/Master
-  const overallAcc = attempts > 0 ? Math.round((correct / attempts) * 100) : 0;
-  const accuracy = prev ? Math.round(sessionAcc * 0.7 + overallAcc * 0.3) : sessionAcc;
-  const status = classifySelfStudyStatus(attempts, accuracy, params.revisionConfig);
+  const accuracy = sessionAcc;
 
-  const intervals = params.revisionConfig?.intervals || DEFAULT_INTERVALS;
-  const getScaledMs = (baseSeconds: number, streak: number) => {
-    const safeSec = Math.max(60, Number(baseSeconds) || 0);
+  // Master requires hitting >= masteryMin (default 90%) masteryRequiredCount (default 2) times
+  const prevMasteryCount = Math.max(0, Number(prev?.masteryCount) || 0);
+  let masteryCount = prevMasteryCount;
+  if (sessionAcc >= cfg.thresholds.masteryMin) {
+    masteryCount = prevMasteryCount + 1;
+  } else if (sessionAcc < cfg.thresholds.strongMin) {
+    // Weak / Average resets mastery progress
+    masteryCount = 0;
+  } else {
+    // Strong (e.g. 80..89%) keeps existing count capped below unlock requirement
+    masteryCount = Math.min(prevMasteryCount, Math.max(0, cfg.masteryRequiredCount - 1));
+  }
+
+  const status = classifySelfStudyStatus(attempts, accuracy, cfg, masteryCount);
+
+  const iv = cfg.intervalsDays;
+  const getScaledMs = (baseDays: number, streak: number) => {
+    const safeSec = Math.max(60, Math.round(baseDays * 86400));
     if (streak <= 1) return safeSec * 1000;
     const multiplier = Math.pow(1.5, Math.min(streak - 1, 5));
     return Math.floor(safeSec * multiplier) * 1000;
@@ -306,22 +396,20 @@ export function recordSelfStudyTopicAttempt(
 
   if (status === 'WEAK') {
     stage = 0;
-    const baseSec = params.hasNote ? intervals.weak.revision : intervals.weak.mcq;
-    nextDueAt = now + getScaledMs(baseSec, 0);
+    const baseDays = params.hasNote ? iv.weak.noteDays : iv.weak.mcqDays;
+    nextDueAt = now + getScaledMs(baseDays, 0);
     nextAction = params.hasNote ? 'NOTE' : 'MCQ';
   } else if (status === 'AVERAGE') {
     stage = Math.min(stage + 1, 3);
-    nextDueAt = now + getScaledMs(intervals.average.mcq, stage);
+    nextDueAt = now + getScaledMs(iv.average.mcqDays, stage);
     nextAction = 'MCQ';
   } else if (status === 'STRONG') {
     stage = Math.min(stage + 1, 5);
-    nextDueAt = now + getScaledMs(intervals.strong.mcq, stage);
+    nextDueAt = now + getScaledMs(iv.strong.mcqDays, stage);
     nextAction = 'MCQ';
   } else {
-    // MASTER uses Revision Hub's mastered interval (with exponential streak scaling)
     stage = Math.min(stage + 1, 6);
-    const baseSec = intervals.mastered?.revision || intervals.mastered?.mcq || DEFAULT_INTERVALS.mastered.revision;
-    nextDueAt = now + getScaledMs(baseSec, stage);
+    nextDueAt = now + getScaledMs(iv.mastered.noteDays || iv.mastered.mcqDays, stage);
     nextAction = 'MCQ';
   }
 
@@ -337,6 +425,7 @@ export function recordSelfStudyTopicAttempt(
     attempts,
     correct,
     accuracy,
+    masteryCount,
     stage,
     status,
     nextAction,
@@ -361,8 +450,9 @@ export function markSelfStudyNoteRead(
     topicId: string;
     topicTitle: string;
   },
+  selfStudyConfig?: SelfStudyConfig | null,
 ): SelfStudyTopicProgress {
-  const map = getSelfStudyProgressMap(userId);
+  const map = getSelfStudyProgressMap(userId, selfStudyConfig);
   const key = makeSelfStudyTopicKey(params.lessonId, params.topicId);
   const now = Date.now();
   const prev = map[key];
@@ -379,6 +469,7 @@ export function markSelfStudyNoteRead(
     attempts: prev?.attempts || 0,
     correct: prev?.correct || 0,
     accuracy: prev?.accuracy || 0,
+    masteryCount: prev?.masteryCount || 0,
     stage: prev?.stage || 0,
     status: prev?.status || 'NEW',
     nextAction: 'MCQ', // After reading the note, prompt MCQ verification right away!

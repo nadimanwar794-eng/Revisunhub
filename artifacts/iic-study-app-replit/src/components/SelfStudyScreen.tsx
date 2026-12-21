@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -32,7 +32,9 @@ import {
   loadSelfStudyLesson,
   makeSelfStudyTopicKey,
   markSelfStudyNoteRead,
+  normalizeSelfStudyConfig,
   recordSelfStudyTopicAttempt,
+  type SelfStudyConfig,
   type SelfStudyIndex,
   type SelfStudyLessonMeta,
   type SelfStudyTopicProgress,
@@ -99,7 +101,7 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
 }) => {
   const [index, setIndex] = useState<SelfStudyIndex | null>(null);
   const [progressMap, setProgressMap] = useState<Record<string, SelfStudyTopicProgress>>(() =>
-    getSelfStudyProgressMap(userId, revisionConfig),
+    getSelfStudyProgressMap(userId, null),
   );
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<HubTab>('SUBJECTS');
@@ -129,6 +131,9 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
   const [qIndex, setQIndex] = useState(0);
   const [selectedOptions, setSelectedOptions] = useState<Record<number, number>>({});
   const [showQuestionGrid, setShowQuestionGrid] = useState(false);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const quizScrollRef = useRef<HTMLDivElement | null>(null);
   const [quizResult, setQuizResult] = useState<{
     correct: number;
     total: number;
@@ -138,13 +143,18 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
     wrongItems: (QuizQuestionItem & { chosenOpt?: number })[];
   } | null>(null);
 
+  const selfStudyConfig: SelfStudyConfig = useMemo(
+    () => normalizeSelfStudyConfig(index?.config),
+    [index?.config],
+  );
+
   useEffect(() => {
     let active = true;
     loadSelfStudyIndex()
       .then((idx) => {
         if (!active) return;
         setIndex(idx);
-        setProgressMap(getSelfStudyProgressMap(userId, revisionConfig));
+        setProgressMap(getSelfStudyProgressMap(userId, normalizeSelfStudyConfig(idx.config)));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -152,7 +162,7 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
     return () => {
       active = false;
     };
-  }, [userId, revisionConfig]);
+  }, [userId]);
 
   const allTopicRows = useMemo<TopicRowItem[]>(() => {
     if (!index) return [];
@@ -370,7 +380,12 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
     setQIndex(0);
     setSelectedOptions({});
     setShowQuestionGrid(false);
+    setShowSubmitConfirm(false);
+    setSubmitError(null);
     setActiveQuiz({ mode, lesson, topic, items });
+    requestAnimationFrame(() => {
+      quizScrollRef.current?.scrollTo({ top: 0 });
+    });
   };
 
   const startLessonQuiz = async (lessonId: string) => {
@@ -442,15 +457,19 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
 
   const handleMarkNoteReadAndStart = () => {
     if (!activeNote) return;
-    markSelfStudyNoteRead(userId, {
-      lessonId: activeNote.lesson.id,
-      lessonTitle: activeNote.lesson.title,
-      subjectId: activeNote.lesson.subjectId,
-      subjectName: activeNote.lesson.subjectName,
-      topicId: activeNote.topic.id,
-      topicTitle: activeNote.topic.title,
-    });
-    setProgressMap(getSelfStudyProgressMap(userId, revisionConfig));
+    markSelfStudyNoteRead(
+      userId,
+      {
+        lessonId: activeNote.lesson.id,
+        lessonTitle: activeNote.lesson.title,
+        subjectId: activeNote.lesson.subjectId,
+        subjectName: activeNote.lesson.subjectName,
+        topicId: activeNote.topic.id,
+        topicTitle: activeNote.topic.title,
+      },
+      selfStudyConfig,
+    );
+    setProgressMap(getSelfStudyProgressMap(userId, selfStudyConfig));
 
     // Guided "Read All Notes" session advances through the queue
     if (activeNote.queue && activeNote.queueIndex !== undefined) {
@@ -478,77 +497,117 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
 
   const handleSelectOption = (optionIndex: number) => {
     if (!activeQuiz || quizResult) return;
+    setSubmitError(null);
     setSelectedOptions((prev) => ({ ...prev, [qIndex]: optionIndex }));
   };
 
   const handleSubmitTest = () => {
     if (!activeQuiz) return;
 
-    // Group answers by lesson+topic so multi-lesson Revision Sessions & full-lesson quizzes classify every topic accurately
-    const grouped = new Map<
-      string,
-      { lesson: SelfStudyLesson; topic: SelfStudyTopic; correct: number; total: number; wrongMcqIds: string[] }
-    >();
-    const wrongItems: (QuizQuestionItem & { chosenOpt?: number })[] = [];
-    let totalCorrect = 0;
+    try {
+      setSubmitError(null);
+      // Group answers by lesson+topic so multi-lesson Revision Sessions & full-lesson quizzes classify every topic accurately
+      const grouped = new Map<
+        string,
+        { lesson: SelfStudyLesson; topic: SelfStudyTopic; correct: number; total: number; wrongMcqIds: string[] }
+      >();
+      const wrongItems: (QuizQuestionItem & { chosenOpt?: number })[] = [];
+      let totalCorrect = 0;
 
-    activeQuiz.items.forEach((item, idx) => {
-      const chosen = selectedOptions[idx];
-      const wasCorrect = chosen === item.mcq.correctAnswer;
-      const gKey = makeSelfStudyTopicKey(item.lesson.id, item.topic.id);
-      let bucket = grouped.get(gKey);
-      if (!bucket) {
-        bucket = { lesson: item.lesson, topic: item.topic, correct: 0, total: 0, wrongMcqIds: [] };
-        grouped.set(gKey, bucket);
-      }
-      bucket.total += 1;
-      if (wasCorrect) {
-        bucket.correct += 1;
-        totalCorrect += 1;
-      } else {
-        bucket.wrongMcqIds.push(item.mcq.id);
-        wrongItems.push({ ...item, chosenOpt: chosen });
-      }
-    });
+      activeQuiz.items.forEach((item, idx) => {
+        const chosen = selectedOptions[idx];
+        const wasCorrect = chosen !== undefined && chosen === item.mcq.correctAnswer;
+        const gKey = makeSelfStudyTopicKey(item.lesson.id, item.topic.id);
+        let bucket = grouped.get(gKey);
+        if (!bucket) {
+          bucket = { lesson: item.lesson, topic: item.topic, correct: 0, total: 0, wrongMcqIds: [] };
+          grouped.set(gKey, bucket);
+        }
+        bucket.total += 1;
+        if (wasCorrect) {
+          bucket.correct += 1;
+          totalCorrect += 1;
+        } else {
+          bucket.wrongMcqIds.push(item.mcq.id);
+          wrongItems.push({ ...item, chosenOpt: chosen });
+        }
+      });
 
-    const topicResults: TopicResultBreakdown[] = [];
-    for (const bucket of grouped.values()) {
-      const updated = recordSelfStudyTopicAttempt(userId, {
-        lessonId: bucket.lesson.id,
-        lessonTitle: bucket.lesson.title,
-        subjectId: bucket.lesson.subjectId,
-        subjectName: bucket.lesson.subjectName,
-        topicId: bucket.topic.id,
-        topicTitle: bucket.topic.title,
-        hasNote: Boolean(bucket.topic.noteHtml),
-        sessionCorrect: bucket.correct,
-        sessionTotal: bucket.total,
-        wrongMcqIds: bucket.wrongMcqIds,
-        revisionConfig,
+      const topicResults: TopicResultBreakdown[] = [];
+      for (const bucket of grouped.values()) {
+        const updated = recordSelfStudyTopicAttempt(userId, {
+          lessonId: bucket.lesson.id,
+          lessonTitle: bucket.lesson.title,
+          subjectId: bucket.lesson.subjectId,
+          subjectName: bucket.lesson.subjectName,
+          topicId: bucket.topic.id,
+          topicTitle: bucket.topic.title,
+          hasNote: Boolean(bucket.topic.noteHtml),
+          sessionCorrect: bucket.correct,
+          sessionTotal: bucket.total,
+          wrongMcqIds: bucket.wrongMcqIds,
+          selfStudyConfig,
+          revisionConfig,
+        });
+        topicResults.push({
+          topicId: makeSelfStudyTopicKey(bucket.lesson.id, bucket.topic.id),
+          topicTitle: bucket.topic.title,
+          correct: bucket.correct,
+          total: bucket.total,
+          updated,
+        });
+      }
+
+      setProgressMap(getSelfStudyProgressMap(userId, selfStudyConfig));
+      setShowQuestionGrid(false);
+      setShowSubmitConfirm(false);
+      const total = activeQuiz.items.length;
+      const accuracy = total > 0 ? Math.round((totalCorrect / total) * 100) : 0;
+      const overallMasteryCount =
+        topicResults.length === 1 ? topicResults[0].updated.masteryCount || 0 : 0;
+      const overallStatus = classifySelfStudyStatus(
+        total,
+        accuracy,
+        selfStudyConfig,
+        overallMasteryCount,
+      );
+
+      setQuizResult({
+        correct: totalCorrect,
+        total,
+        accuracy,
+        overallStatus,
+        topicResults,
+        wrongItems,
       });
-      topicResults.push({
-        topicId: makeSelfStudyTopicKey(bucket.lesson.id, bucket.topic.id),
-        topicTitle: bucket.topic.title,
-        correct: bucket.correct,
-        total: bucket.total,
-        updated,
+      requestAnimationFrame(() => {
+        quizScrollRef.current?.scrollTo({ top: 0 });
       });
+    } catch (err) {
+      console.error('[SelfStudy] Submit failed:', err);
+      setShowSubmitConfirm(false);
+      setSubmitError('Submit karne me error aaya. Please dubara try karein.');
     }
+  };
 
-    setProgressMap(getSelfStudyProgressMap(userId, revisionConfig));
-    setShowQuestionGrid(false);
+  const requestSubmitTest = () => {
+    if (!activeQuiz) return;
     const total = activeQuiz.items.length;
-    const accuracy = total > 0 ? Math.round((totalCorrect / total) * 100) : 0;
-    const overallStatus = classifySelfStudyStatus(total, accuracy, revisionConfig);
-
-    setQuizResult({
-      correct: totalCorrect,
-      total,
-      accuracy,
-      overallStatus,
-      topicResults,
-      wrongItems,
-    });
+    const answered = activeQuiz.items.reduce(
+      (acc, _, idx) => (selectedOptions[idx] !== undefined ? acc + 1 : acc),
+      0,
+    );
+    if (answered === 0) {
+      setShowQuestionGrid(false);
+      setSubmitError('Submit karne ke liye kam se kam 1 sawal ka jawab chunein.');
+      return;
+    }
+    if (answered >= total) {
+      handleSubmitTest();
+    } else {
+      setShowQuestionGrid(false);
+      setShowSubmitConfirm(true);
+    }
   };
 
   // ── Full-screen Note Reader Overlay ────────────────────────────────────────
@@ -625,7 +684,10 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
           ? 'Revision Hub · Pending MCQ Session'
           : `${activeQuiz.lesson.subjectName} · ${activeQuiz.topic?.title || activeQuiz.lesson.title}`;
     const totalQuestions = activeQuiz.items.length;
-    const answeredCount = Object.keys(selectedOptions).length;
+    const answeredCount = activeQuiz.items.reduce(
+      (acc, _, idx) => (selectedOptions[idx] !== undefined ? acc + 1 : acc),
+      0,
+    );
     const allAnswered = answeredCount === totalQuestions && totalQuestions > 0;
     const firstUnansweredIndex = activeQuiz.items.findIndex((_, idx) => selectedOptions[idx] === undefined);
     const currentSelected = selectedOptions[qIndex];
@@ -641,6 +703,8 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                 setActiveQuiz(null);
                 setQuizResult(null);
                 setShowQuestionGrid(false);
+                setShowSubmitConfirm(false);
+                setSubmitError(null);
               }}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
             >
@@ -718,6 +782,9 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                         onClick={() => {
                           setQIndex(idx);
                           setShowQuestionGrid(false);
+                          requestAnimationFrame(() => {
+                            quizScrollRef.current?.scrollTo({ top: 0 });
+                          });
                         }}
                         className={`flex h-10 items-center justify-center rounded-lg text-xs font-bold tabular-nums transition ${
                           isAnswered
@@ -731,11 +798,69 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                   })}
                 </div>
               </div>
+
+              <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                <button
+                  type="button"
+                  disabled={answeredCount === 0}
+                  onClick={requestSubmitTest}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Check size={16} />
+                  <span>Submit Test ({answeredCount}/{totalQuestions})</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-4 py-5 pb-8">
+        {/* Inline Confirm Submit Overlay (when some questions are unanswered) */}
+        {!quizResult && showSubmitConfirm && (
+          <div className="fixed inset-0 z-[730] flex items-center justify-center bg-slate-900/45 p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+              <h3 className="text-base font-extrabold text-slate-900">Test Submit Karein?</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600 tabular-nums">
+                Aapne <span className="font-bold text-slate-900">{answeredCount}/{totalQuestions}</span> sawal solve kiye hain.{' '}
+                <span className="font-bold text-rose-700">{totalQuestions - answeredCount}</span> sawal abhi baaki hain (ye galat count honge).
+              </p>
+              <div className="mt-4 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={handleSubmitTest}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-bold text-white hover:bg-slate-800"
+                >
+                  Haan, Submit Karein
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSubmitConfirm(false);
+                    if (firstUnansweredIndex !== -1) {
+                      setQIndex(firstUnansweredIndex);
+                      requestAnimationFrame(() => {
+                        quizScrollRef.current?.scrollTo({ top: 0 });
+                      });
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2.5 text-sm font-bold text-teal-700 hover:bg-slate-50"
+                >
+                  {firstUnansweredIndex !== -1
+                    ? `Q${firstUnansweredIndex + 1} Dekhein`
+                    : 'Wapas Jayein'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSubmitConfirm(false)}
+                  className="w-full rounded-xl py-2 text-xs font-semibold text-slate-500 hover:text-slate-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div ref={quizScrollRef} className="flex-1 overflow-y-auto px-4 py-5 pb-8">
           {quizResult ? (
             <div className="mx-auto max-w-xl space-y-4">
               <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
@@ -744,6 +869,11 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                 >
                   {STATUS_STYLE[quizResult.overallStatus].label}{' '}
                   {activeQuiz.mode === 'LESSON' ? 'Lesson' : 'Topic'}
+                  {singleTopicResult &&
+                  singleTopicResult.updated.status !== 'MASTER' &&
+                  (singleTopicResult.updated.masteryCount || 0) > 0
+                    ? ` · Master ${singleTopicResult.updated.masteryCount}/${selfStudyConfig.masteryRequiredCount}`
+                    : ''}
                 </p>
                 <h2 className="mt-3 text-3xl font-extrabold text-slate-950 tabular-nums">
                   {quizResult.correct} / {quizResult.total}
@@ -827,6 +957,9 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                             <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
                               {tr.correct}/{tr.total} · {tr.updated.accuracy}% · Next:{' '}
                               {formatDueLabel(tr.updated.nextDueAt, tr.updated.status)}
+                              {tr.updated.status !== 'MASTER' && (tr.updated.masteryCount || 0) > 0
+                                ? ` · Master ${tr.updated.masteryCount}/${selfStudyConfig.masteryRequiredCount}`
+                                : ''}
                             </p>
                           </div>
                           <span className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-bold ${st.bg} ${st.text}`}>
@@ -845,12 +978,16 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                     Wrong Questions Review ({quizResult.wrongItems.length})
                   </h3>
                   <div className="mt-3 space-y-3">
-                    {quizResult.wrongItems.map(({ mcq: wq, chosenOpt }) => (
-                      <div key={wq.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    {quizResult.wrongItems.map(({ mcq: wq, chosenOpt }, idx) => (
+                      <div key={`${wq.id}_${idx}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                         <p className="text-xs font-bold text-slate-900">{wq.question}</p>
-                        {chosenOpt !== undefined && (
+                        {chosenOpt !== undefined ? (
                           <p className="mt-1.5 text-xs font-semibold text-rose-700">
                             Your answer: {String.fromCharCode(65 + chosenOpt)}) {wq.options[chosenOpt]}
+                          </p>
+                        ) : (
+                          <p className="mt-1.5 text-xs font-semibold text-amber-700">
+                            Not answered
                           </p>
                         )}
                         <p className="mt-1 text-xs font-semibold text-emerald-700">
@@ -907,61 +1044,99 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
           )}
         </div>
 
-        {/* Fixed Bottom Navigation Bar — never shifts position across short/long questions */}
+        {/* Fixed Bottom Navigation Bar — constant height, never shifts position across questions */}
         {!quizResult && (
           <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <div className="mx-auto max-w-xl space-y-2">
-              {isLastQuestion && !allAnswered && firstUnansweredIndex !== -1 && (
-                <p className="text-center text-xs text-slate-500">
-                  {totalQuestions - answeredCount} sawal baaki hain —{' '}
-                  <button
-                    type="button"
-                    onClick={() => setQIndex(firstUnansweredIndex)}
-                    className="font-bold text-teal-700 underline underline-offset-2"
-                  >
-                    Q{firstUnansweredIndex + 1} par jayein
-                  </button>
+              {submitError && (
+                <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-center text-xs font-semibold text-rose-700">
+                  {submitError}
                 </p>
               )}
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={qIndex === 0}
-                  onClick={() => setQIndex((i) => Math.max(0, i - 1))}
-                  className="inline-flex w-32 shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={() => {
+                    setQIndex((i) => Math.max(0, i - 1));
+                    requestAnimationFrame(() => {
+                      quizScrollRef.current?.scrollTo({ top: 0 });
+                    });
+                  }}
+                  className="inline-flex w-28 shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ArrowLeft size={16} />
                   <span>Previous</span>
                 </button>
 
-                {!isLastQuestion ? (
+                {!isLastQuestion && !allAnswered ? (
                   <button
                     type="button"
-                    onClick={() => setQIndex((i) => Math.min(totalQuestions - 1, i + 1))}
+                    onClick={() => {
+                      setQIndex((i) => Math.min(totalQuestions - 1, i + 1));
+                      requestAnimationFrame(() => {
+                        quizScrollRef.current?.scrollTo({ top: 0 });
+                      });
+                    }}
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 py-3 text-sm font-bold text-white transition hover:bg-teal-700"
                   >
                     <span>Next Question</span>
                     <ChevronRight size={16} />
                   </button>
+                ) : !isLastQuestion && allAnswered ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQIndex((i) => Math.min(totalQuestions - 1, i + 1));
+                        requestAnimationFrame(() => {
+                          quizScrollRef.current?.scrollTo({ top: 0 });
+                        });
+                      }}
+                      className="inline-flex w-20 shrink-0 items-center justify-center gap-1 rounded-xl bg-teal-600 py-3 text-sm font-bold text-white transition hover:bg-teal-700"
+                    >
+                      <span>Next</span>
+                      <ChevronRight size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={requestSubmitTest}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
+                    >
+                      <Check size={16} />
+                      <span>Submit Test</span>
+                    </button>
+                  </>
                 ) : allAnswered ? (
                   <button
                     type="button"
-                    onClick={handleSubmitTest}
+                    onClick={requestSubmitTest}
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
                   >
                     <Check size={16} />
                     <span>Submit Test</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setShowQuestionGrid(true)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-200 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-300"
-                  >
-                    <LayoutGrid size={15} />
-                    <span>Review ({answeredCount}/{totalQuestions})</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuestionGrid(true)}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-slate-200 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-300 tabular-nums"
+                    >
+                      <LayoutGrid size={14} />
+                      <span>Grid ({answeredCount}/{totalQuestions})</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={answeredCount === 0}
+                      onClick={requestSubmitTest}
+                      className="inline-flex w-28 shrink-0 items-center justify-center gap-1 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <Check size={15} />
+                      <span>Submit</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1226,16 +1401,20 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        markSelfStudyNoteRead(userId, {
-                                          lessonId: row.lessonId,
-                                          lessonTitle: row.lessonTitle,
-                                          subjectId: row.subjectId,
-                                          subjectName: row.subjectName,
-                                          topicId: row.topicId,
-                                          topicTitle: row.topicTitle,
-                                        });
+                                        markSelfStudyNoteRead(
+                                          userId,
+                                          {
+                                            lessonId: row.lessonId,
+                                            lessonTitle: row.lessonTitle,
+                                            subjectId: row.subjectId,
+                                            subjectName: row.subjectName,
+                                            topicId: row.topicId,
+                                            topicTitle: row.topicTitle,
+                                          },
+                                          selfStudyConfig,
+                                        );
                                         setExpandedNoteKey(null);
-                                        setProgressMap(getSelfStudyProgressMap(userId, revisionConfig));
+                                        setProgressMap(getSelfStudyProgressMap(userId, selfStudyConfig));
                                       }}
                                       className="mt-2.5 w-full rounded-xl bg-blue-600 py-2 text-xs font-bold text-white hover:bg-blue-700"
                                     >
@@ -1492,6 +1671,9 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                           setStatFilter((prev) => (prev === mapped ? 'ALL' : mapped));
                         }}
                       />
+                      <p className="mt-1 text-center text-[10px] font-semibold text-slate-500 tabular-nums">
+                        Weak ≤{selfStudyConfig.thresholds.weakMax}% · Avg {selfStudyConfig.thresholds.weakMax + 1}–{selfStudyConfig.thresholds.strongMin - 1}% · Strong {selfStudyConfig.thresholds.strongMin}–{Math.max(selfStudyConfig.thresholds.strongMin, selfStudyConfig.thresholds.masteryMin - 1)}% · Master {selfStudyConfig.thresholds.masteryMin}%+ ({selfStudyConfig.masteryRequiredCount}×)
+                      </p>
                     </div>
 
                     {statFilter !== 'ALL' && (
@@ -1535,6 +1717,11 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                                     <span className={`rounded px-1.5 py-0.5 font-bold ${st.bg} ${st.text}`}>
                                       {st.label}
                                     </span>
+                                    {row.status !== 'MASTER' && (row.progress?.masteryCount || 0) > 0 && (
+                                      <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 font-bold text-blue-700 tabular-nums">
+                                        Master {row.progress?.masteryCount}/{selfStudyConfig.masteryRequiredCount}
+                                      </span>
+                                    )}
                                     {dueLabel && (
                                       <span className="inline-flex items-center gap-0.5 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-semibold text-slate-600">
                                         <Clock size={9} />

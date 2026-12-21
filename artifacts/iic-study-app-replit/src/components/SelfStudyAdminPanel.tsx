@@ -10,7 +10,9 @@ import {
   Loader2,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -21,11 +23,14 @@ import {
   type SelfStudyLesson,
 } from '../utils/selfStudyParser';
 import {
+  DEFAULT_SELF_STUDY_CONFIG,
   deleteSelfStudyLesson,
   loadSelfStudyIndex,
   loadSelfStudyLesson,
+  normalizeSelfStudyConfig,
   saveSelfStudyIndex,
   saveSelfStudyLesson,
+  type SelfStudyConfig,
   type SelfStudyIndex,
   type SelfStudyLessonMeta,
   type SelfStudySubject,
@@ -46,10 +51,14 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
     enabled: Boolean(initialEnabled),
     subjects: [],
     lessons: [],
+    config: DEFAULT_SELF_STUDY_CONFIG,
     updatedAt: '',
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
+  const [showRulesPanel, setShowRulesPanel] = useState(false);
+  const [rulesDraft, setRulesDraft] = useState<SelfStudyConfig>(DEFAULT_SELF_STUDY_CONFIG);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   // Subject management
@@ -73,6 +82,7 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
       .then((loaded) => {
         if (!active) return;
         setIndex(loaded);
+        setRulesDraft(normalizeSelfStudyConfig(loaded.config));
         if (loaded.subjects.length > 0) {
           setSelectedSubjectId((prev) => prev || loaded.subjects[0].id);
         }
@@ -114,6 +124,29 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
         ? 'Self Study ab sabhi students / friends ko dikhega (ON).'
         : 'Self Study ab sirf Admin ko dikhega (OFF).',
     );
+  };
+
+  const handleSaveRules = async () => {
+    setSavingRules(true);
+    try {
+      const normalized = normalizeSelfStudyConfig(rulesDraft);
+      setRulesDraft(normalized);
+      const nextIndex: SelfStudyIndex = { ...index, config: normalized };
+      setIndex(nextIndex);
+      const ok = await saveSelfStudyIndex(nextIndex);
+      notify(
+        ok ? 'ok' : 'err',
+        ok
+          ? 'Self Study rules & repeat days save ho gaye.'
+          : 'Local save hua; cloud sync pending.',
+      );
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const handleResetRules = () => {
+    setRulesDraft(DEFAULT_SELF_STUDY_CONFIG);
   };
 
   const handleAddSubject = async () => {
@@ -351,6 +384,203 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
           <span>{statusMsg.text}</span>
         </div>
       )}
+
+      {/* Revision Rules & Repeat Days (Revision Hub style) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <SlidersHorizontal size={16} className="text-teal-600" />
+              <span>Revision Rules &amp; Repeat Days</span>
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+              Weak ≤{rulesDraft.thresholds.weakMax}% · Avg {rulesDraft.thresholds.weakMax + 1}–{rulesDraft.thresholds.strongMin - 1}% · Strong {rulesDraft.thresholds.strongMin}–{Math.max(rulesDraft.thresholds.strongMin, rulesDraft.thresholds.masteryMin - 1)}% · Master {rulesDraft.thresholds.masteryMin}%+ ({rulesDraft.masteryRequiredCount}×)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRulesPanel((v) => !v)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+          >
+            {showRulesPanel ? 'Hide Settings' : 'Edit Rules & Days'}
+          </button>
+        </div>
+
+        {showRulesPanel && (
+          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+            {/* Thresholds */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Weak % (max)
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={80}
+                  value={rulesDraft.thresholds.weakMax}
+                  onChange={(e) =>
+                    setRulesDraft((prev) => ({
+                      ...prev,
+                      thresholds: { ...prev.thresholds, weakMax: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+                />
+                <span className="mt-1 block text-[10px] font-medium text-rose-600 tabular-nums">
+                  0–{rulesDraft.thresholds.weakMax}% Weak
+                </span>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Strong % (min)
+                </label>
+                <input
+                  type="number"
+                  min={20}
+                  max={95}
+                  value={rulesDraft.thresholds.strongMin}
+                  onChange={(e) =>
+                    setRulesDraft((prev) => ({
+                      ...prev,
+                      thresholds: { ...prev.thresholds, strongMin: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+                />
+                <span className="mt-1 block text-[10px] font-medium text-amber-600 tabular-nums">
+                  {rulesDraft.thresholds.weakMax + 1}–{rulesDraft.thresholds.strongMin - 1}% Average
+                </span>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Master % (min)
+                </label>
+                <input
+                  type="number"
+                  min={50}
+                  max={100}
+                  value={rulesDraft.thresholds.masteryMin}
+                  onChange={(e) =>
+                    setRulesDraft((prev) => ({
+                      ...prev,
+                      thresholds: { ...prev.thresholds, masteryMin: Number(e.target.value) },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+                />
+                <span className="mt-1 block text-[10px] font-medium text-emerald-600 tabular-nums">
+                  {rulesDraft.thresholds.strongMin}–{Math.max(rulesDraft.thresholds.strongMin, rulesDraft.thresholds.masteryMin - 1)}% Strong
+                </span>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  Master Count
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={rulesDraft.masteryRequiredCount}
+                  onChange={(e) =>
+                    setRulesDraft((prev) => ({
+                      ...prev,
+                      masteryRequiredCount: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
+                />
+                <span className="mt-1 block text-[10px] font-medium text-blue-600 tabular-nums">
+                  {rulesDraft.masteryRequiredCount} baar {rulesDraft.thresholds.masteryMin}%+ lane par
+                </span>
+              </div>
+            </div>
+
+            {/* Repeat Days Cards */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {([
+                { key: 'weak', title: 'Weak Topic', box: 'border-rose-200 bg-rose-50', label: 'text-rose-700', noteLabel: 'Notes repeat (days)', mcqLabel: 'MCQ repeat (days)' },
+                { key: 'average', title: 'Average Topic', box: 'border-amber-200 bg-amber-50', label: 'text-amber-700', noteLabel: 'Notes repeat (days)', mcqLabel: 'MCQ repeat (days)' },
+                { key: 'strong', title: 'Strong Topic', box: 'border-emerald-200 bg-emerald-50', label: 'text-emerald-700', noteLabel: 'Notes repeat (days)', mcqLabel: 'MCQ repeat (days)' },
+                { key: 'mastered', title: 'Master Topic', box: 'border-blue-200 bg-blue-50', label: 'text-blue-700', noteLabel: 'Notes repeat (days)', mcqLabel: 'MCQ repeat (days)' },
+              ] as const).map((card) => (
+                <div key={card.key} className={`rounded-xl border p-3 ${card.box}`}>
+                  <p className={`mb-2 text-[10px] font-extrabold uppercase ${card.label}`}>
+                    {card.title}
+                  </p>
+                  <label className="block text-[10px] font-semibold text-slate-600">
+                    {card.noteLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={rulesDraft.intervalsDays[card.key].noteDays}
+                    onChange={(e) =>
+                      setRulesDraft((prev) => ({
+                        ...prev,
+                        intervalsDays: {
+                          ...prev.intervalsDays,
+                          [card.key]: {
+                            ...prev.intervalsDays[card.key],
+                            noteDays: Number(e.target.value),
+                          },
+                        },
+                      }))
+                    }
+                    className="mb-2 mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm font-semibold text-slate-900"
+                  />
+                  <label className="block text-[10px] font-semibold text-slate-600">
+                    {card.mcqLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={rulesDraft.intervalsDays[card.key].mcqDays}
+                    onChange={(e) =>
+                      setRulesDraft((prev) => ({
+                        ...prev,
+                        intervalsDays: {
+                          ...prev.intervalsDays,
+                          [card.key]: {
+                            ...prev.intervalsDays[card.key],
+                            mcqDays: Number(e.target.value),
+                          },
+                        },
+                      }))
+                    }
+                    className="mt-0.5 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm font-semibold text-slate-900"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleResetRules}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <RotateCcw size={13} />
+                <span>Default (40/60/80/90×2)</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingRules}
+                onClick={handleSaveRules}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-60"
+              >
+                {savingRules ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                <span>{savingRules ? 'Saving...' : 'Save Rules'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Step 1: One-Time Subject Manager */}
       <section className="rounded-2xl border border-slate-200 bg-white p-4">
