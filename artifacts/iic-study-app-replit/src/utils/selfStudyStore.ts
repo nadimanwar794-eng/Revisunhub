@@ -1,4 +1,5 @@
 import { sbGetChapterData, sbSaveChapterData } from '../supabase';
+import type { RevisionConfig } from '../types';
 import type { SelfStudyLesson, SelfStudyTopic } from './selfStudyParser';
 
 export interface SelfStudySubject {
@@ -27,7 +28,7 @@ export interface SelfStudyIndex {
   updatedAt: string;
 }
 
-export type SelfStudyTopicStatus = 'NEW' | 'WEAK' | 'AVERAGE' | 'STRONG';
+export type SelfStudyTopicStatus = 'NEW' | 'WEAK' | 'AVERAGE' | 'STRONG' | 'MASTER';
 
 export interface SelfStudyTopicProgress {
   key: string; // `${lessonId}::${topicId}`
@@ -199,7 +200,14 @@ export async function deleteSelfStudyLesson(
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-const STRONG_INTERVAL_DAYS = [1, 3, 7, 14, 30];
+
+const DEFAULT_THRESHOLDS = { average: 50, strong: 65, mastery: 80 };
+const DEFAULT_INTERVALS = {
+  weak: { revision: 1 * 24 * 3600, mcq: 3 * 24 * 3600 },
+  average: { revision: 3 * 24 * 3600, mcq: 5 * 24 * 3600 },
+  strong: { revision: 7 * 24 * 3600, mcq: 10 * 24 * 3600 },
+  mastered: { revision: 30 * 24 * 3600, mcq: 10 * 24 * 3600 },
+};
 
 export function makeSelfStudyTopicKey(lessonId: string, topicId: string): string {
   return `${lessonId}::${topicId}`;
@@ -209,12 +217,28 @@ function getProgressStorageKey(userId?: string | null): string {
   return `${LOCAL_PROGRESS_PREFIX}${userId || 'local'}`;
 }
 
-export function getSelfStudyProgressMap(userId?: string | null): Record<string, SelfStudyTopicProgress> {
+export function getSelfStudyProgressMap(
+  userId?: string | null,
+  revisionConfig?: RevisionConfig,
+): Record<string, SelfStudyTopicProgress> {
   try {
-    return safeParse<Record<string, SelfStudyTopicProgress>>(
+    const raw = safeParse<Record<string, SelfStudyTopicProgress>>(
       localStorage.getItem(getProgressStorageKey(userId)),
       {},
     );
+    const normalized: Record<string, SelfStudyTopicProgress> = {};
+    for (const [k, entry] of Object.entries(raw)) {
+      if (!entry || typeof entry !== 'object') continue;
+      if ((entry.attempts || 0) > 0) {
+        normalized[k] = {
+          ...entry,
+          status: classifySelfStudyStatus(entry.attempts, entry.accuracy || 0, revisionConfig),
+        };
+      } else {
+        normalized[k] = entry;
+      }
+    }
+    return normalized;
   } catch {
     return {};
   }
@@ -226,11 +250,17 @@ function saveSelfStudyProgressMap(userId: string | null | undefined, map: Record
   } catch {}
 }
 
-function classifyStatus(attempts: number, accuracy: number): SelfStudyTopicStatus {
+export function classifySelfStudyStatus(
+  attempts: number,
+  accuracy: number,
+  revisionConfig?: RevisionConfig,
+): SelfStudyTopicStatus {
   if (attempts <= 0) return 'NEW';
-  if (accuracy < 55) return 'WEAK';
-  if (accuracy < 80) return 'AVERAGE';
-  return 'STRONG';
+  const th = revisionConfig?.thresholds || DEFAULT_THRESHOLDS;
+  if (accuracy < th.average) return 'WEAK';
+  if (accuracy < th.strong) return 'AVERAGE';
+  if (accuracy < th.mastery) return 'STRONG';
+  return 'MASTER';
 }
 
 export function recordSelfStudyTopicAttempt(
@@ -246,9 +276,10 @@ export function recordSelfStudyTopicAttempt(
     sessionCorrect: number;
     sessionTotal: number;
     wrongMcqIds: string[];
+    revisionConfig?: RevisionConfig;
   },
 ): SelfStudyTopicProgress {
-  const map = getSelfStudyProgressMap(userId);
+  const map = getSelfStudyProgressMap(userId, params.revisionConfig);
   const key = makeSelfStudyTopicKey(params.lessonId, params.topicId);
   const now = Date.now();
   const prev = map[key];
@@ -256,10 +287,18 @@ export function recordSelfStudyTopicAttempt(
   const attempts = (prev?.attempts || 0) + params.sessionTotal;
   const correct = (prev?.correct || 0) + params.sessionCorrect;
   const sessionAcc = params.sessionTotal > 0 ? Math.round((params.sessionCorrect / params.sessionTotal) * 100) : 0;
-  // Blend recent performance (70%) + overall (30%) so improving topics genuinely move to Average/Strong
+  // Blend recent performance (70%) + overall (30%) so improving topics genuinely move to Average/Strong/Master
   const overallAcc = attempts > 0 ? Math.round((correct / attempts) * 100) : 0;
   const accuracy = prev ? Math.round(sessionAcc * 0.7 + overallAcc * 0.3) : sessionAcc;
-  const status = classifyStatus(attempts, accuracy);
+  const status = classifySelfStudyStatus(attempts, accuracy, params.revisionConfig);
+
+  const intervals = params.revisionConfig?.intervals || DEFAULT_INTERVALS;
+  const getScaledMs = (baseSeconds: number, streak: number) => {
+    const safeSec = Math.max(60, Number(baseSeconds) || 0);
+    if (streak <= 1) return safeSec * 1000;
+    const multiplier = Math.pow(1.5, Math.min(streak - 1, 5));
+    return Math.floor(safeSec * multiplier) * 1000;
+  };
 
   let stage = prev?.stage || 0;
   let nextDueAt = now + DAY_MS;
@@ -267,17 +306,22 @@ export function recordSelfStudyTopicAttempt(
 
   if (status === 'WEAK') {
     stage = 0;
-    nextDueAt = now + 4 * HOUR_MS; // Revise again same day
+    const baseSec = params.hasNote ? intervals.weak.revision : intervals.weak.mcq;
+    nextDueAt = now + getScaledMs(baseSec, 0);
     nextAction = params.hasNote ? 'NOTE' : 'MCQ';
   } else if (status === 'AVERAGE') {
-    stage = Math.min(stage + 1, 2);
-    nextDueAt = now + DAY_MS;
+    stage = Math.min(stage + 1, 3);
+    nextDueAt = now + getScaledMs(intervals.average.mcq, stage);
+    nextAction = 'MCQ';
+  } else if (status === 'STRONG') {
+    stage = Math.min(stage + 1, 5);
+    nextDueAt = now + getScaledMs(intervals.strong.mcq, stage);
     nextAction = 'MCQ';
   } else {
-    // STRONG: spaced repetition grows 1d -> 3d -> 7d -> 14d -> 30d
-    const days = STRONG_INTERVAL_DAYS[Math.min(stage, STRONG_INTERVAL_DAYS.length - 1)];
-    stage = Math.min(stage + 1, STRONG_INTERVAL_DAYS.length - 1);
-    nextDueAt = now + days * DAY_MS;
+    // MASTER uses Revision Hub's mastered interval (with exponential streak scaling)
+    stage = Math.min(stage + 1, 6);
+    const baseSec = intervals.mastered?.revision || intervals.mastered?.mcq || DEFAULT_INTERVALS.mastered.revision;
+    nextDueAt = now + getScaledMs(baseSec, stage);
     nextAction = 'MCQ';
   }
 

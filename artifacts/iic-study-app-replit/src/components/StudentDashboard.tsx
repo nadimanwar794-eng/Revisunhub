@@ -29363,6 +29363,7 @@ RULES:
         <SelfStudyScreen
           userId={user?.id}
           isAdmin={user?.role === 'ADMIN' || user?.role === 'SUB_ADMIN'}
+          revisionConfig={settings?.revisionConfig}
           onBack={() => setShowSelfStudyScreen(false)}
         />
       )}
