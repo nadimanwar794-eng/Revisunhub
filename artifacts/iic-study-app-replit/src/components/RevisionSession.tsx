@@ -611,18 +611,17 @@ export const RevisionSession: React.FC<Props> = ({ user, settings, chapterId, su
                                             </div>
                                             {(() => {
                                                 const answered = Object.keys(userAnswers).length;
-                                                 // Submit is available after any one answered question.
-                                                 const minRequired = 1;
-                                                const ready = answered >= minRequired;
+                                                const minRequired = mcqData.length;
+                                                const ready = minRequired > 0 && answered >= minRequired;
                                                 return (
                                                     <button
                                                         onClick={handleSubmit}
                                                         disabled={!ready}
-                                                        className={`w-full py-4 font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 ${ready ? 'bg-purple-600 text-white hover:bg-purple-700 active:scale-95' : 'bg-slate-300 text-slate-500 cursor-not-allowed'}`}
+                                                        className={`w-full py-4 font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 ${ready ? 'bg-purple-600 text-white hover:bg-purple-700 active:scale-95' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}`}
                                                     >
                                                         {ready
-                                                            ? `✓ Submit & Review (${answered} Answered)`
-                                                            : `${answered}/${minRequired} — ${minRequired - answered} aur chahiye`}
+                                                            ? `✓ Submit & Review (${answered}/${minRequired})`
+                                                            : `${answered}/${minRequired} — ${Math.max(0, minRequired - answered)} sawal baaki`}
                                                     </button>
                                                 );
                                             })()}

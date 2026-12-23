@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  Copy,
   Download,
+  FileJson,
   FileText,
   FolderPlus,
   Loader2,
@@ -18,10 +20,13 @@ import {
 } from 'lucide-react';
 import {
   exportSelfStudyLessonJson,
+  formatSelfStudyQuestionHtml,
   parseSelfStudyInput,
+  SELF_STUDY_SAMPLE_JSON,
   type ParsedSelfStudyResult,
   type SelfStudyLesson,
 } from '../utils/selfStudyParser';
+import { renderMathInText } from '../utils/mathUtils';
 import {
   DEFAULT_SELF_STUDY_CONFIG,
   deleteSelfStudyLesson,
@@ -58,6 +63,7 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
   const [saving, setSaving] = useState(false);
   const [savingRules, setSavingRules] = useState(false);
   const [showRulesPanel, setShowRulesPanel] = useState(false);
+  const [showParsedPreview, setShowParsedPreview] = useState(false);
   const [rulesDraft, setRulesDraft] = useState<SelfStudyConfig>(DEFAULT_SELF_STUDY_CONFIG);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -70,11 +76,14 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [lessonTitle, setLessonTitle] = useState('');
   const [rawContent, setRawContent] = useState('');
+  const [inputMode, setInputMode] = useState<'RAW' | 'JSON'>('RAW');
+  const [copiedTemplate, setCopiedTemplate] = useState(false);
   const [saveMode, setSaveMode] = useState<'REPLACE' | 'APPEND'>('REPLACE');
   const [filterSubjectId, setFilterSubjectId] = useState('ALL');
   const [confirmDeleteLessonId, setConfirmDeleteLessonId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -193,10 +202,14 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
       setRawContent(content);
+      if (isJson || content.trim().startsWith('{') || content.trim().startsWith('[')) {
+        setInputMode('JSON');
+      }
       if (!lessonTitle.trim()) {
         setLessonTitle(file.name.replace(/\.(json|txt|md)$/i, '').replace(/[_-]+/g, ' ').trim());
       }
@@ -204,6 +217,30 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const handleDownloadSampleJson = () => {
+    const blob = new Blob([SELF_STUDY_SAMPLE_JSON], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'self_study_sample_8types.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('ok', 'Sample JSON file download ho gayi.');
+  };
+
+  const handleCopyJsonTemplate = async () => {
+    try {
+      await navigator.clipboard.writeText(SELF_STUDY_SAMPLE_JSON);
+      setCopiedTemplate(true);
+      notify('ok', 'JSON template copy ho gaya — AI me paste karke MCQs banwa sakte hain.');
+      window.setTimeout(() => setCopiedTemplate(false), 2200);
+    } catch {
+      setRawContent(SELF_STUDY_SAMPLE_JSON);
+      setInputMode('JSON');
+      notify('ok', 'Sample JSON niche box me load ho gaya hai.');
+    }
   };
 
   const resetForm = () => {
@@ -733,35 +770,107 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
           </div>
         )}
 
-        <div className="mt-3">
-          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-            <label className="text-xs font-semibold text-slate-600">
-              MCQs Paste Karein (<span className="text-teal-700">&lt;TOPIC:...&gt; + &lt;NOTE:...&gt;</span> ya <span className="text-teal-700">JSON</span>)
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,.txt,.md"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
+        <div className="mt-3 space-y-2.5">
+          {/* Input Mode Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                onClick={() => setInputMode('RAW')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  inputMode === 'RAW'
+                    ? 'bg-white text-teal-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <Upload size={13} />
-                <span>Upload .json / .txt</span>
+                <FileText size={13} />
+                <span>Raw Text</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInputMode('JSON')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  inputMode === 'JSON'
+                    ? 'bg-white text-teal-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileJson size={13} />
+                <span>JSON File / Paste</span>
               </button>
             </div>
+
+            {inputMode === 'RAW' ? (
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,.txt,.md"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Upload size={13} />
+                  <span>Upload .txt / .json</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={jsonFileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => jsonFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-800 hover:bg-teal-100"
+                >
+                  <Upload size={13} />
+                  <span>Upload .json File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadSampleJson}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Download size={13} />
+                  <span>Sample JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyJsonTemplate}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {copiedTemplate ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+                  <span>{copiedTemplate ? 'Copied!' : 'Copy Format'}</span>
+                </button>
+              </div>
+            )}
           </div>
 
+          {inputMode === 'JSON' && (
+            <div className="rounded-xl border border-teal-100 bg-teal-50/60 px-3 py-2 text-[11px] leading-relaxed text-teal-900">
+              <span className="font-bold">JSON Mode:</span> Seedha <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px]">.json</code> file upload karein ya JSON paste karein. Supported keys:{' '}
+              <code className="font-mono text-[10px]">topics[]</code>, <code className="font-mono text-[10px]">questions[]</code>, <code className="font-mono text-[10px]">passage</code>, <code className="font-mono text-[10px]">statements[]</code>, <code className="font-mono text-[10px]">matchColumns</code>, <code className="font-mono text-[10px]">options</code> (<code className="font-mono text-[10px]">[]</code> ya <code className="font-mono text-[10px]">{'{A,B,C,D}'}</code>), <code className="font-mono text-[10px]">correctAnswer</code>, <code className="font-mono text-[10px]">explanation</code>.
+            </div>
+          )}
+
           <textarea
-            rows={7}
+            rows={inputMode === 'JSON' ? 9 : 7}
             value={rawContent}
             onChange={(e) => setRawContent(e.target.value)}
-            placeholder={`<TOPIC: रासायनिक अभिक्रियाएँ>Q1. ... A) ... B) ... C) ... D) ... Answer: C) ... Explanation: ... <NOTE: रासायनिक अभिक्रियाएँ><h3>...</h3></NOTE>\n\nYa seedha JSON array paste karein...`}
+            placeholder={
+              inputMode === 'JSON'
+                ? `{\n  "topics": [\n    {\n      "title": "Topic Name",\n      "mcqs": [\n        {\n          "question": "प्रश्न...",\n          "options": ["विकल्प A", "विकल्प B", "विकल्प C", "विकल्प D"],\n          "correctAnswer": "B",\n          "explanation": "व्याख्या..."\n        }\n      ]\n    }\n  ]\n}`
+                : `Q1. ... A) ... B) ... C) ... D) ... Answer: B Explanation: ...\n\nSupports: <TOPIC:...>, <PASSAGE>...</PASSAGE>, सूची-I | सूची-II, अभिकथन (A): / कारण (R):, कथन I/II, $math$ formulas & JSON`
+            }
             className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-teal-500 focus:bg-white"
           />
         </div>
@@ -773,11 +882,22 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
               <span className="font-bold text-slate-900 tabular-nums">
                 Detected ({parsed.format}): {parsed.topics.length} Topics · {parsed.totalMcqs} MCQs · {parsed.notesCount} Notes
               </span>
-              {parsed.warnings.length > 0 && (
-                <span className="font-semibold text-amber-700">
-                  {parsed.warnings.length} warning(s)
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {parsed.warnings.length > 0 && (
+                  <span className="font-semibold text-amber-700">
+                    {parsed.warnings.length} warning(s)
+                  </span>
+                )}
+                {parsed.totalMcqs > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowParsedPreview((v) => !v)}
+                    className="rounded-lg border border-teal-200 bg-white px-2 py-0.5 text-[11px] font-bold text-teal-700 hover:bg-teal-50"
+                  >
+                    {showParsedPreview ? 'Hide Preview' : 'Preview MCQs'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {parsed.topics.length > 0 && (
@@ -791,6 +911,48 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
                     <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
                       {t.mcqs.length} Qs{t.noteHtml ? ' · Note' : ''}
                     </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {showParsedPreview && parsed.totalMcqs > 0 && (
+              <div className="mt-3 max-h-80 space-y-2.5 overflow-y-auto border-t border-slate-200 pt-3 pr-1">
+                {parsed.topics.flatMap((t) => t.mcqs).slice(0, 12).map((q, idx) => (
+                  <div
+                    key={`${q.id}_pv_${idx}`}
+                    className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-2"
+                  >
+                    <div className="flex items-start gap-1.5">
+                      <span className="shrink-0 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-extrabold text-teal-700">
+                        Q{idx + 1}
+                      </span>
+                      <div
+                        className="min-w-0 flex-1 font-bold text-slate-900"
+                        dangerouslySetInnerHTML={{ __html: formatSelfStudyQuestionHtml(q.question) }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      {q.options.map((opt, oi) => (
+                        <div
+                          key={oi}
+                          className={`rounded-lg border px-2 py-1 text-[11px] ${
+                            oi === q.correctAnswer
+                              ? 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-900'
+                              : 'border-slate-200 bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <span className="font-bold">{String.fromCharCode(65 + oi)}) </span>
+                          <span dangerouslySetInnerHTML={{ __html: renderMathInText(opt) }} />
+                        </div>
+                      ))}
+                    </div>
+                    {q.explanation && (
+                      <div
+                        className="border-t border-slate-100 pt-1.5 text-[11px] leading-relaxed text-slate-600"
+                        dangerouslySetInnerHTML={{ __html: renderMathInText(q.explanation) }}
+                      />
+                    )}
                   </div>
                 ))}
               </div>

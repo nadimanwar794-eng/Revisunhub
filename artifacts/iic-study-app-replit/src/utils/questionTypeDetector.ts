@@ -299,8 +299,8 @@ export function cleanMatchQuestionStem(questionText: string): string {
     if (/^(?:कूट\b|Codes?\b|दिए\s*गए\s*कूट|उपर्युक्त\s*कूट)/i.test(line)) {
       continue;
     }
-    // Single list header without instruction: "सूची-I" or "खण्ड 'अ'"
-    if (/^(?:(?:सूची|List)[- ]*(?:I(?![I\w])|II|1|2\b)|खण्ड\s*['"‘]?[अबAB]|Khand\s*['"‘]?[अबAB])(?:\s*\([^)]*\))?$/i.test(line)) {
+    // Single list header without instruction: "सूची-I" or "खण्ड 'अ'" or "स्तम्भ A :"
+    if (/^(?:(?:सूची|List|स्त[ंम]्?भ|कॉलम|Column|Group)[- ]*(?:I(?![I\w])|II|1|2\b|[अबAB]\b)|खण्ड\s*['"‘]?[अबAB]|Khand\s*['"‘]?[अबAB])(?:[ \t]*\([^)]*\))?[ \t]*[:：]?$/i.test(line)) {
       continue;
     }
     // If line starts with match item key in match area: "a. हड़प्पा" or "II. सिन्धु"
@@ -321,15 +321,19 @@ export function cleanMatchQuestionStem(questionText: string): string {
  * or "1. सिन्धु, 2. रावी, 3. भोगवा, 4. घग्घर"
  */
 function parseInlineMatchItems(line: string): { key: string; text: string }[] {
-  // Strip header part like "सूची-I (पुरातात्विक स्थल):" or "सूची-I:" or "खण्ड 'अ':"
-  const content = line.replace(/^(?:(?:सूची|List)[- ]*(?:I(?![I\w])|II|1|2\b)|खण्ड\s*['"‘]?[अबAB]|Khand\s*['"‘]?[अबAB])(?:\s*\([^)]*\))?\s*[:：\-.]?\s*/i, '').trim();
-  const regex = /(?:\(?([a-dA-D1-4IVXivx]+)\)?[\.\:\-]?\s*)([^,;|\n]+?)(?=(?:[,;|\n]\s*(?:\(?[a-dA-D1-4IVXivx]+\)?[\.\:\-]?\s*))|$)/g;
+  // Strip header part like "सूची-I (पुरातात्विक स्थल):", "Column A:", or "स्तम्भ A :"
+  const content = line
+    .replace(/^(?:(?:सूची|List|स्त[ंम]्?भ|कॉलम|Column|Group)[- ]*(?:I(?![I\w])|II|1|2\b|[अबAB]\b)|खण्ड\s*['"‘]?[अबAB]|Khand\s*['"‘]?[अबAB])(?:[ \t]*\([^)]*\))?[ \t]*[:：\-.]?[ \t]*/i, '')
+    .trim();
+  if (!content) return [];
+  const regex = /(?:(?:\(([a-dA-D1-4IVXivx]+)\)|([a-dA-D1-4IVXivx]+)[\.\)\:\-])\s*)([^,;|\n]+?)(?=(?:[,;|\n]\s*(?:\([a-dA-D1-4IVXivx]+\)|[a-dA-D1-4IVXivx]+[\.\)\:\-])\s*)|$)/g;
   const items: { key: string; text: string }[] = [];
   let m: RegExpExecArray | null;
   while ((m = regex.exec(content)) !== null) {
-    const text = m[2]?.trim().replace(/\s*(?:कूट|Codes?)\s*[:：/]?.*$/i, '').trim();
-    if (text) {
-      items.push({ key: m[1], text });
+    const key = m[1] || m[2] || '';
+    const text = m[3]?.trim().replace(/\s*(?:कूट|Codes?)\s*[:：/]?.*$/i, '').trim();
+    if (key && text) {
+      items.push({ key, text });
     }
   }
   return items;
@@ -341,8 +345,8 @@ function parseInlineMatchItems(line: string): { key: string; text: string }[] {
 export function extractMatchColumns(questionText: string, statements?: string[]): MatchColumnData | null {
   const allText = (questionText + '\n' + (statements || []).join('\n')).replace(/<br\s*\/?>/gi, '\n');
 
-  // Trigger words: Support Khand A / B, Suchi I / II, List I / II, Milan karein, Sumelit karein
-  const isMatchTrigger = /(?:सूची[- ]?[I1]|List[- ]?[I1]|खण्ड\s*['"‘]?[अAab]|Khand\s*['"‘]?[अAab]|सुमेलित\s+कीजिए|सुमेल\s+करें|सही\s+जोड़ी|मिलान\s+करें|Match\s+the\s+column|Match\s+the\s+following|कूट\b|Codes?\b)/i.test(allText);
+  // Trigger words: Support Khand A / B, Suchi I / II, List I / II, Column A / B, स्तंभ A / B, कॉलम A / B, Milan karein, Sumelit karein
+  const isMatchTrigger = /(?:सूची[- ]?[I1]|List[- ]?[I1]|स्त[ंम]्?भ[- ]?[अAab1]|कॉलम[- ]?[अAab1]|Column[- ]?[Aab1]|Group[- ]?[Aab1]|खण्ड\s*['"‘]?[अAab]|Khand\s*['"‘]?[अAab]|सुमेलित\s+कीजिए|सुमेल\s+करें|सही\s+जोड़ी|मिलान\s+करें|मिलाइए|Match\s+the\s+column|Match\s+the\s+following|कूट\b|Codes?\b)/i.test(allText);
   if (!isMatchTrigger) return null;
 
   const lines = allText.split('\n').map(l => l.trim()).filter(Boolean);
@@ -350,12 +354,12 @@ export function extractMatchColumns(questionText: string, statements?: string[])
   let list1Title = "खण्ड 'अ' (सूची-I)";
   let list2Title = "खण्ड 'ब' (सूची-II)";
 
-  const isList1 = (str: string) => /(?:(?:सूची|List)[- ]*(?:I(?![I\w])|1\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA])/i.test(str);
-  const isList2 = (str: string) => /(?:(?:सूची|List)[- ]*(?:II|2\b)|खण्ड\s*['"‘]?[बB]|Khand\s*['"‘]?[बB])/i.test(str);
+  const isList1 = (str: string) => /(?:(?:सूची|List|स्त[ंम]्?भ|कॉलम|Column|Group)[- ]*(?:I(?![I\w])|1\b|अ|A\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA])/i.test(str);
+  const isList2 = (str: string) => /(?:(?:सूची|List|स्त[ंम]्?भ|कॉलम|Column|Group)[- ]*(?:II|2\b|ब|B\b)|खण्ड\s*['"‘]?[बB]|Khand\s*['"‘]?[बB])/i.test(str);
 
-  // Check header line: e.g. "सूची-I (विटामिन) | सूची-II (रोग)" or "खण्ड 'अ' (विटामिन) | खण्ड 'ब' (रोग)"
+  // Check header line: e.g. "सूची-I (विटामिन) | सूची-II (रोग)" or "स्तंभ A | स्तंभ B" or "Column A | Column B"
   for (const line of lines) {
-    const headerMatch = line.match(/(?:(?:सूची[- ]*(?:I(?![I\w])|1\b)|List[- ]*(?:I(?![I\w])|1\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA]))\s*(?:\((.*?)\))?.*?(?:\||vs|—|-|\t| {3,}).*?(?:(?:सूची[- ]*(?:II|2\b)|List[- ]*(?:II|2\b)|खण्ड\s*['"‘]?[बB]|Khand\s*['"‘]?[बB]))\s*(?:\((.*?)\))?/i);
+    const headerMatch = line.match(/(?:(?:सूची[- ]*(?:I(?![I\w])|1\b)|List[- ]*(?:I(?![I\w])|1\b)|स्त[ंम]्?भ[- ]*(?:अ|A\b|1\b)|कॉलम[- ]*(?:अ|A\b|1\b)|Column[- ]*(?:A\b|1\b)|Group[- ]*(?:A\b|1\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA]))\s*(?:\((.*?)\))?.*?(?:\||vs|—|-|\t| {3,}).*?(?:(?:सूची[- ]*(?:II|2\b)|List[- ]*(?:II|2\b)|स्त[ंम]्?भ[- ]*(?:ब|B\b|2\b)|कॉलम[- ]*(?:ब|B\b|2\b)|Column[- ]*(?:B\b|2\b)|Group[- ]*(?:B\b|2\b)|खण्ड\s*['"‘]?[बB]|Khand\s*['"‘]?[बB]))\s*(?:\((.*?)\))?/i);
     if (headerMatch) {
       list1Title = headerMatch[1] ? `खण्ड 'अ' (${headerMatch[1].trim()})` : "खण्ड 'अ' (सूची-I)";
       list2Title = headerMatch[2] ? `खण्ड 'ब' (${headerMatch[2].trim()})` : "खण्ड 'ब' (सूची-II)";
@@ -396,14 +400,14 @@ export function extractMatchColumns(questionText: string, statements?: string[])
   if (rows.length === 0) {
     for (const line of lines) {
       const cleanLine = line.replace(/^\||\|$/g, '').trim();
-      const pairMatch = cleanLine.match(/^(?:(?:\(?([a-dA-D1-4])\)?[\.\:\-]?\s*)?([^|—\t]{2,}))\s*(?:\||—|\t| {2,})\s*(?:(?:\(?([1-4a-dA-DIVXivx]+)\)?[\.\:\-]?\s*)?([^|—\t]{2,}))$/);
+      const pairMatch = cleanLine.match(/^(?:(?:(?:\(([a-dA-D1-4])\)|([a-dA-D1-4])[\.\)\:\-])\s*)?([^|—\t]{2,}))\s*(?:\||—|\t| {2,})\s*(?:(?:(?:\(([1-4a-dA-DIVXivx]+)\)|([1-4a-dA-DIVXivx]+)[\.\)\:\-])\s*)?([^|—\t]{2,}))$/);
       if (pairMatch) {
-        const leftKey = pairMatch[1] || '';
-        const leftText = pairMatch[2]?.trim() || '';
-        const rightKey = pairMatch[3] || '';
-        const rightText = pairMatch[4]?.trim() || '';
+        const leftKey = pairMatch[1] || pairMatch[2] || '';
+        const leftText = pairMatch[3]?.trim() || '';
+        const rightKey = pairMatch[4] || pairMatch[5] || '';
+        const rightText = pairMatch[6]?.trim() || '';
 
-        if (leftText && rightText && !/(?:सूची|List|खण्ड|Khand|कूट|Code)/i.test(leftText)) {
+        if (leftText && rightText && !/(?:सूची|List|स्त[ंम]्?भ|कॉलम|Column|Group|खण्ड|Khand|कूट|Code)/i.test(leftText)) {
           rows.push({
             leftKey,
             leftText,
@@ -451,11 +455,11 @@ export function extractMatchColumns(questionText: string, statements?: string[])
 
       if (isList1(line) && !line.includes('|')) {
         currentBlock = 'left';
-        const tMatch = line.match(/(?:सूची[- ]*(?:I(?![I\w])|1\b)|List[- ]*(?:I(?![I\w])|1\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA])\s*(?:\((.*?)\))?/i);
+        const tMatch = line.match(/(?:सूची[- ]*(?:I(?![I\w])|1\b)|List[- ]*(?:I(?![I\w])|1\b)|स्त[ंम]्?भ[- ]*(?:अ|A\b|1\b)|कॉलम[- ]*(?:अ|A\b|1\b)|Column[- ]*(?:A\b|1\b)|Group[- ]*(?:A\b|1\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA])\s*(?:\((.*?)\))?/i);
         if (tMatch && tMatch[1]) {
           list1Title = `सूची-I (${tMatch[1].trim()})`;
         } else if (line.length <= 30 && !line.includes('को')) {
-          list1Title = line;
+          list1Title = line.replace(/\s*[:：]\s*$/, '');
         }
         // If this line also has inline items, parse them!
         const inline = parseInlineMatchItems(line);
@@ -466,11 +470,11 @@ export function extractMatchColumns(questionText: string, statements?: string[])
       }
       if (isList2(line) && !line.includes('|')) {
         currentBlock = 'right';
-        const tMatch = line.match(/(?:सूची[- ]*(?:II|2\b)|List[- ]*(?:II|2\b)|खण्ड\s*['"‘]?[बB]|Khand\s*['"‘]?[बB])\s*(?:\((.*?)\))?/i);
+        const tMatch = line.match(/(?:सूची[- ]*(?:II|2\b)|List[- ]*(?:II|2\b)|स्त[ंम]्?भ[- ]*(?:ब|B\b|2\b)|कॉलम[- ]*(?:ब|B\b|2\b)|Column[- ]*(?:B\b|2\b)|Group[- ]*(?:B\b|2\b)|खण्ड\s*['"‘]?[बB]|Khand\s*['"‘]?[बB])\s*(?:\((.*?)\))?/i);
         if (tMatch && tMatch[1]) {
           list2Title = `सूची-II (${tMatch[1].trim()})`;
         } else if (line.length <= 30 && !line.includes('को')) {
-          list2Title = line;
+          list2Title = line.replace(/\s*[:：]\s*$/, '');
         }
         // If this line also has inline items, parse them!
         const inline = parseInlineMatchItems(line);

@@ -825,6 +825,7 @@ export const StudentDashboard: React.FC<Props> = ({
   const isGameEnabled = settings?.isGameEnabled !== false;
 
   const handleTabChangeWrapper = (tab: any) => {
+    setShowSelfStudyScreen(false);
     setMathViewerEntry(null);
     setMathImmersive(false);
     if (
@@ -5108,6 +5109,7 @@ export const StudentDashboard: React.FC<Props> = ({
   const [hwNotePositions, setHwNotePositions] = useState<Record<string, number>>({});
 
   const handleQuickAccessAction = (action: 'VIDEO' | 'PROGRESS' | 'STARRED' | 'READING' | 'FLASHCARDS' | 'OFFLINE' | 'ACTIVITY' | 'CREDITS' | 'MISTAKES' | 'LEADERBOARD') => {
+    setShowSelfStudyScreen(false);
     setShowUpdatesPage(false);
     setShowNstaQuickWheel(false);
     hapticStrong();
@@ -5650,6 +5652,7 @@ export const StudentDashboard: React.FC<Props> = ({
         !showStarredPage &&
         !showChat &&
         !showRevisionHubScreen &&
+        !showSelfStudyScreen &&
         !showUpdatesPage &&
         !showMyRoutine &&
         !showDailyEventPage &&
@@ -5772,6 +5775,7 @@ export const StudentDashboard: React.FC<Props> = ({
     showStarredPage,
     showChat,
     showRevisionHubScreen,
+    showSelfStudyScreen,
     showUpdatesPage,
     showMyRoutine,
     showDailyEventPage,
@@ -5790,7 +5794,7 @@ export const StudentDashboard: React.FC<Props> = ({
   // XP badge useEffect — yahan rakhna zaroori hai (showRevisionHubScreen/showMyRoutine/showChat ke baad)
   // Pehle rakhne se TDZ crash hota tha (dependency array mein undeclared vars)
   React.useEffect(() => {
-    const isOnHome = activeTab === 'HOME' && !showRevisionHubScreen && !showUpdatesPage && !showMyRoutine && !showChat;
+    const isOnHome = activeTab === 'HOME' && !showRevisionHubScreen && !showSelfStudyScreen && !showUpdatesPage && !showMyRoutine && !showChat;
     const wasOnHome = xpBadgeIsOnHomeRef.current;
     xpBadgeIsOnHomeRef.current = isOnHome;
     if (isOnHome) {
@@ -5809,7 +5813,7 @@ export const StudentDashboard: React.FC<Props> = ({
     }
     return () => { if (xpBadgeTimerRef.current) clearTimeout(xpBadgeTimerRef.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, showRevisionHubScreen, showUpdatesPage, showMyRoutine, showChat]);
+  }, [activeTab, showRevisionHubScreen, showSelfStudyScreen, showUpdatesPage, showMyRoutine, showChat]);
 
   // When Routine opens, immediately scroll to top, lock background scroll, and ensure bottom nav is visible
   React.useEffect(() => {
@@ -5853,6 +5857,7 @@ export const StudentDashboard: React.FC<Props> = ({
     setInitialRevisionLessonTitle(lessonTitle || null);
     setShowDailyEventPage(false);
     setShowMyRoutine(false);
+    setShowSelfStudyScreen(false);
     setShowRevisionHubScreen(true);
     onSuccess?.();
   }, []);
@@ -6941,6 +6946,72 @@ export const StudentDashboard: React.FC<Props> = ({
   const [chapterTitleHits, setChapterTitleHits] = useState<NoteSearchResult[]>([]);
   const [showCompareView, setShowCompareView] = useState(false);
   const [showMcqSearchView, setShowMcqSearchView] = useState(false);
+
+  // Automatically close Self Study overlay whenever the active tab or any other screen opens
+  // (placed after showHomeSearch/showTopicDirectory/showCompareView/showMcqSearchView to avoid TDZ)
+  const prevSelfStudyNavKeyRef = useRef<string>('');
+  useEffect(() => {
+    const navKey = [
+      activeTab,
+      showRevisionHubScreen,
+      showMyRoutine,
+      showUpdatesPage,
+      showStarredPage,
+      showProgressDashboard,
+      showDailyEventPage,
+      showChat,
+      showMcqCommunityPopup,
+      showWhatsAppChatModal,
+      showDownloadsHub,
+      showScoreHistoryDirect,
+      showLevelLeaderboard,
+      showMistakePractice,
+      showRulesPage,
+      showCompMcqHub,
+      showTopicDirectory,
+      showCompareView,
+      showMcqSearchView,
+      showHomeSearch,
+      Boolean(showAllNotesCatalog),
+      Boolean(hwActiveHwId),
+      Boolean(lucentNoteViewer),
+      Boolean(mathViewerEntry),
+      Boolean(compMcqSession),
+      Boolean(flashcardMcqs),
+    ].join('|');
+    if (prevSelfStudyNavKeyRef.current && prevSelfStudyNavKeyRef.current !== navKey && showSelfStudyScreen) {
+      setShowSelfStudyScreen(false);
+    }
+    prevSelfStudyNavKeyRef.current = navKey;
+  }, [
+    activeTab,
+    showRevisionHubScreen,
+    showMyRoutine,
+    showUpdatesPage,
+    showStarredPage,
+    showProgressDashboard,
+    showDailyEventPage,
+    showChat,
+    showMcqCommunityPopup,
+    showWhatsAppChatModal,
+    showDownloadsHub,
+    showScoreHistoryDirect,
+    showLevelLeaderboard,
+    showMistakePractice,
+    showRulesPage,
+    showCompMcqHub,
+    showTopicDirectory,
+    showCompareView,
+    showMcqSearchView,
+    showHomeSearch,
+    showAllNotesCatalog,
+    hwActiveHwId,
+    lucentNoteViewer,
+    mathViewerEntry,
+    compMcqSession,
+    flashcardMcqs,
+    showSelfStudyScreen,
+  ]);
   const [mcqSearchInitialQuery, setMcqSearchInitialQuery] = useState('');
   const [chapterMcqHits, setChapterMcqHits] = useState<import('../utils/mcqSearcher').McqSearchHit[]>([]);
   const [chapterMcqHitsLoading, setChapterMcqHitsLoading] = useState(false);
@@ -8135,37 +8206,29 @@ export const StudentDashboard: React.FC<Props> = ({
   // Star a note topic — Also syncs to Firebase so we can show global
   // "X students saved this" social-proof counts.
   const toggleStarNote = (noteKey: string, topicText: string, source?: StarredNoteSource) => {
-    let didStar = false;
-    let didUnstar = false;
-    setStarredNotes(prev => {
-      const alreadySaved = prev.some(n => n.noteKey === noteKey && n.topicText === topicText);
-      if (alreadySaved) {
-        // Already saved → remove it.
-        const updated = prev.filter(n => !(n.noteKey === noteKey && n.topicText === topicText));
-        didUnstar = true;
-        try {
-          localStorage.setItem('nst_starred_notes_v1', JSON.stringify(updated));
-          window.dispatchEvent(new Event('nst_notes_updated'));
-        } catch {}
-        return updated;
-      }
-      const updated = [
-        ...prev,
-        {
-          id: Date.now().toString(),
-          noteKey,
-          topicText,
-          savedAt: new Date().toISOString(),
-          ...(source ? { source } : {}),
-        },
-      ];
-      didStar = true;
-      try {
-        localStorage.setItem('nst_starred_notes_v1', JSON.stringify(updated));
-        window.dispatchEvent(new Event('nst_notes_updated'));
-      } catch {}
-      return updated;
-    });
+    const alreadySaved = starredNotes.some(n => n.noteKey === noteKey && n.topicText === topicText);
+    const didStar = !alreadySaved;
+    const didUnstar = alreadySaved;
+    const updated = alreadySaved
+      ? starredNotes.filter(n => !(n.noteKey === noteKey && n.topicText === topicText))
+      : [
+          ...starredNotes,
+          {
+            id: Date.now().toString(),
+            noteKey,
+            topicText,
+            savedAt: new Date().toISOString(),
+            ...(source ? { source } : {}),
+          },
+        ];
+
+    setStarredNotes(updated);
+    try {
+      localStorage.setItem('nst_starred_notes_v1', JSON.stringify(updated));
+      window.setTimeout(() => {
+        try { window.dispatchEvent(new Event('nst_notes_updated')); } catch {}
+      }, 0);
+    } catch {}
     if (didStar) {
       try { if (navigator.vibrate) navigator.vibrate([30, 40, 50]); } catch {}
       try {
@@ -9566,6 +9629,7 @@ export const StudentDashboard: React.FC<Props> = ({
     showSidebar,
     showInbox,
     showRevisionHubScreen,
+    showSelfStudyScreen,
     showUpdatesPage,
     flashcardMcqs:             !!flashcardMcqs,
     compMcqSession:            !!compMcqSession,
@@ -9660,6 +9724,7 @@ export const StudentDashboard: React.FC<Props> = ({
     showSidebar,
     showInbox,
     showRevisionHubScreen,
+    showSelfStudyScreen,
     showUpdatesPage,
     flashcardMcqs:             !!flashcardMcqs,
     compMcqSession:            !!compMcqSession,
@@ -9762,6 +9827,7 @@ export const StudentDashboard: React.FC<Props> = ({
       !s.showSidebar &&
       !s.showInbox &&
       !s.showRevisionHubScreen &&
+      !s.showSelfStudyScreen &&
       !s.showUpdatesPage &&
       !s.flashcardMcqs &&
       !s.compMcqSession &&
@@ -9893,6 +9959,7 @@ export const StudentDashboard: React.FC<Props> = ({
     if (s.showLevelChooser)      { setShowLevelChooser(false);      return true; }
     if (s.showDailyEventPage)    { setShowDailyEventPage(false);    return true; }
     if (s.showRevisionHubScreen) { setShowRevisionHubScreen(false); return true; }
+    if (s.showSelfStudyScreen)   { setShowSelfStudyScreen(false);   return true; }
     if (s.showUpdatesPage)       { setShowUpdatesPage(false);       return true; }
     if (s.showCompMcqHub)        { setShowCompMcqHub(false);        return true; }
     if (s.showMistakePractice)   { setShowMistakePractice(false);   return true; }
@@ -10044,7 +10111,7 @@ export const StudentDashboard: React.FC<Props> = ({
       s.showScorePanel, s.showCompMcqHub, s.showMistakePractice, s.showDailyEventPage, s.showRulesPage,
       s.showAllNotesCatalog, s.showTopicDirectory, s.showCompareView, s.showMcqSearchView,
       s.showHomeSearch, s.showUserGuide, s.showPedro, s.showSupportModal, s.showLessonModal,
-      s.showSidebar, s.showInbox, s.showRevisionHubScreen, s.showUpdatesPage,
+      s.showSidebar, s.showInbox, s.showRevisionHubScreen, s.showSelfStudyScreen, s.showUpdatesPage,
     ];
     for (const f of flags) {
       if (f) depth += 1;
@@ -15722,6 +15789,13 @@ export const StudentDashboard: React.FC<Props> = ({
                                     type="button"
                                     onClick={() => {
                                       hapticStrong();
+                                      setShowRevisionHubScreen(false);
+                                      setShowMyRoutine(false);
+                                      setShowUpdatesPage(false);
+                                      setShowChat(false);
+                                      setShowStarredPage(false);
+                                      setShowProgressDashboard(false);
+                                      setShowDailyEventPage(false);
                                       setShowSelfStudyScreen(true);
                                     }}
                                     className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.985]"
@@ -19005,6 +19079,7 @@ export const StudentDashboard: React.FC<Props> = ({
               setMcqCommunityDraft(null);
               setShowCompareView(false);
               setShowRevisionHubScreen(false);
+              setShowSelfStudyScreen(false);
               setShowUpdatesPage(false);
               setShowMyRoutine(false);
               setShowWhatsAppChatModal(false);
@@ -19067,7 +19142,7 @@ export const StudentDashboard: React.FC<Props> = ({
                 featureId: "NAV_HOME",
                 filledOnActive: true,
                 activeColor: "#2563eb",
-                isActive: !showStarredPage && !showChat && !showRevisionHubScreen && !showUpdatesPage && !showMyRoutine && !showDailyEventPage && !showProgressDashboard && currentLogicalTab === "HOME",
+                isActive: !showStarredPage && !showChat && !showRevisionHubScreen && !showSelfStudyScreen && !showUpdatesPage && !showMyRoutine && !showDailyEventPage && !showProgressDashboard && currentLogicalTab === "HOME",
                 onClick: () => {
                   setIsLandscapeUiHidden(false);
                   setIsTopBarHidden(false);
@@ -19100,6 +19175,7 @@ export const StudentDashboard: React.FC<Props> = ({
                   setShowUpdatesPage(false);
                   setShowDailyEventPage(false);
                   setShowRevisionHubScreen(false);
+                  setShowSelfStudyScreen(false);
                   setShowWhatsAppChatModal(false);
                   if (showCommunityStarsPage) {
                     try { stopProfileStarRead(); } catch (_) {}
@@ -19135,6 +19211,7 @@ export const StudentDashboard: React.FC<Props> = ({
                   }
                   setShowCompareView(false);
                   setShowRevisionHubScreen(false);
+                  setShowSelfStudyScreen(false);
                   setShowUpdatesPage(false);
                   setShowMyRoutine(false);
                   setShowDailyEventPage(false);
@@ -19172,6 +19249,7 @@ export const StudentDashboard: React.FC<Props> = ({
                   }
                   setShowCompareView(false);
                   setShowRevisionHubScreen(false);
+                  setShowSelfStudyScreen(false);
                   setShowUpdatesPage(false);
                   setShowMyRoutine(false);
                   setShowDailyEventPage(false);
@@ -19193,7 +19271,7 @@ export const StudentDashboard: React.FC<Props> = ({
                 Icon: UserIcon,
                 filledOnActive: false,
                 activeColor: "#6366f1",
-                isActive: !showStarredPage && !showRevisionHubScreen && !showUpdatesPage && !showMyRoutine && !showProgressDashboard && !showChat && currentLogicalTab === "PROFILE",
+                isActive: !showStarredPage && !showRevisionHubScreen && !showSelfStudyScreen && !showUpdatesPage && !showMyRoutine && !showProgressDashboard && !showChat && currentLogicalTab === "PROFILE",
                 onClick: () => switchToLogicalTab("PROFILE"),
               },
             ];
@@ -19387,7 +19465,7 @@ export const StudentDashboard: React.FC<Props> = ({
       className="min-h-[100dvh] pb-0"
       style={{
         background: (
-          (activeTab === 'HOME' && settings?.homeBackgroundImage && !showStarredPage && !showChat && !showRevisionHubScreen && !showUpdatesPage && !showMyRoutine && !showDailyEventPage && !showProgressDashboard) ||
+          (activeTab === 'HOME' && settings?.homeBackgroundImage && !showStarredPage && !showChat && !showRevisionHubScreen && !showSelfStudyScreen && !showUpdatesPage && !showMyRoutine && !showDailyEventPage && !showProgressDashboard) ||
           (activeTab === 'MCQ' && settings?.mcqHubBackgroundImage) ||
           (activeTab === 'COMMUNITY' && settings?.communityBackgroundImage) ||
           (activeTab === 'ROUTINE' && settings?.routineBackgroundImage) ||
@@ -32815,12 +32893,33 @@ RULES:
       {(() => {
         const effectivePedroPage = (() => {
           if (showUpdatesPage) return 'PRO';
+          if (showSelfStudyScreen) return 'SELF_STUDY';
           if (showMyRoutine) return 'ROUTINE';
           if (showRevisionHubScreen) return 'REVISION_HUB';
-          if (lucentNoteViewer) {
-            return lucentActiveTab === 'MCQS' ? 'MCQ' : 'STUDY_MODE';
+          if (hwActiveHwId) {
+            return hwViewMode === 'mcq' ? 'MCQ' : 'NOTES';
           }
-          if (showLessonModal || contentViewStep === 'PLAYER') return 'STUDY_MODE';
+          if (lucentNoteViewer) {
+            return lucentActiveTab === 'MCQS' ? 'MCQ' : 'NOTES';
+          }
+          if (
+            mathViewerEntry ||
+            lucentPageListViewer ||
+            lucentLessonCompare ||
+            showAllNotesCatalog ||
+            coachingNotesReaderOpen ||
+            hwActivePdf ||
+            coursePdfUrl ||
+            showTopicDirectory ||
+            showCompareView
+          ) {
+            return 'NOTES';
+          }
+          if (showMcqSearchView) return 'MCQ';
+          if (activeTab === 'PDF') return 'NOTES';
+          if (showLessonModal || contentViewStep === 'PLAYER') {
+            return activeTab === 'MCQ' ? 'MCQ' : 'STUDY_MODE';
+          }
           if (showChat) {
             return chatMode === 'MCQ' ? 'MCQ' : 'COMMUNITY';
           }
@@ -32833,6 +32932,8 @@ RULES:
         const pedroPageMeta = (() => {
           switch (effectivePedroPage) {
             case 'PRO': return { icon: '🚀', title: 'Pro & Updates' };
+            case 'SELF_STUDY': return { icon: '📚', title: 'Self Study' };
+            case 'NOTES': return { icon: '📝', title: 'Notes' };
             case 'MCQ': return { icon: '⚔️', title: 'MCQ Arena' };
             case 'COMMUNITY': return { icon: '💬', title: 'Community' };
             case 'ROUTINE': return { icon: '⏰', title: 'Routine' };
@@ -32995,24 +33096,44 @@ RULES:
                   setShowChat(false);
                   setShowMyRoutine(false);
                   setShowRevisionHubScreen(false);
+                  setShowSelfStudyScreen(false);
+                  setShowRulesPage(false);
                   setShowUserGuide(false);
                   setShowInbox(false);
                   setShowDotsMenu(false);
                   setShowNstaQuickWheel(false);
                   onTabChange('HOME');
+                } else if (actionKey === 'GO_SELF_STUDY' || actionKey === 'DEMO_SELF_STUDY') {
+                  setShowUpdatesPage(false);
+                  setShowChat(false);
+                  setShowMyRoutine(false);
+                  setShowRevisionHubScreen(false);
+                  setShowSelfStudyScreen(true);
+                } else if (actionKey === 'GO_COURSES') {
+                  setShowUpdatesPage(false);
+                  setShowChat(false);
+                  setShowSelfStudyScreen(false);
+                  onTabChange('COURSES');
+                } else if (actionKey === 'GO_RULES') {
+                  setShowRulesPage(true);
                 } else if (actionKey === 'GO_MCQ') {
                   setShowUpdatesPage(false);
+                  setShowSelfStudyScreen(false);
                   setChatMode('MCQ');
                   setShowChat(true);
                 } else if (actionKey === 'GO_COMMUNITY') {
                   setShowUpdatesPage(false);
+                  setShowSelfStudyScreen(false);
                   setChatMode('COMMUNITY');
                   setShowChat(true);
                 } else if (actionKey === 'GO_UPDATES') {
+                  setShowSelfStudyScreen(false);
                   setShowUpdatesPage(true);
                 } else if (actionKey === 'GO_STORE') {
+                  setShowSelfStudyScreen(false);
                   onTabChange('STORE');
                 } else if (actionKey === 'GO_PROFILE') {
+                  setShowSelfStudyScreen(false);
                   onTabChange('PROFILE');
                 } else if (actionKey === 'OPEN_CAMERA') {
                   setShowCameraModal(true);

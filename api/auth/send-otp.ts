@@ -7,6 +7,10 @@ const EXACT_ALLOWED_ORIGINS = new Set([
   'http://localhost',
   'capacitor://localhost',
   'https://nsta20-xi.vercel.app',
+  ...(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
 ]);
 
 function isAllowedOrigin(origin: string | undefined): boolean {

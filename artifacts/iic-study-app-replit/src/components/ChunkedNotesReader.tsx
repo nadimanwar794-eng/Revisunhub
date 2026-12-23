@@ -975,12 +975,14 @@ export const ChunkedNotesReader: React.FC<Props> = ({ content, className, langua
   };
 
   const changeFontSize = (delta: number) => {
-    setFontIdx(prev => {
-      const next = Math.max(0, Math.min(3, prev + delta));
-      try { localStorage.setItem(FONT_SIZE_KEY, String(next)); } catch {}
-      try { window.dispatchEvent(new CustomEvent('nst-reading-style-changed')); } catch {}
-      return next;
-    });
+    const next = Math.max(0, Math.min(3, fontIdx + delta));
+    setFontIdx(next);
+    try { localStorage.setItem(FONT_SIZE_KEY, String(next)); } catch {}
+    try {
+      window.setTimeout(() => {
+        try { window.dispatchEvent(new CustomEvent('nst-reading-style-changed')); } catch {}
+      }, 0);
+    } catch {}
     try { if (navigator.vibrate) navigator.vibrate(30); } catch {}
   };
 

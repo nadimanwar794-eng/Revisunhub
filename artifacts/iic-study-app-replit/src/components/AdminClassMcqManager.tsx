@@ -1,7 +1,8 @@
 // @ts-nocheck
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Save, Trash2, ChevronRight, ArrowLeft, Plus, BookOpen, Edit2, X, ArrowRight, Copy, Library } from 'lucide-react';
+import { Save, Trash2, ChevronRight, ArrowLeft, Plus, BookOpen, Edit2, X, ArrowRight, Copy, Library, Upload, Download, FileJson, FileText, Check, AlertTriangle } from 'lucide-react';
 import { parseMCQText, normalizeMcqPaste } from '../utils/mcqParser';
+import { parseCompetitionMcqJson, getSample8TypeJsonTemplate } from '../utils/mcqJsonParser';
 import { saveMcqLesson, deleteMcqLesson, subscribeMcqLessons } from '../firebase';
 import { getLucentSubjectOptions, LUCENT_SUBJECT_OPTIONS_BASE, getClassSubjectOptions, isSubjectMatch } from '../constants';
 import { saveTopicNotes } from '../utils/revisionTrackerV2';
@@ -66,8 +67,12 @@ export const AdminClassMcqManager: React.FC<Props> = ({
   const [lessonTitle, setLessonTitle] = useState('');
   const [bookName, setBookName]       = useState('');
   const [pasteText, setPasteText]     = useState('');
+  const [inputMode, setInputMode]     = useState<'RAW' | 'JSON'>('RAW');
+  const [copiedSample, setCopiedSample] = useState(false);
   const [saving, setSaving]           = useState(false);
   const [alert, setAlert]             = useState('');
+  const jsonFileInputRef              = useRef<HTMLInputElement>(null);
+  const rawFileInputRef               = useRef<HTMLInputElement>(null);
 
   // Move/Copy modal state
   const [moveCopyModal, setMoveCopyModal] = useState<{ lesson: any; mode: 'move' | 'copy' } | null>(null);
@@ -77,6 +82,95 @@ export const AdminClassMcqManager: React.FC<Props> = ({
   const [mcWorking, setMcWorking] = useState(false);
 
   const showAlert = (msg: string) => { setAlert(msg); setTimeout(() => setAlert(''), 4000); };
+
+  const liveJsonInfo = useMemo(() => {
+    const trimmed = pasteText.trim();
+    const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+    if (!trimmed || (inputMode !== 'JSON' && !looksLikeJson)) {
+      return null;
+    }
+    try {
+      const res = parseCompetitionMcqJson(trimmed);
+      const breakdown = Object.entries(res.typeCounts || {})
+        .filter(([, count]) => Number(count) > 0)
+        .map(([type, count]) => `${type.replace(/_/g, ' ')}: ${count}`);
+      return {
+        ok: res.questions.length > 0,
+        count: res.questions.length,
+        metaTitle: res.meta?.title || '',
+        breakdown,
+        warnings: res.warnings || [],
+        error: res.questions.length === 0 ? 'JSON valid hai, lekin koi question nahi mila.' : '',
+      };
+    } catch (e: any) {
+      return {
+        ok: false,
+        count: 0,
+        metaTitle: '',
+        breakdown: [] as string[],
+        warnings: [] as string[],
+        error: `Invalid JSON: ${e?.message || 'Syntax error'}`,
+      };
+    }
+  }, [pasteText, inputMode]);
+
+  const handleUploadMcqFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      setPasteText(content);
+      const trimmed = content.trim();
+      if (isJson || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        setInputMode('JSON');
+        if (!lessonTitle.trim()) {
+          try {
+            const parsed = parseCompetitionMcqJson(trimmed);
+            if (parsed.meta?.title) {
+              setLessonTitle(parsed.meta.title);
+            } else {
+              setLessonTitle(file.name.replace(/\.(json|txt|md)$/i, '').replace(/[_-]+/g, ' ').trim());
+            }
+          } catch {
+            setLessonTitle(file.name.replace(/\.(json|txt|md)$/i, '').replace(/[_-]+/g, ' ').trim());
+          }
+        }
+      } else if (!lessonTitle.trim()) {
+        setLessonTitle(file.name.replace(/\.(json|txt|md)$/i, '').replace(/[_-]+/g, ' ').trim());
+      }
+      showAlert(`✅ File "${file.name}" load ho gayi! Preview check karke Save karein.`);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleDownloadSampleJson = () => {
+    const sample = getSample8TypeJsonTemplate(selectedClass === 'COMPETITION' ? 'Bihar Police / BSSC' : `Class ${selectedClass || ''}`);
+    const blob = new Blob([sample], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'revision_hub_sample_8types.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showAlert('✅ Sample JSON file download ho gayi.');
+  };
+
+  const handleCopySampleJson = async () => {
+    const sample = getSample8TypeJsonTemplate(selectedClass === 'COMPETITION' ? 'Bihar Police / BSSC' : `Class ${selectedClass || ''}`);
+    try {
+      await navigator.clipboard.writeText(sample);
+      setCopiedSample(true);
+      showAlert('✅ Sample JSON format copy ho gaya.');
+      setTimeout(() => setCopiedSample(false), 2200);
+    } catch {
+      setPasteText(sample);
+      setInputMode('JSON');
+      showAlert('✅ Sample JSON niche box me load ho gaya hai.');
+    }
+  };
 
   // Subscribe to mcq_lessons from Firebase
   useEffect(() => {
@@ -273,38 +367,76 @@ export const AdminClassMcqManager: React.FC<Props> = ({
       const notesToSave: { title: string; content: string }[] = [];
 
       if (raw.length > 0) {
-        const normalized = normalizeMcqPaste(raw);
-        const result = parseMCQText(normalized);
         const ts = Date.now();
-        parsed = (result?.questions || []).map((q: any, i: number) => ({
-          id: `mcq_${ts}_${i}_${Math.random().toString(36).slice(2)}`,
-          questionNumber: q.questionNumber,
-          question: (q.question || '').replace(/<br\/?>/g, '\n').replace(/^Q?\s*\d+[.)]\s*/i, '').trim(),
-          options: (q.options || ['', '', '', '']).slice(0, 4),
-          correctAnswer: q.correctAnswer ?? 0,
-          statements: (q.statements && q.statements.length > 0) ? q.statements : undefined,
-          matchColumns: q.matchColumns || undefined,
-          passage: (q.passage || '').trim() || undefined,
-          questionType: q.questionType || (q.matchColumns ? 'MATCH_COLUMN' : undefined),
-          topic: (q.topic || '').trim() || undefined,
-          explanation: (q.explanation || '').trim() || undefined,
-          concept: (q.concept || '').trim() || undefined,
-          examTip: (q.examTip || '').trim() || undefined,
-          difficultyLevel: q.difficultyLevel || undefined,
-        }));
-        if (!parsed.length) {
-          showAlert('❌ Parse nahi hua. Format: <TOPIC: naam>\nQ1. sawaal?\nA) opt\nAnswer: B) text');
-          setSaving(false); return;
-        }
+        const isJsonInput = inputMode === 'JSON' || raw.startsWith('{') || raw.startsWith('[');
 
-        // Save <NOTE: ...> blocks
-        const noteRegex = /<NOTE:\s*([^>]+)>([\s\S]*?)<\/NOTE[^>]*>/gi;
-        let m: RegExpExecArray | null;
-        while ((m = noteRegex.exec(raw)) !== null) {
-          const title = m[1].trim(); const content = m[2].trim();
-          if (title && content) notesToSave.push({ title, content });
+        if (isJsonInput) {
+          let jsonResult: any;
+          try {
+            jsonResult = parseCompetitionMcqJson(raw);
+          } catch (je: any) {
+            showAlert(`❌ Invalid JSON: ${je?.message || 'Syntax error check karein'}`);
+            setSaving(false);
+            return;
+          }
+          parsed = (jsonResult?.questions || []).map((q: any, i: number) => {
+            const opts = Array.isArray(q.options) ? q.options.slice(0, 4) : ['', '', '', ''];
+            while (opts.length < 4) opts.push('');
+            return {
+              id: `mcq_${ts}_${i}_${Math.random().toString(36).slice(2)}`,
+              questionNumber: q.questionNumber || i + 1,
+              question: (q.question || '').replace(/<br\/?>/g, '\n').replace(/^Q?\s*\d+[.)]\s*/i, '').trim(),
+              options: opts,
+              correctAnswer: q.correctAnswer ?? 0,
+              statements: (q.statements && q.statements.length > 0) ? q.statements : undefined,
+              matchColumns: q.matchColumns || undefined,
+              passage: (q.passage || '').trim() || undefined,
+              questionType: q.questionType || (q.matchColumns ? 'MATCH_COLUMN' : undefined),
+              topic: (q.topic || '').trim() || undefined,
+              explanation: (q.explanation || '').trim() || undefined,
+              concept: (q.concept || '').trim() || undefined,
+              examTip: (q.examTip || '').trim() || undefined,
+              difficultyLevel: q.difficultyLevel || undefined,
+            };
+          });
+          if (!parsed.length) {
+            showAlert('❌ JSON me koi valid MCQ nahi mila. Sample JSON button se format check karein.');
+            setSaving(false);
+            return;
+          }
+        } else {
+          const normalized = normalizeMcqPaste(raw);
+          const result = parseMCQText(normalized);
+          parsed = (result?.questions || []).map((q: any, i: number) => ({
+            id: `mcq_${ts}_${i}_${Math.random().toString(36).slice(2)}`,
+            questionNumber: q.questionNumber,
+            question: (q.question || '').replace(/<br\/?>/g, '\n').replace(/^Q?\s*\d+[.)]\s*/i, '').trim(),
+            options: (q.options || ['', '', '', '']).slice(0, 4),
+            correctAnswer: q.correctAnswer ?? 0,
+            statements: (q.statements && q.statements.length > 0) ? q.statements : undefined,
+            matchColumns: q.matchColumns || undefined,
+            passage: (q.passage || '').trim() || undefined,
+            questionType: q.questionType || (q.matchColumns ? 'MATCH_COLUMN' : undefined),
+            topic: (q.topic || '').trim() || undefined,
+            explanation: (q.explanation || '').trim() || undefined,
+            concept: (q.concept || '').trim() || undefined,
+            examTip: (q.examTip || '').trim() || undefined,
+            difficultyLevel: q.difficultyLevel || undefined,
+          }));
+          if (!parsed.length) {
+            showAlert('❌ Parse nahi hua. Format: <TOPIC: naam>\nQ1. sawaal?\nA) opt\nAnswer: B) text (ya JSON tab use karein)');
+            setSaving(false); return;
+          }
+
+          // Save <NOTE: ...> blocks
+          const noteRegex = /<NOTE:\s*([^>]+)>([\s\S]*?)<\/NOTE[^>]*>/gi;
+          let m: RegExpExecArray | null;
+          while ((m = noteRegex.exec(raw)) !== null) {
+            const title = m[1].trim(); const content = m[2].trim();
+            if (title && content) notesToSave.push({ title, content });
+          }
+          if (notesToSave.length) saveTopicNotes(notesToSave);
         }
-        if (notesToSave.length) saveTopicNotes(notesToSave);
       }
 
       const lessonId = editingLesson ? editingLesson.id : `lesson_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -344,6 +476,7 @@ export const AdminClassMcqManager: React.FC<Props> = ({
       const mcqMsg = parsed.length > 0 ? `✅ ${parsed.length} MCQ save ho gaye! ` : (editingLesson ? '✅ Lesson update ho gaya! ' : '✅ Naya Lesson create ho gaya! ');
       showAlert(`${mcqMsg}Lesson: "${lessonTitle.trim()}"${noteMsg}`);
       setPasteText('');
+      setInputMode('RAW');
       if (!editingLesson) { setLessonTitle(''); setBookName(''); }
       setScreen('LESSON_LIST');
       setEditingLesson(null);
@@ -411,7 +544,7 @@ export const AdminClassMcqManager: React.FC<Props> = ({
   };
 
   const goBack = () => {
-    if (screen === 'ADD_LESSON')  { setScreen('LESSON_LIST'); setLessonTitle(''); setBookName(''); setPasteText(''); setEditingLesson(null); return; }
+    if (screen === 'ADD_LESSON')  { setScreen('LESSON_LIST'); setLessonTitle(''); setBookName(''); setPasteText(''); setInputMode('RAW'); setEditingLesson(null); return; }
     if (screen === 'LESSON_LIST') { setScreen('SUBJECT'); setSelectedSubject(null); return; }
     if (screen === 'SUBJECT')     { setScreen('CLASS'); setSelectedClass(null); return; }
   };
@@ -759,10 +892,95 @@ export const AdminClassMcqManager: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Input Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+          <button
+            type="button"
+            onClick={() => setInputMode('RAW')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              inputMode === 'RAW'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileText size={13} />
+            <span>Raw Text</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setInputMode('JSON')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              inputMode === 'JSON'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileJson size={13} />
+            <span>JSON File / Paste</span>
+          </button>
+        </div>
+
+        {inputMode === 'RAW' ? (
+          <div>
+            <input
+              ref={rawFileInputRef}
+              type="file"
+              accept=".txt,.md,.json"
+              onChange={handleUploadMcqFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => rawFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Upload size={13} />
+              <span>Upload .txt / .json</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              ref={jsonFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleUploadMcqFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => jsonFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+            >
+              <Upload size={13} />
+              <span>Upload .json File</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadSampleJson}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Download size={13} />
+              <span>Sample JSON</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopySampleJson}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              {copiedSample ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />}
+              <span>{copiedSample ? 'Copied!' : 'Copy Format'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Format hint */}
-      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-        <p className="text-[10px] font-bold text-slate-500 uppercase mb-1.5">Format Example</p>
-        <pre className="text-[9.5px] text-slate-600 whitespace-pre-wrap font-mono leading-relaxed">{`<TOPIC: पोषण (Nutrition)>
+      {inputMode === 'RAW' ? (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+          <p className="text-[10px] font-bold text-slate-500 uppercase mb-1.5">Raw Text Format Example</p>
+          <pre className="text-[9.5px] text-slate-600 whitespace-pre-wrap font-mono leading-relaxed">{`<TOPIC: पोषण (Nutrition)>
 
 Q1. Bharat ki rajdhani kya hai?
 A) Mumbai
@@ -770,34 +988,66 @@ B) New Delhi
 C) Chennai
 D) Kolkata
 Answer: B) New Delhi
-Explanation: New Delhi Bharat ki rajdhani hai.
+Explanation: New Delhi Bharat ki rajdhani hai.`}</pre>
+        </div>
+      ) : (
+        <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-3 text-[11px] text-indigo-900 leading-relaxed">
+          <p className="font-bold mb-0.5">JSON File Upload ya Paste Karein (All 8 MCQ Types Supported)</p>
+          <p className="text-[10.5px] text-indigo-800">
+            Supported: Direct MCQ, Multi-Statement, Assertion/Reason, Match-the-Following (<code className="font-mono">matchColumns</code>), Chronological, Data Sufficiency, Case Study (<code className="font-mono">passage</code>), Negative/NOT &amp; LaTeX (<code className="font-mono">{'\\frac{दूरी}{समय}'}</code>).
+          </p>
+        </div>
+      )}
 
-<TOPIC: Digestive System>
-
-Q2. Paani ka formula?
-A) CO2
-B) H2O
-C) NaCl
-D) O2
-Answer: B) H2O`}</pre>
-      </div>
-
-      {/* MCQ Paste */}
+      {/* MCQ Paste / JSON Input */}
       <div>
         <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
-          MCQ Paste Karein <span className="text-rose-500">*</span>
+          {inputMode === 'JSON' ? 'JSON Paste Karein (ya upar se .json File upload karein)' : 'MCQ Paste Karein'} <span className="text-rose-500">*</span>
         </label>
         <textarea
           value={pasteText}
           onChange={e => setPasteText(e.target.value)}
-          placeholder="Yahan MCQ paste karein... ChatGPT/Gemini output ya simple format — dono chalega&#10;&#10;Ek lesson mein multiple topics ho sakte hain: <TOPIC: naam> use karein"
-          className="w-full p-3 border border-slate-200 rounded-xl text-sm outline-none h-48 focus:border-indigo-400 font-mono resize-none"
+          placeholder={
+            inputMode === 'JSON'
+              ? `{\n  "questions": [\n    {\n      "question": "प्रश्न...",\n      "options": ["A", "B", "C", "D"],\n      "correctAnswer": "B",\n      "topic": "Physics",\n      "explanation": "व्याख्या..."\n    }\n  ]\n}`
+              : 'Yahan MCQ paste karein... ChatGPT/Gemini output ya simple format — dono chalega\n\nEk lesson mein multiple topics ho sakte hain: <TOPIC: naam> use karein'
+          }
+          className="w-full p-3 border border-slate-200 rounded-xl text-xs outline-none h-56 focus:border-indigo-400 font-mono leading-relaxed"
         />
       </div>
 
+      {/* Live JSON Detection / Error Bar */}
+      {liveJsonInfo && (
+        <div className={`rounded-xl border p-3 text-xs ${
+          liveJsonInfo.ok
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            : 'border-rose-200 bg-rose-50 text-rose-900'
+        }`}>
+          {liveJsonInfo.ok ? (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 font-bold">
+                <Check size={14} className="text-emerald-600 shrink-0" />
+                <span>JSON Ready: {liveJsonInfo.count} MCQs detected{liveJsonInfo.metaTitle ? ` · ${liveJsonInfo.metaTitle}` : ''}</span>
+              </div>
+              {liveJsonInfo.breakdown.length > 0 && (
+                <p className="text-[10.5px] text-emerald-800">{liveJsonInfo.breakdown.join(' · ')}</p>
+              )}
+              {liveJsonInfo.warnings.length > 0 && (
+                <p className="text-[10.5px] text-amber-800">{liveJsonInfo.warnings[0]}</p>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-start gap-1.5 font-semibold">
+              <AlertTriangle size={14} className="text-rose-600 shrink-0 mt-0.5" />
+              <span>{liveJsonInfo.error}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <button
         onClick={handleSaveLesson}
-        disabled={saving || !pasteText.trim() || !lessonTitle.trim()}
+        disabled={saving || !pasteText.trim() || !lessonTitle.trim() || (liveJsonInfo !== null && !liveJsonInfo.ok)}
         className="w-full bg-indigo-600 disabled:bg-slate-300 text-white py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 active:scale-95 transition-all"
       >
         <Save size={16} />

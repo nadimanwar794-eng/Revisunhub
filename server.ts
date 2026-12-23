@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from 'child_process';
@@ -194,9 +195,43 @@ async function startServer() {
     }
   });
 
-  // Compact (~11 MB) GitHub-ready ZIP including .github/workflows/build-android-apk.yml (no need to unzip/re-zip)
-  app.get('/api/download-code-zip', async (_req, res) => {
+  // Compact GitHub-ready ZIP protected by a temporary expiring download token
+  app.get('/api/download-code-zip', async (req, res) => {
+    const tokenFile = '/tmp/nsta-zip-token.json';
     const outZipPath = '/tmp/nsta-github-code.zip';
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+
+    const providedToken = typeof req.query?.token === 'string' ? req.query.token.trim() : '';
+    if (!providedToken || !fs.existsSync(tokenFile)) {
+      res.status(403).json({ ok: false, error: 'Invalid or missing download token.' });
+      return;
+    }
+
+    let tokenRecord: { token?: string; expiresAt?: number };
+    try {
+      tokenRecord = JSON.parse(fs.readFileSync(tokenFile, 'utf8'));
+    } catch {
+      res.status(403).json({ ok: false, error: 'Invalid download token state.' });
+      return;
+    }
+
+    const expectedToken = typeof tokenRecord.token === 'string' ? tokenRecord.token : '';
+    const expiresAt = Number(tokenRecord.expiresAt || 0);
+    const a = Buffer.from(providedToken);
+    const b = Buffer.from(expectedToken);
+    if (!expectedToken || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(403).json({ ok: false, error: 'Invalid download token.' });
+      return;
+    }
+
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+      try { fs.unlinkSync(tokenFile); } catch {}
+      try { fs.unlinkSync(outZipPath); } catch {}
+      res.status(410).json({ ok: false, error: 'This download link has expired.' });
+      return;
+    }
+
     const pyScript = `
 import os, zipfile
 root_dir = os.getcwd()
@@ -213,7 +248,10 @@ with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf
             if d not in skip_dirs and not any((rel_root + '/' + d if rel_root else d).startswith(p) for p in skip_prefixes)
         ])
         for f in sorted(files):
-            if f.endswith('.zip') or f.endswith('.tsbuildinfo'):
+            lower = f.lower()
+            if f.endswith('.zip') or f.endswith('.tsbuildinfo') or lower.endswith('.pem') or lower.endswith('.key'):
+                continue
+            if (f == '.env' or f.startswith('.env.')) and f != '.env.example':
                 continue
             rel_file = f if not rel_root else rel_root + '/' + f
             if any(rel_file.startswith(p) for p in skip_prefixes):

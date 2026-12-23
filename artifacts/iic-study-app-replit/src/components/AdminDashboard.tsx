@@ -58,6 +58,8 @@ import { PlanComparisonManager } from './admin/PlanComparisonManager';
 import { PedroAdminManager } from './admin/PedroAdminManager';
 import { AdminMathManager } from './AdminMathManager';
 import { SelfStudyAdminPanel } from './SelfStudyAdminPanel';
+import { QuestionPaperBuilder } from './QuestionPaperBuilder';
+import { clearSelfStudyProgress } from '../utils/selfStudyStore';
 import { AdminLucentMediaModal } from './AdminLucentMediaModal';
 import { getLocalErrors } from '../utils/errorLogger';
 import { uploadImageToImgBB } from '../services/imgbbService';
@@ -190,7 +192,8 @@ type AdminTab =
   | 'MCQ_PROMPT_STUDIO' // Unified Class 6-12 (CBSE/BSEB) + Competition MCQ Bank & Prompt Studio
   | 'MATH_MANAGER' // 📐 Math Master Manager (Book/Notes/Solution/MCQ)
   | 'PEDRO_MANAGER' // 🤖 Pedro AI Robot Guide Master
-  | 'SELF_STUDY_MANAGER'; // Personal Self Study Hub (Subjects / Lessons / Raw Topic+JSON MCQs)
+  | 'SELF_STUDY_MANAGER' // Personal Self Study Hub (Subjects / Lessons / Raw Topic+JSON MCQs)
+  | 'QUESTION_PAPER_BUILDER'; // A4 Question Paper & Answer Key Builder + Saved Library
 
 interface ContentConfig {
     freeLink?: string;
@@ -2916,9 +2919,29 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
       // 3. routine_backup docs (config + autotrack)
       try { await deleteDoc(doc(db, `users/${uid}/routine_backup/config`)); deleted++; } catch {}
       try { await deleteDoc(doc(db, `users/${uid}/routine_backup/autotrack`)); deleted++; } catch {}
+      // 4. Self Study per-user progress (keeps global Admin lessons intact)
+      const selfStudyResetAt = Date.now();
+      try {
+        const selfStudySnap = await getDocs(collection(db, `users/${uid}/self_study_progress`));
+        for (const d of selfStudySnap.docs) {
+          await deleteDoc(d.ref);
+          deleted++;
+        }
+      } catch {}
+      try {
+        await setDoc(doc(db, `users/${uid}/self_study_backup/reset`), {
+          resetAt: selfStudyResetAt,
+          deletedBy: currentUser?.id || 'admin',
+        });
+        deleted++;
+      } catch {}
+      clearSelfStudyProgress(uid, selfStudyResetAt);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nsta-self-study-reset', { detail: { userId: uid } }));
+      }
 
-      adminToast.success(`✅ ${user.name} ka personal study data delete ho gaya! (${deleted} records)`);
-      logAdminAction('USER_DATA_DELETE', `Personal study data deleted for user`, currentUser, { targetId: uid });
+      adminToast.success(`✅ ${user.name} ka personal study data (Routine / Revision / Daily Event / Self Study) delete ho gaya! (${deleted} records)`);
+      logAdminAction('USER_DATA_DELETE', `Personal study data (incl. Self Study) deleted for user`, currentUser, { targetId: uid });
     } catch (e: any) {
       adminToast.error(`❌ Delete failed: ${e?.message || 'Network error'}`);
     } finally {
@@ -5038,6 +5061,13 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                               className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-teal-600 hover:bg-teal-700 shadow-sm transition-all cursor-pointer"
                           >
                               <BookOpen size={14} /> Self Study (ON/OFF · MCQs)
+                          </button>
+
+                          <button
+                              onClick={() => setActiveTab('QUESTION_PAPER_BUILDER')}
+                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-slate-900 hover:bg-slate-800 border border-amber-400/50 shadow-sm transition-all cursor-pointer"
+                          >
+                              <FileText size={14} className="text-amber-400" /> Question Paper Builder (A4 · Key)
                           </button>
 
                           <button
@@ -8118,6 +8148,14 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                   setLocalSettings(next);
                   handleSaveSettings(next);
               }}
+          />
+      )}
+
+      {/* --- QUESTION PAPER BUILDER (A4 2-COL PDF + ANSWER KEY + LIBRARY) --- */}
+      {activeTab === 'QUESTION_PAPER_BUILDER' && (
+          <QuestionPaperBuilder
+              settings={localSettings}
+              onBack={() => setActiveTab('DASHBOARD')}
           />
       )}
 
@@ -21317,7 +21355,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                                       onImpersonate && onImpersonate(u);
                                                   }
                                               }} className="p-2 text-slate-500 hover:text-green-600 bg-slate-50 rounded-lg" title="Impersonate (Login as User)"><Eye size={16} /></button>
-                                              <button onClick={() => setDeletingPersonalData(u)} className="p-2 text-slate-500 hover:text-orange-500 bg-slate-50 rounded-lg" title="Personal Data Delete (Routine / Revision / Daily Event)"><Database size={16} /></button>
+                                              <button onClick={() => setDeletingPersonalData(u)} className="p-2 text-slate-500 hover:text-orange-500 bg-slate-50 rounded-lg" title="Personal Data Delete (Routine / Revision / Daily Event / Self Study)"><Database size={16} /></button>
                                               <button onClick={() => deleteUser(u.id)} className="p-2 text-slate-500 hover:text-red-600 bg-slate-50 rounded-lg" title="Delete"><Trash2 size={16} /></button>
                                           </>
                                       )}
@@ -21326,7 +21364,7 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                                           <button
                                               onClick={() => setDeletingPersonalData(u)}
                                               className="p-2 text-slate-400 hover:text-orange-500 bg-slate-50 rounded-lg"
-                                              title="Apna Personal Study Data Delete Karo (Routine / Revision / Daily Event)"
+                                              title="Apna Personal Study Data Delete Karo (Routine / Revision / Daily Event / Self Study)"
                                           >
                                               <Database size={16} />
                                           </button>
@@ -21397,8 +21435,9 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
                           <li>📅 <span className="font-semibold">Routine Page</span> — routine lessons + backup (config &amp; autotrack)</li>
                           <li>🧠 <span className="font-semibold">Revision Hub</span> — saare revision lesson buckets</li>
                           <li>📆 <span className="font-semibold">Daily Event</span> — routine se linked data</li>
+                          <li>📚 <span className="font-semibold">Self Study</span> — topic progress, accuracy, mastery &amp; wrong MCQs (lessons safe rahenge)</li>
                       </ul>
-                      <p className="text-xs text-orange-600 mt-2 font-medium">Note: Ye sirf Firebase data hai. User ka account safe rahega.</p>
+                      <p className="text-xs text-orange-600 mt-2 font-medium">Note: Ye sirf user ka study progress data delete karega. Account, role aur Self Study lessons safe rahenge.</p>
                   </div>
 
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 mb-5">

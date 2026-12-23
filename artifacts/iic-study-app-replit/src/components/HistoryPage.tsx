@@ -6,6 +6,7 @@ import { BookOpen, Calendar, ChevronDown, ChevronUp, Trash2, Search, FileText, C
 import { getMistakeBank, removeMistakes, clearMistakeBank, MistakeEntry } from '../utils/mistakeBank';
 import { getMistakeSessions, MistakeSession } from '../utils/mistakeAnalytics';
 import { MistakePracticeView } from './MistakePracticeView';
+import { ExplanationBankView } from './ExplanationBankView';
 import { speakText, stopSpeech } from '../utils/textToSpeech';
 import { LessonView } from './LessonView';
 import { saveUserToLive, getChapterData } from '../firebase';
@@ -37,7 +38,7 @@ interface Props {
     user: User;
     onUpdateUser: (u: User) => void;
     settings?: SystemSettings;
-    initialTab?: 'READING' | 'MISTAKE' | 'OFFLINE' | 'STARRED' | 'FLASHCARDS' | 'LOGIN_HISTORY' | 'CREDIT_HISTORY';
+    initialTab?: 'READING' | 'MISTAKE' | 'EXPLANATIONS' | 'OFFLINE' | 'STARRED' | 'FLASHCARDS' | 'LOGIN_HISTORY' | 'CREDIT_HISTORY';
     onBack?: () => void;
     /** Resume a chapter from a "Continue Reading" entry — closes History and opens the chapter. */
     onResumeRecentChapter?: (entry: RecentChapterEntry) => void;
@@ -50,7 +51,7 @@ interface Props {
 }
 
 export const HistoryPage: React.FC<Props> = ({ user, onUpdateUser, settings, initialTab, onBack, onResumeRecentChapter, onResumeRecentHw, onResumeRecentLucent, onOpenMcqAnalysis }) => {
-  const [activeTab, setActiveTab] = useState<'READING' | 'MISTAKE' | 'OFFLINE' | 'STARRED' | 'FLASHCARDS' | 'LOGIN_HISTORY' | 'CREDIT_HISTORY'>(initialTab || 'READING');
+  const [activeTab, setActiveTab] = useState<'READING' | 'MISTAKE' | 'EXPLANATIONS' | 'OFFLINE' | 'STARRED' | 'FLASHCARDS' | 'LOGIN_HISTORY' | 'CREDIT_HISTORY'>(initialTab || 'READING');
   const [loginSessions, setLoginSessions] = useState<LoginSession[]>([]);
   const [activityEntries, setActivityEntries] = useState<ActivityEntry[]>([]);
   const _lvl = getLevelInfo((user.role === 'ADMIN' || user.role === 'SUB_ADMIN') ? 9999999 : (user.totalScore || 0));
@@ -534,6 +535,7 @@ export const HistoryPage: React.FC<Props> = ({ user, onUpdateUser, settings, ini
                 READING:       { label: 'Reading History',   icon: <BookOpen className="text-emerald-600" /> },
                 FLASHCARDS:    { label: 'Flashcard Activity', icon: <Layers className="text-violet-600" /> },
                 MISTAKE:       { label: 'My Mistakes',       icon: <Target className="text-rose-500" /> },
+                EXPLANATIONS:  { label: 'Explanation Bank',  icon: <Sparkles className="text-blue-600" /> },
                 OFFLINE:       { label: 'Downloads',         icon: <Download className="text-blue-600" /> },
                 STARRED:       { label: 'Important Notes',   icon: <Star className="text-amber-500" fill="currentColor" /> },
                 LOGIN_HISTORY: { label: 'Activity History',  icon: <LogIn className="text-indigo-500" /> },
@@ -541,21 +543,58 @@ export const HistoryPage: React.FC<Props> = ({ user, onUpdateUser, settings, ini
             };
             const meta = tabMeta[activeTab] ?? { label: 'Downloads & History', icon: <FileText className="text-blue-600" /> };
             return (
-                <div className="flex items-center gap-3 mb-6">
-                    {onBack && (
-                        <button
-                            onClick={onBack}
-                            className="flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 active:scale-95 transition-all shrink-0"
-                        >
-                            <ChevronDown size={18} className="rotate-90" />
-                        </button>
-                    )}
-                    <h3 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-                        {meta.icon} {meta.label}
-                    </h3>
-                </div>
+                <>
+                  <div className="flex items-center gap-3 mb-4">
+                      {onBack && (
+                          <button
+                              onClick={onBack}
+                              className="flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 active:scale-95 transition-all shrink-0"
+                          >
+                              <ChevronDown size={18} className="rotate-90" />
+                          </button>
+                      )}
+                      <h3 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                          {meta.icon} {meta.label}
+                      </h3>
+                  </div>
+
+                  {(activeTab === 'MISTAKE' || activeTab === 'EXPLANATIONS') && (
+                    <div className="grid grid-cols-2 gap-1.5 p-1 mb-5 rounded-2xl bg-slate-100 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('MISTAKE')}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          activeTab === 'MISTAKE'
+                            ? 'bg-white text-rose-600 shadow-sm border border-rose-100'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Target size={14} /> My Mistakes ({mistakes.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('EXPLANATIONS')}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          activeTab === 'EXPLANATIONS'
+                            ? 'bg-white text-blue-700 shadow-sm border border-blue-100'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Sparkles size={14} /> Explanation Bank
+                      </button>
+                    </div>
+                  )}
+                </>
             );
         })()}
+
+        {activeTab === 'EXPLANATIONS' && (
+          <ExplanationBankView
+            user={user}
+            mcqHistory={mcqAnalysisHistory}
+            mistakes={mistakes}
+          />
+        )}
 
         {activeTab === 'READING' && (
             <ReadingProgressSection

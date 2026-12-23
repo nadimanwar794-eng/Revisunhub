@@ -653,13 +653,22 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
     } catch {
       throw new Error('OTP server se connection nahi ban pa raha. Internet check karein ya thodi der baad try karein.');
     }
-    const data = await resp.json().catch(() => ({ ok: false, message: 'Server response error.' }));
+    const data = await resp.json().catch(() => null);
+    if (!data || typeof data !== 'object') {
+      const err: any = new Error(
+        `OTP server se valid response nahi mila (HTTP ${resp.status}). Neeche Firebase Reset Link button se turant password reset kar sakte hain.`
+      );
+      err.code = 'SERVER_RESPONSE_ERROR';
+      err.status = resp.status;
+      throw err;
+    }
     if (!resp.ok || !data?.ok) {
       if (typeof data?.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {
         setOtpCooldown(data.cooldownSeconds);
       }
       const err: any = new Error(data?.message || 'OTP send karne me problem aayi.');
       err.code = data?.code;
+      err.status = resp.status;
       throw err;
     }
     const displayTarget = data.maskedEmail || (opts.email ? maskEmail(opts.email) : 'registered Gmail');
@@ -743,7 +752,29 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
           mobile: targetUser.mobile || freshData?.mobile || (!lowerIdentifier.includes('@') ? rawIdentifier : "")
         };
 
-        await requestGmailOtpForEmail({ email: resolvedEmail, name: mergedRecoveryUser.name });
+        try {
+          await requestGmailOtpForEmail({ email: resolvedEmail, name: mergedRecoveryUser.name });
+        } catch (otpErr: any) {
+          const isFallbackCode =
+            otpErr?.code === 'SMTP_NOT_CONFIGURED' ||
+            otpErr?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' ||
+            otpErr?.code === 'SERVER_RESPONSE_ERROR' ||
+            (typeof otpErr?.status === 'number' && otpErr.status >= 500);
+          if (isFallbackCode) {
+            setFirebaseResetFallbackEmail(resolvedEmail);
+            if (otpErr?.code === 'SMTP_NOT_CONFIGURED') {
+              setError(
+                'Gmail OTP abhi active nahi hai (Server Secrets me GMAIL_SMTP_PASS set nahi hai). Neeche "Send Firebase Reset Link" button dabakar turant password reset karein.'
+              );
+            } else {
+              setError(
+                `${otpErr?.message || 'OTP server me dikkat aayi.'} Neeche Firebase Reset Link button se turant password reset karein.`
+              );
+            }
+            return;
+          }
+          throw otpErr;
+        }
         setRecoveryUserObj(mergedRecoveryUser);
         setOtpTargetEmail(resolvedEmail);
         setOtpRecoveryIdentifier(rawIdentifier);
@@ -771,18 +802,42 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         setRecoveryStep(2);
         return;
       } catch (serverErr: any) {
-        if (serverErr?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' && lookupRes.blockedByAuthRules) {
+        const isFallbackCode =
+          serverErr?.code === 'SMTP_NOT_CONFIGURED' ||
+          serverErr?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' ||
+          serverErr?.code === 'SERVER_RESPONSE_ERROR' ||
+          (typeof serverErr?.status === 'number' && serverErr.status >= 500);
+        if (isFallbackCode) {
           if (lowerIdentifier.includes('@')) {
             setFirebaseResetFallbackEmail(lowerIdentifier);
           }
-          setError(
-            "Logged-out device se Firebase account lookup blocked hai (Firebase Console me Anonymous Auth band hai aur Vercel Env me FIREBASE_SERVICE_ACCOUNT_JSON set nahi hai)."
-          );
+          if (serverErr?.code === 'SMTP_NOT_CONFIGURED') {
+            setError(
+              lowerIdentifier.includes('@')
+                ? 'Gmail OTP abhi active nahi hai (Server Secrets me GMAIL_SMTP_PASS set nahi hai). Neeche "Send Firebase Reset Link" button dabakar turant password reset karein.'
+                : 'Gmail OTP abhi active nahi hai (Server Secrets me GMAIL_SMTP_PASS set nahi hai). Kripya apna registered Gmail address enter karein taaki Firebase Reset Link bheja ja sake.'
+            );
+          } else if (serverErr?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' && lookupRes.blockedByAuthRules) {
+            setError(
+              lowerIdentifier.includes('@')
+                ? 'OTP server lookup abhi available nahi hai. Neeche "Send Firebase Reset Link" button se turant apna password reset karein.'
+                : 'Logged-out device se ID/Mobile lookup abhi available nahi hai. Kripya apna registered Gmail address enter karein.'
+            );
+          } else {
+            setError(
+              lowerIdentifier.includes('@')
+                ? `${serverErr?.message || 'OTP server me dikkat aayi.'} Neeche Firebase Reset Link button se turant password reset karein.`
+                : serverErr?.message || 'OTP bhejne me samasya aayi. Kripya registered Email enter karke try karein.'
+            );
+          }
           return;
         }
         throw serverErr;
       }
     } catch (err: any) {
+      if (lowerIdentifier.includes('@') && (err?.code === 'SERVER_RESPONSE_ERROR' || err?.status >= 500)) {
+        setFirebaseResetFallbackEmail(lowerIdentifier);
+      }
       setError(err?.message || "OTP bhejne me samasya aayi. Dobara try karein.");
     } finally {
       setLoading(false);
@@ -800,7 +855,19 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         name: recoveryUserObj?.name,
       });
     } catch (err: any) {
-      setError(err?.message || 'OTP dobara bhejne me samasya aayi.');
+      const isFallbackCode =
+        err?.code === 'SMTP_NOT_CONFIGURED' ||
+        err?.code === 'FIREBASE_ADMIN_NOT_CONFIGURED' ||
+        err?.code === 'SERVER_RESPONSE_ERROR' ||
+        (typeof err?.status === 'number' && err.status >= 500);
+      if (isFallbackCode && otpTargetEmail) {
+        setFirebaseResetFallbackEmail(otpTargetEmail);
+        setError(
+          'Gmail OTP abhi available nahi hai. Neeche "Send Firebase Reset Link" button se turant password reset karein.'
+        );
+      } else {
+        setError(err?.message || 'OTP dobara bhejne me samasya aayi.');
+      }
     } finally {
       setLoading(false);
     }
@@ -855,7 +922,11 @@ export const Auth: React.FC<Props> = ({ onLogin, logActivity, appSettings }) => 
         setLoading(false);
         return;
       }
-      const data = await resp.json().catch(() => ({ ok: false, verified: false, message: 'Verification fail hui.' }));
+      const data = await resp.json().catch(() => ({
+        ok: false,
+        verified: false,
+        message: `OTP server se valid response nahi mila (HTTP ${resp.status}).`,
+      }));
 
       if (!resp.ok || !data?.verified) {
         setError(data?.message || "Galat ya expired OTP! Dobara check karein.");

@@ -249,7 +249,20 @@ export async function handleSendGmailOtp(
   if (rawIdentifier || (!email && typeof input?.email === 'string')) {
     const lookupKey = rawIdentifier || String(input?.email || '').trim();
     if (isFirebaseAdminConfigured()) {
-      const serverUser = await findUserServerSide(lookupKey);
+      let serverUser;
+      try {
+        serverUser = await findUserServerSide(lookupKey);
+      } catch (lookupErr: any) {
+        console.error('[gmailOtp] findUserServerSide failed:', lookupErr?.message || lookupErr);
+        return {
+          status: 502,
+          body: {
+            ok: false,
+            code: 'FIREBASE_LOOKUP_FAILED',
+            message: 'Account verify karne me server error aaya. Please apna registered Gmail address enter karein.',
+          },
+        };
+      }
       if (!serverUser) {
         return {
           status: 404,
@@ -351,23 +364,12 @@ export async function handleSendGmailOtp(
   const otpHash = computeOtpHmac(email, otp, expiresAt, nonce, resolvedUid);
   const safeName = escapeHtml(resolvedName);
 
-  try {
-    const transporter = nodemailer.createTransport({
-      host: 'smtp.gmail.com',
-      port: 465,
-      secure: true,
-      auth: {
-        user: senderEmail,
-        pass: appPassword,
-      },
-    });
-
-    await transporter.sendMail({
-      from: `"NSTA Study App" <${senderEmail}>`,
-      to: email,
-      subject: `${otp} is your NSTA Password Reset OTP`,
-      text: `Namaste ${resolvedName},\n\nAapka NSTA Password Reset OTP hai: ${otp}\n\nYeh OTP 5 minute tak valid hai. Agar aapne yeh request nahi ki hai to is email ko ignore karein.\n\n- NSTA Study App (${senderEmail})`,
-      html: `
+  const mailOptions = {
+    from: `"NSTA Study App" <${senderEmail}>`,
+    to: email,
+    subject: `${otp} is your NSTA Password Reset OTP`,
+    text: `Namaste ${resolvedName},\n\nAapka NSTA Password Reset OTP hai: ${otp}\n\nYeh OTP 5 minute tak valid hai. Agar aapne yeh request nahi ki hai to is email ko ignore karein.\n\n- NSTA Study App (${senderEmail})`,
+    html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; background: #f8fafc; border-radius: 16px;">
           <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 28px; text-align: center;">
             <div style="display: inline-block; background: #0f172a; color: #fbbf24; font-weight: 900; font-size: 13px; letter-spacing: 1px; padding: 6px 14px; border-radius: 999px; margin-bottom: 16px;">NSTA STUDENT PORTAL</div>
@@ -381,7 +383,39 @@ export async function handleSendGmailOtp(
           </div>
         </div>
       `,
+  };
+
+  const sendViaPort = async (port: 465 | 587) => {
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port,
+      secure: port === 465,
+      auth: {
+        user: senderEmail,
+        pass: appPassword,
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
+    await transporter.sendMail(mailOptions);
+  };
+
+  try {
+    try {
+      await sendViaPort(465);
+    } catch (primaryErr: any) {
+      const primaryMsg = typeof primaryErr?.message === 'string' ? primaryErr.message : '';
+      const isAuthError =
+        primaryErr?.code === 'EAUTH' ||
+        primaryMsg.includes('Invalid login') ||
+        primaryMsg.includes('Username and Password');
+      if (isAuthError) {
+        throw primaryErr;
+      }
+      console.warn('[gmailOtp] Port 465 failed, retrying via STARTTLS port 587:', primaryErr?.code || primaryMsg);
+      await sendViaPort(587);
+    }
 
     otpStore.set(email, {
       email,
@@ -411,6 +445,7 @@ export async function handleSendGmailOtp(
     };
   } catch (err: any) {
     const errMsg = typeof err?.message === 'string' ? err.message : '';
+    console.error('[gmailOtp] SMTP send failed:', err?.code || 'UNKNOWN', errMsg);
     if (err?.code === 'EAUTH' || errMsg.includes('Invalid login') || errMsg.includes('Username and Password')) {
       return {
         status: 502,
@@ -628,8 +663,25 @@ export async function handleVerifyAndResetPassword(input: {
     };
   }
 
-  const updateRes = await updateUserPasswordServerSide(verifiedEmail, newPassword, knownUid);
+  let updateRes: { ok: boolean; uid: string | null; error?: string };
+  try {
+    updateRes = await updateUserPasswordServerSide(verifiedEmail, newPassword, knownUid);
+  } catch (updateErr: any) {
+    console.error('[gmailOtp] updateUserPasswordServerSide threw:', updateErr?.message || updateErr);
+    return {
+      status: 500,
+      body: {
+        ok: false,
+        verified: true,
+        passwordUpdated: false,
+        email: verifiedEmail,
+        code: 'AUTH_UPDATE_FAILED',
+        message: 'OTP verify ho gaya par Firebase password update nahi ho saka. Dubara try karein.',
+      },
+    };
+  }
   if (!updateRes.ok || !updateRes.uid) {
+    console.error('[gmailOtp] updateUserPasswordServerSide failed:', updateRes.error);
     return {
       status: 500,
       body: {
@@ -706,7 +758,20 @@ export async function handleMobileOrIdLogin(
     };
   }
 
-  const user = await findUserServerSide(identifier);
+  let user;
+  try {
+    user = await findUserServerSide(identifier);
+  } catch (lookupErr: any) {
+    console.error('[gmailOtp] mobile login findUserServerSide failed:', lookupErr?.message || lookupErr);
+    return {
+      status: 502,
+      body: {
+        ok: false,
+        code: 'FIREBASE_LOOKUP_FAILED',
+        message: 'Login verify karne me server error aaya. Email se sign in karein.',
+      },
+    };
+  }
   if (!user) {
     return {
       status: 401,

@@ -269,100 +269,89 @@ const McqQuestionDisplay: React.FC<Props> = ({
 
       {/* ── TYPE 4: MATCH THE COLUMN (सुमेलित कीजिए / खण्ड 'अ' और खण्ड 'ब') ── */}
       {matchColumns && matchColumns.rows && matchColumns.rows.length > 0 && (
-        <div className="my-2.5 space-y-2">
-          <div className="grid grid-cols-2 gap-1.5 sm:gap-3 items-stretch">
-            {/* ── LEFT BOX: खण्ड 'अ' (सूची-I) ── */}
-            <div
-              className={`rounded-xl border overflow-hidden flex flex-col ${
-                isDark
-                  ? 'bg-slate-900/80 border-indigo-800/60 text-slate-200'
-                  : 'bg-indigo-50/50 border-indigo-200 text-slate-800 shadow-2xs'
-              }`}
-            >
-              <div
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-black border-b flex items-center justify-between ${
+        <div
+          className={`my-2 overflow-hidden rounded-xl border ${
+            isDark ? 'border-slate-700/80 bg-slate-900/80' : 'border-slate-200 bg-white shadow-2xs'
+          }`}
+        >
+          <table className="w-full table-fixed border-collapse text-[11px] sm:text-xs md:text-sm">
+            <thead>
+              <tr
+                className={
                   isDark
-                    ? 'bg-indigo-950/70 text-indigo-200 border-indigo-800/60'
-                    : 'bg-indigo-100/80 text-indigo-900 border-indigo-200'
-                }`}
+                    ? 'border-b border-slate-700/80'
+                    : 'border-b border-slate-200'
+                }
               >
-                <div className="flex items-center gap-1 sm:gap-1.5 truncate">
-                  <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-indigo-500 shrink-0"></span>
-                  <span className="truncate">
-                    {matchColumns.list1Title
-                      ? matchColumns.list1Title.includes('खण्ड')
-                        ? matchColumns.list1Title
-                        : `खण्ड 'अ' (${matchColumns.list1Title.replace(/^सूची[- ]?[I1]\s*\(?|\)?$/gi, '').trim() || 'सूची-I'})`
-                      : "खण्ड 'अ' (सूची-I)"}
-                  </span>
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-mono opacity-60 shrink-0 ml-1">Box A</span>
-              </div>
-              <div className="p-1 sm:p-2 space-y-1 sm:space-y-1.5 flex-1 divide-y divide-indigo-100/60 dark:divide-indigo-900/30">
-                {matchColumns.rows.map((row, rIdx) => (
-                  <div
-                    key={rIdx}
-                    className={`flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-lg text-[11px] sm:text-xs md:text-sm font-medium min-h-[34px] sm:min-h-[38px] ${
-                      isDark
-                        ? 'bg-slate-800/60 text-slate-200 border border-slate-700/50'
-                        : 'bg-white text-slate-800 border border-indigo-100/80 shadow-2xs'
+                <th
+                  className={`w-1/2 px-2 sm:px-3 py-1.5 text-left font-black ${
+                    isDark ? 'bg-indigo-950/70 text-indigo-200' : 'bg-indigo-100/80 text-indigo-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>
+                    <span className="truncate">
+                      {matchColumns.list1Title
+                        ? matchColumns.list1Title.includes('खण्ड')
+                          ? matchColumns.list1Title
+                          : `खण्ड 'अ' (${matchColumns.list1Title.replace(/^सूची[- ]?[I1]\s*\(?|\)?$/gi, '').trim() || 'सूची-I'})`
+                        : "खण्ड 'अ' (सूची-I)"}
+                    </span>
+                  </div>
+                </th>
+                <th
+                  className={`w-1/2 px-2 sm:px-3 py-1.5 text-left font-black border-l ${
+                    isDark
+                      ? 'bg-emerald-950/70 text-emerald-200 border-slate-700/80'
+                      : 'bg-emerald-100/80 text-emerald-900 border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span className="truncate">
+                      {matchColumns.list2Title
+                        ? matchColumns.list2Title.includes('खण्ड')
+                          ? matchColumns.list2Title
+                          : `खण्ड 'ब' (${matchColumns.list2Title.replace(/^सूची[- ]?[II2]\s*\(?|\)?$/gi, '').trim() || 'सूची-II'})`
+                        : "खण्ड 'ब' (सूची-II)"}
+                    </span>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody className={isDark ? 'divide-y divide-slate-800' : 'divide-y divide-slate-200'}>
+              {matchColumns.rows.map((row, rIdx) => (
+                <tr key={rIdx} className={isDark ? 'text-slate-200' : 'text-slate-800'}>
+                  <td className="w-1/2 px-2 sm:px-3 py-1.5 align-middle">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-indigo-600 text-white font-black text-[10px] sm:text-[11px] flex items-center justify-center shrink-0">
+                        {row.leftKey || String.fromCharCode(97 + rIdx)}
+                      </span>
+                      <span
+                        className="leading-snug break-words flex-1 font-medium"
+                        dangerouslySetInnerHTML={{ __html: renderLine(row.leftText) }}
+                      />
+                    </div>
+                  </td>
+                  <td
+                    className={`w-1/2 px-2 sm:px-3 py-1.5 align-middle border-l ${
+                      isDark ? 'border-slate-800' : 'border-slate-200'
                     }`}
                   >
-                    <span className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-indigo-600 text-white font-black text-[10px] sm:text-[11px] flex items-center justify-center shrink-0">
-                      {row.leftKey || String.fromCharCode(97 + rIdx)}
-                    </span>
-                    <span className="leading-snug break-words flex-1" dangerouslySetInnerHTML={{ __html: renderLine(row.leftText) }} />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* ── RIGHT BOX: खण्ड 'ब' (सूची-II) ── */}
-            <div
-              className={`rounded-xl border overflow-hidden flex flex-col ${
-                isDark
-                  ? 'bg-slate-900/80 border-emerald-800/60 text-slate-200'
-                  : 'bg-emerald-50/50 border-emerald-200 text-slate-800 shadow-2xs'
-              }`}
-            >
-              <div
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-black border-b flex items-center justify-between ${
-                  isDark
-                    ? 'bg-emerald-950/70 text-emerald-200 border-emerald-800/60'
-                    : 'bg-emerald-100/80 text-emerald-900 border-emerald-200'
-                }`}
-              >
-                <div className="flex items-center gap-1 sm:gap-1.5 truncate">
-                  <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                  <span className="truncate">
-                    {matchColumns.list2Title
-                      ? matchColumns.list2Title.includes('खण्ड')
-                        ? matchColumns.list2Title
-                        : `खण्ड 'ब' (${matchColumns.list2Title.replace(/^सूची[- ]?[II2]\s*\(?|\)?$/gi, '').trim() || 'सूची-II'})`
-                      : "खण्ड 'ब' (सूची-II)"}
-                  </span>
-                </div>
-                <span className="text-[9px] sm:text-[10px] font-mono opacity-60 shrink-0 ml-1">Box B</span>
-              </div>
-              <div className="p-1 sm:p-2 space-y-1 sm:space-y-1.5 flex-1 divide-y divide-emerald-100/60 dark:divide-emerald-900/30">
-                {matchColumns.rows.map((row, rIdx) => (
-                  <div
-                    key={rIdx}
-                    className={`flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 rounded-lg text-[11px] sm:text-xs md:text-sm font-medium min-h-[34px] sm:min-h-[38px] ${
-                      isDark
-                        ? 'bg-slate-800/60 text-slate-200 border border-slate-700/50'
-                        : 'bg-white text-slate-800 border border-emerald-100/80 shadow-2xs'
-                    }`}
-                  >
-                    <span className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-emerald-600 text-white font-black text-[10px] sm:text-[11px] flex items-center justify-center shrink-0">
-                      {row.rightKey || (rIdx + 1)}
-                    </span>
-                    <span className="leading-snug break-words flex-1" dangerouslySetInnerHTML={{ __html: renderLine(row.rightText) }} />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-emerald-600 text-white font-black text-[10px] sm:text-[11px] flex items-center justify-center shrink-0">
+                        {row.rightKey || (rIdx + 1)}
+                      </span>
+                      <span
+                        className="leading-snug break-words flex-1 font-medium"
+                        dangerouslySetInnerHTML={{ __html: renderLine(row.rightText) }}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

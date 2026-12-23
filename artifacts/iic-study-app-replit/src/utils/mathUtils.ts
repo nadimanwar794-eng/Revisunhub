@@ -45,11 +45,15 @@ const applySubscripts = (text: string): string =>
     .replace(/([A-Za-z0-9])_(\{[^}]+\}|[A-Za-z0-9]+)/g, (_, base, sub) =>
       `${base}<sub>${sub.replace(/^\{|\}$/g, '')}</sub>`
     )
-    // Chemical-formula subscripts: uppercase element symbol followed by digits
-    // Only when surrounded by word boundary or element letters (avoids normal words)
-    .replace(/\b([A-Z][a-z]?)(\d+)/g, (match, elem, num) => {
-      // Only convert if it looks like a chemical context:
-      // the character before must be start-of-word, letter, or digit (not inside a regular word like "B2B")
+    // Chemical-formula subscripts: convert every element-symbol+digits pair in formulas
+    // (H2SO4, Na2SO4, 2H2O, CO2, C6H12O6) while skipping Q1/Q2 labels & decimals like PM2.5.
+    .replace(/([A-Z][a-z]?)(\d+)(?!\.\d)/g, (match, elem, num, offset, full) => {
+      if (elem === 'Q' && (offset === 0 || !/[A-Za-z0-9]/.test(full[offset - 1]))) return match;
+      // Avoid breaking uppercase multi-letter acronyms like MP3, B2B, PM2
+      const prev = offset > 0 ? full[offset - 1] : '';
+      const next = full[offset + match.length] || '';
+      if (elem.length === 1 && prev === 'P' && elem === 'M') return match;
+      if (/[A-Z]/.test(prev) && /[A-Z]/.test(next) && !/[HCO]/.test(elem)) return match;
       return `${elem}<sub>${num}</sub>`;
     });
 
@@ -60,6 +64,8 @@ const applySubscripts = (text: string): string =>
 // ─────────────────────────────────────────────────────────────────────────────
 const LATEX_SYMBOL_MAP: [RegExp, string][] = [
   [/\^\{?\\circ\}?/g,        '°'],   // ^\circ  or  ^{\circ}  → °
+  [/\^oC\b/g,                 '°C'],  // ^oC → °C
+  [/\\degree\b/g,             '°'],
   [/\\circ\b/g,               '°'],   // standalone \circ → °
   [/\\times\b/g,              '×'],
   [/\\div\b/g,                '÷'],
@@ -69,9 +75,23 @@ const LATEX_SYMBOL_MAP: [RegExp, string][] = [
   [/\\infty\b/g,              '∞'],
   [/\\leq?\b/g,               '≤'],
   [/\\geq?\b/g,               '≥'],
-  [/\\neq\b/g,                '≠'],
+  [/\\neq?\b/g,               '≠'],
+  [/\\equiv\b/g,              '≡'],
+  [/\\propto\b/g,             '∝'],
+  [/\\therefore\b/g,          '∴'],
+  [/\\because\b/g,            '∵'],
+  [/\\perp\b/g,               '⊥'],
+  [/\\parallel\b/g,           '∥'],
+  [/\\angle\b/g,              '∠'],
+  [/\\triangle\b/g,           '△'],
   [/\\cdot\b/g,               '·'],
   [/\\ldots\b/g,              '…'],
+  [/\\cdots\b/g,              '⋯'],
+  [/\\in\b/g,                 '∈'],
+  [/\\notin\b/g,              '∉'],
+  [/\\subset\b/g,             '⊂'],
+  [/\\cup\b/g,                '∪'],
+  [/\\cap\b/g,                '∩'],
   [/\\alpha\b/g,              'α'],
   [/\\beta\b/g,               'β'],
   [/\\gamma\b/g,              'γ'],
@@ -90,17 +110,23 @@ const LATEX_SYMBOL_MAP: [RegExp, string][] = [
   [/\\Delta\b/g,              'Δ'],
   [/\\Sigma\b/g,              'Σ'],
   [/\\Omega\b/g,              'Ω'],
+  [/\\sqrt\[3\]\{([^}]+)\}/g, '∛($1)'],
   [/\\sqrt\{([^}]+)\}/g,      '√($1)'],  // \sqrt{x} → √(x)
   // Arrow symbols (common in chemistry equations and notes)
   [/\\rightarrow\b/g,         '→'],
+  [/\\longrightarrow\b/g,     '→'],
   [/\\leftarrow\b/g,          '←'],
   [/\\to\b/g,                 '→'],   // \to is alias for \rightarrow
   [/\\Rightarrow\b/g,         '⇒'],
+  [/\\implies\b/g,            '⇒'],
   [/\\Leftarrow\b/g,          '⇐'],
   [/\\leftrightarrow\b/g,     '↔'],
+  [/\\rightleftharpoons\b/g,  '⇌'],
   [/\\Leftrightarrow\b/g,     '⟺'],
+  [/\\iff\b/g,                '⟺'],
   [/\\uparrow\b/g,            '↑'],
   [/\\downarrow\b/g,          '↓'],
+  [/\\(?:left|right)\s*([()[\]{}|])/g, '$1'],
 ];
 
 const applyLatexSymbols = (text: string): string => {
@@ -126,11 +152,12 @@ const applyDegrees = (text: string): string =>
 const applyArrows = (text: string): string =>
   text
     // HTML-escaped variants (produced by renderMathInText or pre-escaped HTML)
+    .replace(/&lt;==&gt;/g,'⇌')   // <==>
     .replace(/&lt;=&gt;/g,  '⇌')   // <=>
     .replace(/--&gt;/g,     '→')   // -->
     .replace(/&lt;--/g,     '←')   // <--
-    .replace(/\b-&gt;\b/g,  '→')   // ->
-    .replace(/\b&lt;-\b/g,  '←')   // <-
+    .replace(/(^|\s)-&gt;(?=\s|$)/g, '$1→')  // ->
+    .replace(/(^|\s)&lt;-(?=\s|$)/g, '$1←')  // <-
     // Literal variants (text nodes in raw HTML where < > appear unescaped)
     .replace(/<==>/g,        '⇌')   // <==>
     .replace(/<==>/g,        '⇌')
@@ -154,44 +181,92 @@ const applyArrows = (text: string): string =>
 //   7.  30*  / degrees       Degree symbol             (text nodes only)
 //   8.  ->  <=>             Arrow symbols             (text nodes only)
 // ─────────────────────────────────────────────────────────────────────────────
+const unescapeLatexEntities = (tex: string): string =>
+  tex
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"');
+
+const safeKatex = (tex: string, displayMode: boolean, fallback: string): string => {
+  try {
+    return katex.renderToString(unescapeLatexEntities(tex).trim(), {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+    });
+  } catch {
+    return fallback;
+  }
+};
+
+const HAS_NON_ASCII = /[^\x00-\x7F]/;
+
+const renderStackedFractionHtml = (num: string, den: string): string => {
+  const n = num.trim();
+  const d = den.trim();
+  if (!n || !d) return `${n}/${d}`;
+  // Native stacked fraction guarantees crisp rendering for Hindi/Devanagari & mixed text
+  return `<span class="inline-flex flex-col items-center justify-center align-middle mx-1 leading-[1.15] text-[0.9em]" style="vertical-align:middle;"><span class="border-b border-current px-1 pb-0.5 font-semibold">${n}</span><span class="px-1 pt-0.5 font-semibold">${d}</span></span>`;
+};
+
+const renderFracSafe = (num: string, den: string, fallback: string): string => {
+  const nClean = unescapeLatexEntities(num).trim();
+  const dClean = unescapeLatexEntities(den).trim();
+  if (HAS_NON_ASCII.test(nClean) || HAS_NON_ASCII.test(dClean)) {
+    return renderStackedFractionHtml(nClean, dClean);
+  }
+  return safeKatex(`\\frac{${nClean}}{${dClean}}`, false, fallback);
+};
+
 export const renderMathInHtml = (html: string): string => {
   if (!html) return '';
 
+  // Normalize accidental double/triple-escaped LaTeX commands & JSON form-feed "\f" from "\frac"
+  let out = html
+    .replace(/\x0c(?=rac\s*\{)/g, '\\f')
+    .replace(/\\{2,}(?=[A-Za-z()[\]])/g, '\\');
+
   // ── 1. $$...$$ → display block ──────────────────────────────────────────
-  let out = html.replace(/\$\$([^$]+?)\$\$/gs, (match, tex) => {
-    try { return katex.renderToString(tex.trim(), { displayMode: true,  throwOnError: false, strict: false }); }
-    catch { return match; }
-  });
+  out = out.replace(/\$\$([^$]+?)\$\$/gs, (match, tex) => safeKatex(tex, true, match));
 
   // ── 2. \[...\] → display block ──────────────────────────────────────────
-  out = out.replace(/\\\[([^[\]]*?)\\\]/gs, (match, tex) => {
-    try { return katex.renderToString(tex.trim(), { displayMode: true,  throwOnError: false, strict: false }); }
-    catch { return match; }
-  });
+  out = out.replace(/\\\[([^[\]]*?)\\\]/gs, (match, tex) => safeKatex(tex, true, match));
 
   // ── 3. \(...\) → inline ─────────────────────────────────────────────────
-  out = out.replace(/\\\(([^()]*?)\\\)/g, (match, tex) => {
-    try { return katex.renderToString(tex.trim(), { displayMode: false, throwOnError: false, strict: false }); }
-    catch { return match; }
-  });
+  out = out.replace(/\\\(([^()]*?)\\\)/g, (match, tex) => safeKatex(tex, false, match));
 
-  // ── 4. $...$ → inline ───────────────────────────────────────────────────
+  // ── 4. $...$ → inline (skip currency values like "$5 aur $10") ──────────
   out = out.replace(/\$([^$\n]+?)\$/g, (match, tex) => {
-    try { return katex.renderToString(tex.trim(), { displayMode: false, throwOnError: false, strict: false }); }
-    catch { return match; }
+    const t = tex.trim();
+    if (!t) return match;
+    if (/^\d+(?:[.,]\d+)?\s+/.test(t) && !/[\\^_=+\-*/×÷]/.test(t)) return match;
+    const unwrappedFrac = t
+      .replace(/\\(?:text|mathrm|textbf|mathbf|emph|textit)\s*\{([^{}]*)\}/g, '$1');
+    const pureFrac = unwrappedFrac.match(/^\\[dt]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}$/);
+    if (pureFrac && (HAS_NON_ASCII.test(pureFrac[1]) || HAS_NON_ASCII.test(pureFrac[2]))) {
+      return renderStackedFractionHtml(pureFrac[1], pureFrac[2]);
+    }
+    return safeKatex(t, false, match);
   });
 
-    // ── 5. Bare LaTeX macros with braces (outside $..$ delimiters) ────────
-  // These appear in notes/content without dollar-sign wrapping, e.g.
-  // "4Na + O2 \rightarrow \mathbf{2Na2O}"
-  out = out.replace(/\\mathbf\{([^}]*)\}/g, '<strong>$1</strong>');
-  out = out.replace(/\\textbf\{([^}]*)\}/g, '<strong>$1</strong>');
-  out = out.replace(/\\emph\{([^}]*)\}/g,   '<em>$1</em>');
-  out = out.replace(/\\textit\{([^}]*)\}/g,  '<em>$1</em>');
-  out = out.replace(/\\mathrm\{([^}]*)\}/g,  '$1');
-  out = out.replace(/\\text\{([^}]*)\}/g,    '$1');
-  out = out.replace(/\\overline\{([^}]*)\}/g,'$1\u0305');  // combining overline
-  out = out.replace(/\\underline\{([^}]*)\}/g,'<u>$1</u>');
+  // ── 5. Bare LaTeX macros with braces (outside $..$ delimiters) ──────────
+  out = processTextNodes(out, (text) => {
+    // Unwrap text/font macros FIRST so nested forms like \frac{\text{दूरी}}{\text{समय}} match \frac cleanly
+    return text
+      .replace(/\\ce\{([^}]*)\}/g, (_, chem) => chem)
+      .replace(/\\mathbf\{([^}]*)\}/g, '<strong>$1</strong>')
+      .replace(/\\textbf\{([^}]*)\}/g, '<strong>$1</strong>')
+      .replace(/\\emph\{([^}]*)\}/g, '<em>$1</em>')
+      .replace(/\\textit\{([^}]*)\}/g, '<em>$1</em>')
+      .replace(/\\mathrm\{([^}]*)\}/g, '$1')
+      .replace(/\\text\{([^}]*)\}/g, '$1')
+      .replace(/\\[dt]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, (match, n, d) =>
+        renderFracSafe(n, d, match)
+      )
+      .replace(/\\overline\{([^}]*)\}/g, '$1\u0305')
+      .replace(/\\underline\{([^}]*)\}/g, '<u>$1</u>');
+  });
 
   // ── 6-10. Plain-text patterns (text nodes only, won't touch KaTeX HTML) ──
   out = processTextNodes(out, text => {

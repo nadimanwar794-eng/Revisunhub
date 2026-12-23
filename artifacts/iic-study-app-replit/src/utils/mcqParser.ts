@@ -23,12 +23,30 @@ export function normalizeMcqPaste(raw: string): string {
 
     // Split concatenated single-line blocks like "...?A) ...B) ...Answer: BExplanation: ...Q2. ..."
     text = text
-        .replace(/(?<=[?।.!)"'\d\u0900-\u097Fa-zA-Z])(?=(?:Q|Question|प्रश्न)\s*\d+\s*[\.\:\-)])/g, '\n')
-        .replace(/(?<=[^\n\s])(?=(?:Answer|Correct\s+Answer|Ans|Explanation|Exp|सही\s*उत्तर|उत्तर|व्याख्या)\s*[:：])/gi, '\n')
-        .replace(/(?<=[?।.\u0900-\u097F\]\)\d])\s*(?=[A-D]\)\s*\S)/g, '\n')
+        .replace(/<NOTE:\s*[^>]+>[\s\S]*?<\/NOTE[^>]*>/gi, (m) => `\n${m}\n`)
+        .replace(/<TOPIC:\s*[^>]+>/gi, (m) => `\n${m}\n`)
+        .replace(/(?<=[?।.!)"'\d\u0900-\u097Fa-zA-Z>}])(?=(?:Q|Question|प्रश्न)\s*\d+\s*[\.\:\-)])/g, '\n')
+        .replace(/(?<=[^\n])[ \t]*(?=(?:Answer|Correct\s+Answer|Ans|Explanation|Exp|सही\s*उत्तर|उत्तर|व्याख्या)\s*[:：])/gi, '\n')
+        .replace(/(?<=[?।.\u0900-\u097F\]\)\d}'a-zI])\s*(?=[A-D]\)(?!\s*:)\s*\S)/g, '\n')
         .replace(/(?<=[^\n])(?=(?:अभिकथन\s*\(A\)|कारण\s*\(R\)|Assertion\s*\(A\)|Reason\s*\(R\)|सूची-I\b|कथन\s*I+\s*[:：]|<\/PASSAGE>))/gi, '\n')
+        .replace(/(?<=[^\n])(?=[a-e]\.\s+[^|\n]{1,60}\|\s*\d+\.\s+)/gi, '\n')
+        .replace(/(?<=[^\n])\s+(?=\*\s+[^\s*])/g, '\n')
+        .replace(/(?<=[^\n])(?=(?:उपर्युक्त\s+कथनों|निम्नलिखित\s+में\s+से\s+कौन|सही\s+कूट\s+चुनिए))/gi, '\n')
         .replace(/<PASSAGE>/gi, '\n<PASSAGE>\n')
         .replace(/<\/PASSAGE>/gi, '\n</PASSAGE>\n');
+
+    // Convert consecutive "* " bullet statements inside a question block into numbered 1., 2., 3.
+    const rawLines = text.split('\n');
+    let bulletRun = 0;
+    const numberedLines = rawLines.map((ln) => {
+        if (/^\s*[•◦▪*]\s+\S/.test(ln)) {
+            bulletRun += 1;
+            return ln.replace(/^\s*[•◦▪*]\s+/, `${bulletRun}. `);
+        }
+        bulletRun = 0;
+        return ln;
+    });
+    text = numberedLines.join('\n');
 
     // Strip common AI chatbot preambles
     text = text.replace(/^[ \t]*(?:यहाँ\s+(?:आपके\s+)?(?:दिए\s+गए\s+)?(?:नोट्स|प्रश्नों|सभी|कुल)?|तालिका\s+में\s+दिए\s+गए|दिए\s+गए\s+प्रश्न|Sure,?\s+here\s+are|Here\s+are\s+the|Below\s+are\s+the|Following\s+are\s+the)[^\n]*?(?:\n|$)/gim, '');
@@ -185,12 +203,13 @@ function parseSimpleFormatBlock(block: string, topic: string): Partial<MCQItem> 
     const isMatchQuestion = kootIdx !== -1 || /(?:सूची[- ]?[I1]|List[- ]?[I1]|खण्ड\s*['"‘]?[अAab]|Khand\s*['"‘]?[अAab]|सुमेलित|सुमेल\s+करें|सही\s+जोड़ी|मिलान|Match\s+the\s+column|Match\s+the\s+following)/i.test(block);
 
     const isOptionLine = (l: string, idx: number) => {
-        // Match list header lines or list lines are NEVER MCQ options
+        // Match list header lines or pipe-delimited match rows are NEVER MCQ options
         if (/^(?:(?:सूची|List)[- ]*(?:I(?![I\w])|II|1|2\b)|खण्ड\s*['"‘]?[अबAB]|Khand\s*['"‘]?[अबAB])(?:\s*\([^)]*\))?\s*[:：\-.]/i.test(l)) return false;
+        if (/^\s*[a-eA-E]\.\s+[^|]+\|\s*\d+\./.test(l)) return false;
         // If there's an explicit koot marker, lines before or on it are NOT MCQ options
         if (kootIdx !== -1 && idx <= kootIdx) return false;
 
-        const looksLikeOption = /^\s*\*?\s*(?:\(([A-Da-d\u0915-\u09181-4])\)|\[([A-Da-d\u0915-\u09181-4])\]|([A-Da-d\u0915-\u09181-4]))\s*(?:[\).:\-])?\s*(.+)/i.test(l);
+        const looksLikeOption = /^\s*\*?\s*(?:\(([A-Da-d\u0915-\u09181-4])\)|\[([A-Da-d\u0915-\u09181-4])\]|([A-Da-d\u0915-\u09181-4])(?:[\).:\-]|\s+))\s*(.+)/.test(l);
         if (looksLikeOption) {
             // In a match question without koot, if there is a later list 2 header, this is still list 1
             if (isMatchQuestion && kootIdx === -1) {
@@ -239,10 +258,21 @@ function parseSimpleFormatBlock(block: string, topic: string): Partial<MCQItem> 
     for (let i = bodyStart; i < lines.length; i++) {
         const line = lines[i];
 
+        // Answer line FIRST (prevents "Correct Answer: A" from matching "C" + "orrect..." as Option C!)
+        if (/^(?:\*{1,2}\s*)?(?:(?:Correct\s+)?Answer|Ans|सही\s*उत्तर|उत्तर)\s*[:：=\-]/i.test(line) || /^✅\s*Correct\s+Answer\s*[:：=\-]/i.test(line)) {
+            answerLine = line.replace(/^(?:\*{1,2}\s*)?(?:✅\s*)?(?:Correct\s+)?(?:Answer|Ans|सही\s*उत्तर|उत्तर)\s*[:：=\-]\s*/i, '').trim();
+            continue;
+        }
+
+        // Skip match-column table rows (e.g. "a. विद्युत धारा | 1. केल्विन (K)") so they aren't eaten as options
+        const isMatchRowLine = /^\s*[a-eA-E]\.\s+[^|]+\|\s*\d+\./.test(line);
+
         // Option lines: *A) / *A: / A) / A. / A: / (A) / [A] / क) / (ख) / 1) / (1)
-        const optionMatch = line.match(
-          /^\s*(\*?)\s*(?:\(([A-Da-d\u0915-\u09181-4])\)|\[([A-Da-d\u0915-\u09181-4])\]|([A-Da-d\u0915-\u09181-4]))\s*(?:[\).:\-])?\s*(.+)/i,
-        );
+        const optionMatch = !isMatchRowLine
+          ? line.match(
+              /^\s*(\*?)\s*(?:\(([A-Da-d\u0915-\u09181-4])\)|\[([A-Da-d\u0915-\u09181-4])\]|([A-Da-d\u0915-\u09181-4])(?:[\).:\-]|\s+))\s*(.+)/,
+            )
+          : null;
         if (optionMatch && !collectingExplanation) {
             const isCorrect = optionMatch[1] === '*';
             let letter = (optionMatch[2] || optionMatch[3] || optionMatch[4]).toUpperCase();
@@ -252,12 +282,6 @@ function parseSimpleFormatBlock(block: string, topic: string): Partial<MCQItem> 
                 optionMap[idx] = optionMatch[5].trim();
                 if (isCorrect) starCorrects.push(idx);
             }
-            continue;
-        }
-
-        // Answer line: Ans: / Answer: / ✅ Correct Answer: / सही उत्तर: / उत्तर: / **सही उत्तर:
-        if (/^(?:\*{1,2}\s*)?(?:(?:Correct\s+)?Answer|Ans|सही\s*उत्तर|उत्तर)\s*[:：=\-]/i.test(line) || /^✅\s*Correct\s+Answer\s*[:：=\-]/i.test(line)) {
-            answerLine = line.replace(/^(?:\*{1,2}\s*)?(?:✅\s*)?(?:Correct\s+)?(?:Answer|Ans|सही\s*उत्तर|उत्तर)\s*[:：=\-]\s*/i, '').trim();
             continue;
         }
 
@@ -411,7 +435,10 @@ export function parseMCQText(text: string): { questions: MCQItem[], notes: {titl
       let hasSeenOptions = false;
       let hasSeenAnswer = false;
 
-      const isOption = (l: string) => /^\s*(\*?)\s*(?:\(([A-Da-d\u0915-\u09181-4])\)|\[([A-Da-d\u0915-\u09181-4])\]|([A-Da-d\u0915-\u09181-4]))\s*(?:[\).:\-])?\s*(.+)/i.test(l);
+      const isOption = (l: string) => {
+        if (/^\s*[a-eA-E]\.\s+[^|]+\|\s*\d+\./.test(l)) return false;
+        return /^\s*(\*?)\s*(?:\(([A-Da-d\u0915-\u09181-4])\)|\[([A-Da-d\u0915-\u09181-4])\]|([A-Da-d\u0915-\u09181-4])(?:[\).:\-]|\s+))\s*(.+)/.test(l);
+      };
       const isAnswer = (l: string) => /^(?:\*{1,2}\s*)?(?:(?:Correct\s+)?Answer|Ans|सही\s*उत्तर|उत्तर)\s*[:：=\-]/i.test(l) || /^✅/i.test(l);
       const isExplicitQ = (l: string) => /^\s*\*{0,2}\s*(?:Q(?:uestion|ue|ues|stn)?\s*[:.\-]?\s*\d+|प्रश्न(?:\s*संख्या|\s*सं|\s*क्र)?\s*[:.\-]?\s*\d+|प्र\s*[:.]\s*\d+)/i.test(l);
       const isPassageHeader = (l: string) => /^(?:<PASSAGE>|\[गद्यांश\]|\[CASE_STUDY\]|\[पैसेज\]|गद्यांश\s*[:：]|पैसेज\s*[:：]|अपठित\s+गद्यांश\s*[:：]|निर्देश\s*[:：][^\n]*(?:गद्यांश|पैसेज)|Passage\s*[:：]|Comprehension\s*[:：]|Case\s*Study\s*[:：])/i.test(l);
@@ -651,7 +678,9 @@ export function parseMCQText(text: string): { questions: MCQItem[], notes: {titl
     }
 
     if (!questionMatch) {
-        const optionsIdxMatch = cleanedBlock.match(/(?:Options(?:\s*\(विकल्प\))?:|विकल्प:|\n\s*[A-D1-4][\)\.])/i);
+        const optionsIdxMatch = hasAlphabetOptions
+          ? (cleanedBlock.match(/(?:Options(?:\s*\(विकल्प\))?:|विकल्प:)/i) || cleanedBlock.match(/\n\s*[A-D][\)\.]/))
+          : cleanedBlock.match(/(?:Options(?:\s*\(विकल्प\))?:|विकल्प:|\n\s*[1-4][\)\.])/i);
         if (optionsIdxMatch && optionsIdxMatch.index !== undefined) {
              let potentialQuestion = cleanedBlock.substring(0, optionsIdxMatch.index);
              potentialQuestion = potentialQuestion.replace(/(?:🔥\s*)?PYQ Inspired:\s*(.+)/ig, '');
@@ -662,7 +691,9 @@ export function parseMCQText(text: string): { questions: MCQItem[], notes: {titl
     }
 
     if (!q.question && !questionMatch) {
-         const optionsIdxMatch = cleanedBlock.match(/(?:Options(?:\s*\(विकल्प\))?:|विकल्प:|\n\s*[A-D1-4][\)\.])/i);
+         const optionsIdxMatch = hasAlphabetOptions
+           ? (cleanedBlock.match(/(?:Options(?:\s*\(विकल्प\))?:|विकल्प:)/i) || cleanedBlock.match(/\n\s*[A-D][\)\.]/))
+           : cleanedBlock.match(/(?:Options(?:\s*\(विकल्प\))?:|विकल्प:|\n\s*[1-4][\)\.])/i);
          if (optionsIdxMatch && optionsIdxMatch.index !== undefined) {
              let potentialQuestion = cleanedBlock.substring(0, optionsIdxMatch.index);
              potentialQuestion = potentialQuestion.replace(/(?:🔥\s*)?PYQ Inspired:\s*(.+)/ig, '');
@@ -693,9 +724,9 @@ export function parseMCQText(text: string): { questions: MCQItem[], notes: {titl
     let optionsMatch = cleanedBlock.match(/(?:(?:Options(?:\s*\(विकल्प\))?:|विकल्प:)\s*)([\s\S]*?)(?=✅|(?:Correct Answer(?:\s*\(सही उत्तर\))?:))/i);
     if (!optionsMatch) {
         if (hasAlphabetOptions) {
-            optionsMatch = cleanedBlock.match(/(?:\n\s*[A-D][\)\.])([\s\S]*?)(?=✅|(?:Correct Answer(?:\s*\(सही उत्तर\))?:))/i);
+            optionsMatch = cleanedBlock.match(/(?:\n\s*[A-D][\)\.])([\s\S]*?)(?=✅|(?:Correct Answer(?:\s*\(सही उत्तर\))?:))/);
             if (optionsMatch) {
-                optionsMatch[1] = cleanedBlock.match(/(?:\n\s*[A-D][\)\.])/i)![0] + optionsMatch[1];
+                optionsMatch[1] = cleanedBlock.match(/(?:\n\s*[A-D][\)\.])/ )![0] + optionsMatch[1];
             }
         } else {
             optionsMatch = cleanedBlock.match(/(?:\n\s*[1-4][\)\.])([\s\S]*?)(?=✅|(?:Correct Answer(?:\s*\(सही उत्तर\))?:))/i);

@@ -22,18 +22,38 @@ export interface ServerResolvedUser {
 
 let cachedAccessToken: { token: string; expiresAt: number } | null = null;
 
+function stripWrappingQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function normalizePrivateKey(rawKey: string): string {
+  return stripWrappingQuotes(rawKey)
+    .replace(/\r\n/g, '\n')
+    .replace(/\\\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .trim();
+}
+
 function parseServiceAccount(): FirebaseServiceAccount | null {
-  const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
-  const projectIdEnv = (process.env.FIREBASE_PROJECT_ID || '').trim();
-  const clientEmailEnv = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-  const privateKeyEnv = (process.env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
-  const rtdbUrl = (process.env.FIREBASE_DATABASE_URL || RTDB_URL_DEFAULT).replace(/\/+$/, '');
+  const rawJson = stripWrappingQuotes(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '');
+  const projectIdEnv = stripWrappingQuotes(process.env.FIREBASE_PROJECT_ID || '');
+  const clientEmailEnv = stripWrappingQuotes(process.env.FIREBASE_CLIENT_EMAIL || '');
+  const privateKeyEnv = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY || '');
+  const rtdbUrl = stripWrappingQuotes(process.env.FIREBASE_DATABASE_URL || RTDB_URL_DEFAULT).replace(/\/+$/, '');
 
   if (rawJson) {
     let decoded = rawJson;
     if (!decoded.startsWith('{')) {
       try {
-        decoded = Buffer.from(rawJson, 'base64').toString('utf8');
+        decoded = Buffer.from(rawJson, 'base64').toString('utf8').trim();
       } catch {
         // leave as-is
       }
@@ -42,11 +62,25 @@ function parseServiceAccount(): FirebaseServiceAccount | null {
       const parsed = JSON.parse(decoded);
       const projectId = String(parsed.project_id || projectIdEnv || PROJECT_ID_DEFAULT).trim();
       const clientEmail = String(parsed.client_email || '').trim();
-      const privateKey = String(parsed.private_key || '').replace(/\\n/g, '\n').trim();
+      const privateKey = normalizePrivateKey(String(parsed.private_key || ''));
       if (projectId && clientEmail && privateKey.includes('BEGIN PRIVATE KEY')) {
         return { projectId, clientEmail, privateKey, rtdbUrl };
       }
+      console.warn('[firebaseAdminRest] FIREBASE_SERVICE_ACCOUNT_JSON is missing required fields (project_id/client_email/private_key).');
     } catch {
+      // Fallback: handle env values containing raw unescaped newlines inside the JSON string
+      try {
+        const sanitized = decoded.replace(/\r\n/g, '\n').replace(/\n/g, '\\n');
+        const parsed = JSON.parse(sanitized);
+        const projectId = String(parsed.project_id || projectIdEnv || PROJECT_ID_DEFAULT).trim();
+        const clientEmail = String(parsed.client_email || '').trim();
+        const privateKey = normalizePrivateKey(String(parsed.private_key || ''));
+        if (projectId && clientEmail && privateKey.includes('BEGIN PRIVATE KEY')) {
+          return { projectId, clientEmail, privateKey, rtdbUrl };
+        }
+      } catch {
+        console.warn('[firebaseAdminRest] Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON.');
+      }
       return null;
     }
   }

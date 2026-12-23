@@ -1,15 +1,22 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
-  Volume2, VolumeX, X, Sparkles, ChevronRight, ChevronDown, ChevronUp, RotateCcw, 
+  Volume2, VolumeX, X, Sparkles, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RotateCcw, 
   ArrowLeft, Move, HelpCircle, Compass, Gift, Crown, Clock, Flame, Calendar, Bell, 
   AlertTriangle, Check, Zap, Shield, Battery, BatteryCharging, Moon, Sun, BookOpen, 
-  Trophy, Award, Lock, Unlock, CheckCircle2, AlertCircle, Info 
+  Trophy, Award, Lock, Unlock, CheckCircle2, AlertCircle, Info, Search, Play, GraduationCap 
 } from 'lucide-react';
 import { Pedro3DMascot, type PedroMascotPose } from './Pedro3DMascot';
 import type { PedroItemDetail, PedroCategory, PedroPageConfig } from '../types';
 import { loadRoutineData } from '../utils/routineStorage';
 import { PedroEngine, PEDRO_LEVELS, type PedroL8OverdriveInfo, type PedroLevelConfig, type PedroEnergyStatus, type PedroPenaltyState } from '../utils/engines/pedroEngine';
 import { pedroSpeak, stopPedroVoice, playSoftChime } from '../utils/pedroVoiceManager';
+import {
+  PEDRO_QUICK_CHIPS,
+  PEDRO_TRAINING_TOUR,
+  getPedroTopicById,
+  searchPedroKnowledge,
+  type PedroKnowledgeTopic,
+} from '../utils/pedroBrain';
 
 export type { PedroItemDetail, PedroCategory, PedroPageConfig };
 
@@ -1105,6 +1112,150 @@ export const PEDRO_PAGE_KNOWLEDGE: Record<string, PedroPageConfig> = {
         ]
       }
     ]
+  },
+  SELF_STUDY: {
+    pageId: 'SELF_STUDY',
+    pageTitle: 'Self Study',
+    pageIcon: '📚',
+    introSpeech: 'Self Study me Subject aur Lesson chuno, saare MCQs lagao aur Submit karo! Weak, Average, Strong aur Master apne aap set ho jayega.',
+    categories: [
+      {
+        id: 'SS_SUBJECTS',
+        title: 'Subjects & Lessons',
+        icon: '📚',
+        description: 'Lesson par tap karte hi saare MCQs ek saath start honge.',
+        items: [
+          {
+            id: 'SS_START_LESSON',
+            title: 'Lesson MCQ Kaise Lagayein',
+            icon: '▶️',
+            summary: 'Subject chuno → Lesson tap karo → saare MCQs solve karke Submit karo.',
+            speechText: 'Pehle Subject chuno, phir Lesson par tap karo. Us lesson ke saare MCQs ek saath khul jayenge. Sab solve karke Submit dabao!',
+            bullets: ['Option kabhi bhi badal sakte ho.', 'Submit ke baad topic-wise result milta hai.']
+          }
+        ]
+      },
+      {
+        id: 'SS_GRID',
+        title: 'Question Grid & Submit',
+        icon: '🔢',
+        description: 'Kisi bhi sawal par jump karo aur aasani se Submit karo.',
+        items: [
+          {
+            id: 'SS_GRID_ITEM',
+            title: 'Grid & Fixed Buttons',
+            icon: '🔢',
+            summary: 'Header ke Grid button se seedha kisi bhi question par jump karo.',
+            speechText: 'Header me Grid button se kisi bhi question number par seedha jump kar sakte ho. Previous, Next aur Submit buttons hamesha niche fix rahenge!',
+            bullets: ['Answered teal aur unanswered slate dikhta hai.', 'Chhute sawal ho to confirmation ke saath submit hota hai.']
+          }
+        ]
+      },
+      {
+        id: 'SS_RULES',
+        title: '40 / 60 / 80 / 90×2 Rule',
+        icon: '🏆',
+        description: 'Weak, Average, Strong aur 2-baar 90%+ Master rule.',
+        items: [
+          {
+            id: 'SS_RULE_ITEM',
+            title: 'Master Kaise Banta Hai',
+            icon: '🏆',
+            summary: '0–40% Weak · 41–79% Average · 80–89% Strong · 90%+ (2 baar) Master.',
+            speechText: '0 se 40 percent Weak, 41 se 79 Average, 80 se 89 Strong, aur 2 baar 90 percent se upar laane par topic Master ban jaata hai!',
+            bullets: ['Pehli baar 90%+ lane par Master 1/2 dikhta hai.', 'Doosri baar 90%+ lane par Master unlock hota hai.']
+          }
+        ]
+      },
+      {
+        id: 'SS_REVISION',
+        title: 'Revision & Strength Tabs',
+        icon: '📊',
+        description: 'Aaj ke Pending Notes, Pending MCQs aur Strength chart.',
+        items: [
+          {
+            id: 'SS_REV_ITEM',
+            title: 'Today Revision Kaise Karein',
+            icon: '📊',
+            summary: 'MCQ submit karne ke baad Pending Notes aur Pending MCQs Revision tab me dikhenge.',
+            speechText: 'Revision tab me aaj ke Pending Notes padh kar Mark Read karo, phir Pending MCQs lagao. Strength tab me donut chart se filter kar sakte ho!',
+            bullets: ['Completed Today aur Yesterday report bhi milti hai.', 'Upcoming section me next repeat day dikhta hai.']
+          }
+        ]
+      }
+    ]
+  },
+  NOTES: {
+    pageId: 'NOTES',
+    pageTitle: 'Notes & PDF Reader',
+    pageIcon: '📝',
+    introSpeech: 'Welcome to Notes! Yahan Chunk aur HTML reading mode, Night/Sepia theme, Zoom, Read-Aloud audio, Star bookmark aur MCQ switch jaise sabhi tools milte hain.',
+    categories: [
+      {
+        id: 'NOTES_VIEW_MODES',
+        title: 'Reading & View Modes',
+        icon: '📖',
+        description: 'Chunk vs HTML/Write view aur Notes ↔ PDF ↔ MCQ switch.',
+        items: [
+          {
+            id: 'NOTES_CHUNK_HTML',
+            title: 'Chunk vs HTML View',
+            icon: '📄',
+            summary: 'Chunk mode me saaf step-by-step points aur HTML mode me full formatted/write notes milte hain.',
+            speechText: 'Notes ko do tarah se padh sakte ho: Chunk mode me chhote clear points milte hain, aur HTML mode me full formatted page aur write view milta hai!',
+            bullets: ['Upar tab se Notes, PDF, MCQ, Q&A, Flashcard, Video ya Audio switch kar sakte ho.', 'Aakhiri khula mode apne aap yaad rehta hai.']
+          }
+        ]
+      },
+      {
+        id: 'NOTES_DISPLAY_TOOLS',
+        title: 'Display, Zoom & Night',
+        icon: '🌙',
+        description: 'Night/Sepia theme, Rotate aur Immersive reading tools.',
+        items: [
+          {
+            id: 'NOTES_THEME_ROTATE',
+            title: 'Night / Sepia & Rotate',
+            icon: '🌙',
+            summary: 'Toolbar ke theme button se Normal, Night ya Sepia lagao aur Rotate se sideways padho.',
+            speechText: 'Raat me aankhon ke aaram ke liye theme button dabakar Night ya Sepia mode chalu karo. Rotate button se PDF ko sideways landscape me bhi padh sakte ho!',
+            bullets: ['Zoom + / - se text size adjust karo.', 'Immersive fullscreen mode me zero distraction reading milti hai.']
+          }
+        ]
+      },
+      {
+        id: 'NOTES_AUDIO_PROGRESS',
+        title: 'Audio, Star & Timer',
+        icon: '🎧',
+        description: 'Read-Aloud TTS, Important Topic Star aur reading timer.',
+        items: [
+          {
+            id: 'NOTES_TTS_STAR',
+            title: 'Star & Read-Aloud',
+            icon: '⭐',
+            summary: 'Important topic par Star lagao aur audio button se notes sun kar yaad karo.',
+            speechText: 'Kisi bhi important note ko Star karke baad me quick revision ke liye save kar sakte ho. Reading timer pura hote hi agla page unlock aur study progress count hota hai!',
+            bullets: ['Starred notes alag list me milte hain.', 'Sequential reading active ho to timer ke baad next page khulta hai.']
+          }
+        ]
+      },
+      {
+        id: 'NOTES_NAVIGATION',
+        title: 'Pages, Lessons & Compare',
+        icon: '🗂️',
+        description: 'Prev/Next page, Cross-Lesson jump aur Lesson Compare.',
+        items: [
+          {
+            id: 'NOTES_NAV_COMPARE',
+            title: 'Page & Lesson Switch',
+            icon: '↔️',
+            summary: 'Prev/Next buttons se page aur agle-pichle lesson par seedha jao.',
+            speechText: 'Niche Prev aur Next buttons se page badlo — lesson ke last page par seedha agla lesson khul jaata hai. Compare view me Topics aur Full notes saath dekh sakte ho!',
+            bullets: ['Topic Directory se seedha keyword search karo.', 'PDF tab me handwritten ya book PDF khulti hai.']
+          }
+        ]
+      }
+    ]
   }
 };
 
@@ -1287,10 +1438,12 @@ export const PedroAssistant: React.FC<PedroAssistantProps> = ({
     }
     const tabUpper = (activeTab || 'HOME').toUpperCase();
     if (tabUpper.includes('PRO') || tabUpper.includes('UPDATE')) return 'PRO';
+    if (tabUpper.includes('SELF_STUDY') || currentPageContext === 'SELF_STUDY') return 'SELF_STUDY';
     if (tabUpper.includes('MCQ')) return 'MCQ';
     if (tabUpper.includes('COMMUNITY') || tabUpper.includes('CHAT')) return 'COMMUNITY';
     if (tabUpper.includes('ROUTINE')) return 'ROUTINE';
     if (tabUpper.includes('LUCENT') || tabUpper.includes('REVISION')) return 'REVISION_HUB';
+    if (tabUpper.includes('NOTE') || tabUpper.includes('PDF') || tabUpper.includes('TOPIC')) return 'NOTES';
     if (tabUpper.includes('STUDY') || tabUpper.includes('LESSON')) return 'STUDY_MODE';
     if (tabUpper.includes('STORE')) return 'STORE';
     if (tabUpper.includes('PROFILE')) return 'PROFILE';
@@ -1304,6 +1457,19 @@ export const PedroAssistant: React.FC<PedroAssistantProps> = ({
   const [activeItemTitle, setActiveItemTitle] = useState<string | null>(null);
   const [showAskMoreChip, setShowAskMoreChip] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
+
+  // Reset stale category selection whenever user moves to a different screen
+  useEffect(() => {
+    setSelectedCategory(null);
+    setActiveItemTitle(null);
+    setShowAskMoreChip(false);
+  }, [pageKey]);
+
+  // Smart Brain Search & Guided Training Tour states
+  const [askQuery, setAskQuery] = useState<string>('');
+  const [selectedTopic, setSelectedTopic] = useState<PedroKnowledgeTopic | null>(null);
+  const [tourIndex, setTourIndex] = useState<number | null>(null);
+  const searchResults = useMemo(() => searchPedroKnowledge(askQuery), [askQuery]);
 
   // Navigation tabs inside Pedro Dialog: Guide (Default), Powers, Rules, Energy (4 pages)
   const [activeMainTab, setActiveMainTab] = useState<'GUIDE' | 'POWERS' | 'RULES' | 'ENERGY' | 'OPTIONS'>('GUIDE');
@@ -2144,6 +2310,26 @@ export const PedroAssistant: React.FC<PedroAssistantProps> = ({
           });
         });
       });
+    } else if (action === 'GO_SELF_STUDY' || action === 'DEMO_SELF_STUDY') {
+      onTriggerAction?.('GO_SELF_STUDY');
+      speakText(item.speechText || 'Self Study khul gaya! Subject aur lesson chuno aur MCQs lagao.', () => {
+        restoreMenuAfterDemo('Koi aur sawaal?');
+      });
+    } else if (action === 'OPEN_PEDRO_SYSTEM_GUIDE') {
+      setInternalSystemGuideOpen(true);
+      speakText(item.speechText || 'Yeh mere Level 1 se 8 ke saare powers aur rules hain!');
+    } else if (action && ['GO_HOME', 'GO_MCQ', 'GO_COMMUNITY', 'GO_UPDATES', 'GO_STORE', 'GO_PROFILE', 'GO_COURSES', 'GO_RULES', 'OPEN_3DOTS', 'OPEN_EVENTS', 'OPEN_INBOX', 'OPEN_WHEEL', 'OPEN_GUIDE', 'DEMO_REVISION', 'DEMO_ROUTINE', 'DEMO_COMPETITION'].includes(action)) {
+      const doRun = () => {
+        onTriggerAction?.(action);
+        speakText(item.speechText, () => {
+          restoreMenuAfterDemo('Koi aur feature dekhna hai?');
+        });
+      };
+      if (item.targetSelector) {
+        pointAndSpotlight(item.targetSelector, doRun);
+      } else {
+        doRun();
+      }
     } else {
       // General item spotlight & speech
       pointAndSpotlight(item.targetSelector, () => {
@@ -2151,6 +2337,91 @@ export const PedroAssistant: React.FC<PedroAssistantProps> = ({
           restoreMenuAfterDemo('Any doubt?');
         });
       });
+    }
+  };
+
+  // Run a live demo directly from a Smart Brain Topic Card
+  const runBrainDemo = (topic: PedroKnowledgeTopic) => {
+    const action = topic.actionKey;
+    if (!action) {
+      speakText(topic.speech);
+      return;
+    }
+    if (action === 'OPEN_PEDRO_SYSTEM_GUIDE') {
+      setInternalSystemGuideOpen(true);
+      speakText(topic.speech);
+      return;
+    }
+    setActiveItemTitle(topic.title);
+    if (topic.opensOverlay) {
+      setIsMinimized(true);
+      onTriggerAction?.(action);
+      speakText(topic.speech);
+      return;
+    }
+    const startAction = () => {
+      if (action !== 'SPOTLIGHT_CLASS_6_12') {
+        onTriggerAction?.(action);
+      }
+      speakText(topic.speech);
+    };
+    if (topic.selector) {
+      setIsMinimized(true);
+      pointAndSpotlight(topic.selector, startAction);
+    } else {
+      startAction();
+    }
+  };
+
+  const openBrainTopic = (topic: PedroKnowledgeTopic, autoSpeak = true) => {
+    setSelectedCategory(null);
+    setTourIndex(null);
+    setSelectedTopic(topic);
+    setActiveItemTitle(topic.title);
+    setIsMinimized(false);
+    if (topic.selector) {
+      pointAndSpotlight(topic.selector, () => {
+        if (autoSpeak) speakText(topic.speech);
+      });
+    } else if (autoSpeak) {
+      speakText(topic.speech);
+    }
+  };
+
+  const goToTrainingStep = (idx: number) => {
+    const safeIdx = Math.max(0, Math.min(PEDRO_TRAINING_TOUR.length - 1, idx));
+    const step = PEDRO_TRAINING_TOUR[safeIdx];
+    setSelectedCategory(null);
+    setSelectedTopic(null);
+    setAskQuery('');
+    setTourIndex(safeIdx);
+    setActiveItemTitle(`Training ${safeIdx + 1}/${PEDRO_TRAINING_TOUR.length}: ${step.title}`);
+    setIsMinimized(false);
+    if (step.selector) {
+      pointAndSpotlight(step.selector, () => {
+        speakText(step.speech);
+      });
+    } else {
+      setSpotlightRect(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('nst-pedro-return-home'));
+      }
+      speakText(step.speech);
+    }
+  };
+
+  const startFullTrainingTour = () => {
+    // Always begin from Home so spotlight selectors exist
+    onTriggerAction?.('GO_HOME');
+    setTimeout(() => goToTrainingStep(0), 250);
+  };
+
+  const closeTrainingTour = () => {
+    setTourIndex(null);
+    setSpotlightRect(null);
+    stopVoice();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nst-pedro-return-home'));
     }
   };
 
@@ -2323,7 +2594,181 @@ export const PedroAssistant: React.FC<PedroAssistantProps> = ({
             </div>
           )}
 
-          {selectedCategory ? (
+          {tourIndex !== null ? (
+            /* ════════ INTERACTIVE 8-STEP FULL APP TRAINING TOUR ════════ */
+            (() => {
+              const step = PEDRO_TRAINING_TOUR[tourIndex];
+              const isFirst = tourIndex === 0;
+              const isLast = tourIndex === PEDRO_TRAINING_TOUR.length - 1;
+              const pct = Math.round(((tourIndex + 1) / PEDRO_TRAINING_TOUR.length) * 100);
+              return (
+                <div className="space-y-2.5 animate-in fade-in duration-200">
+                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xl shrink-0">{step.icon}</span>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-amber-300 tabular-nums">
+                          App Training · Step {tourIndex + 1} / {PEDRO_TRAINING_TOUR.length}
+                        </p>
+                        <h4 className="font-black text-sm text-white truncate">{step.title}</h4>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={closeTrainingTour}
+                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 text-[10px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Band
+                    </button>
+                  </div>
+
+                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div className="h-full bg-gradient-to-r from-amber-400 to-teal-400 transition-all duration-300" style={{ width: `${pct}%` }} />
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-slate-100">{step.summary}</p>
+
+                  <ul className="space-y-1.5 rounded-2xl bg-white/5 border border-white/10 p-2.5">
+                    {step.steps.map((line, i) => (
+                      <li key={i} className="flex items-start gap-2 text-[11px] leading-snug text-slate-200">
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-[10px] font-black text-amber-300 tabular-nums">
+                          {i + 1}
+                        </span>
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => speakText(step.speech)}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-purple-500/25 hover:bg-purple-500/35 border border-purple-400/30 px-3 py-2 text-[11px] font-bold text-purple-100 cursor-pointer"
+                    >
+                      <Volume2 size={13} />
+                      <span>Sunao</span>
+                    </button>
+                    {step.actionKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (step.actionKey !== 'SPOTLIGHT_CLASS_6_12') {
+                            onTriggerAction?.(step.actionKey!);
+                          } else if (step.selector) {
+                            pointAndSpotlight(step.selector);
+                          }
+                        }}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-500/25 hover:bg-teal-500/35 border border-teal-400/40 px-3 py-2 text-[11px] font-black text-teal-200 cursor-pointer"
+                      >
+                        <Play size={12} />
+                        <span>{step.demoLabel || 'Live Dikhao'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={isFirst}
+                      onClick={() => goToTrainingStep(tourIndex - 1)}
+                      className="inline-flex w-24 items-center justify-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 py-2.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      <ChevronLeft size={14} />
+                      <span>Pichla</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => (isLast ? closeTrainingTour() : goToTrainingStep(tourIndex + 1))}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 py-2.5 text-xs font-black text-slate-950 cursor-pointer"
+                    >
+                      <span>{isLast ? 'Training Complete!' : 'Agla Step'}</span>
+                      {!isLast && <ChevronRight size={14} />}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
+          ) : selectedTopic ? (
+            /* ════════ SMART BRAIN ANSWER & TRAINING CARD ════════ */
+            <div className="space-y-2.5 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTopic(null);
+                    setSpotlightRect(null);
+                    if (typeof window !== 'undefined') {
+                      window.dispatchEvent(new CustomEvent('nst-pedro-return-home'));
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-purple-200 text-xs font-bold flex items-center gap-1 shrink-0 border border-white/15 cursor-pointer"
+                >
+                  <ArrowLeft size={13} />
+                  <span>Wapas</span>
+                </button>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-teal-500/20 text-teal-200 border border-teal-400/30 shrink-0">
+                  {selectedTopic.category}
+                </span>
+              </div>
+
+              <div className="flex items-start gap-2.5">
+                <span className="text-2xl shrink-0">{selectedTopic.icon}</span>
+                <div className="min-w-0">
+                  <h4 className="font-black text-sm text-white leading-snug">{selectedTopic.title}</h4>
+                  <p className="mt-0.5 text-xs leading-relaxed text-slate-200">{selectedTopic.summary}</p>
+                </div>
+              </div>
+
+              <div className="max-h-44 overflow-y-auto space-y-2 pr-0.5 nst-scrollbar-none">
+                <div className="rounded-2xl bg-white/5 border border-white/10 p-2.5 space-y-1.5">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                    Step-by-Step Kaise Use Karein
+                  </p>
+                  {selectedTopic.steps.map((line, i) => (
+                    <div key={i} className="flex items-start gap-2 text-[11px] leading-snug text-slate-100">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-teal-500/25 text-[10px] font-black text-teal-200 tabular-nums">
+                        {i + 1}
+                      </span>
+                      <span>{line}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-xl bg-amber-500/15 border border-amber-400/30 px-3 py-2 text-[11px] leading-snug text-amber-100">
+                  <b className="text-amber-300">Rule / Tip:</b> {selectedTopic.tip}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => speakText(selectedTopic.speech)}
+                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-purple-500/25 hover:bg-purple-500/35 border border-purple-400/30 px-3 py-2.5 text-xs font-bold text-purple-100 cursor-pointer"
+                >
+                  <Volume2 size={14} />
+                  <span>Sunao</span>
+                </button>
+                {selectedTopic.actionKey ? (
+                  <button
+                    type="button"
+                    onClick={() => runBrainDemo(selectedTopic)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 py-2.5 text-xs font-black text-slate-950 cursor-pointer"
+                  >
+                    <Play size={13} />
+                    <span>{selectedTopic.demoLabel || 'Karke Dikhao'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTopic(null)}
+                    className="inline-flex flex-1 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 py-2.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Samajh Aa Gaya
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : selectedCategory ? (
             /* ════════ SUB-MENU: LIST OF FEATURES FOR SELECTED CATEGORY (e.g. TOP BAR) ════════ */
             <div className="space-y-2 animate-in fade-in duration-200">
               {/* Header */}
@@ -2528,70 +2973,155 @@ export const PedroAssistant: React.FC<PedroAssistantProps> = ({
                 </div>
               </div>
 
-              {/* Quick Info Pill: Pedro Guide moved to 3-Dot Menu */}
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-purple-950/40 border border-purple-400/20 text-[11px] text-purple-200">
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <span>💡</span>
-                  <span className="truncate">Pedro <b>Levels, Powers & Energy</b> Guide 3-Dot (⋮) Menu me hai</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    setInternalSystemGuideOpen(true);
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 font-bold text-[10px] border border-amber-400/40 transition shrink-0 cursor-pointer"
-                >
-                  Kholein ➔
-                </button>
+              {/* Smart Ask Pedro Search Bar + Live App Training */}
+              <div className="space-y-1.5">
+                <div className="relative flex items-center">
+                  <Search size={14} className="pointer-events-none absolute left-3 text-slate-400" />
+                  <input
+                    type="text"
+                    value={askQuery}
+                    onChange={(e) => setAskQuery(e.target.value)}
+                    placeholder="Kuch bhi poochein (Self Study, Revision, VIP, Screenshot...)"
+                    className="w-full rounded-2xl border border-white/15 bg-white/10 py-2 pl-9 pr-8 text-xs text-white placeholder:text-slate-400 outline-none focus:border-amber-400/70 focus:bg-white/15"
+                  />
+                  {askQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setAskQuery('')}
+                      className="absolute right-2.5 text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {askQuery.trim() ? (
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5 nst-scrollbar-none">
+                    {searchResults.length === 0 ? (
+                      <p className="rounded-xl bg-white/5 border border-white/10 p-3 text-center text-[11px] text-slate-300">
+                        Is keyword se kuch nahi mila — <b className="text-amber-300">Self Study</b>, <b className="text-amber-300">Revision</b>, <b className="text-amber-300">Routine</b>, <b className="text-amber-300">Store</b> ya <b className="text-amber-300">Screenshot</b> try karein.
+                      </p>
+                    ) : (
+                      searchResults.map((topic) => (
+                        <button
+                          key={topic.id}
+                          type="button"
+                          onClick={() => openBrainTopic(topic)}
+                          className="flex w-full items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/15 px-3 py-2 text-left transition cursor-pointer"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="text-lg shrink-0">{topic.icon}</span>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-white">{topic.title}</p>
+                              <p className="truncate text-[10px] text-slate-300">{topic.summary}</p>
+                            </div>
+                          </div>
+                          <ChevronRight size={14} className="shrink-0 text-amber-300" />
+                        </button>
+                      ))
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Full Interactive Training Tour CTA */}
+                    <button
+                      type="button"
+                      onClick={startFullTrainingTour}
+                      className="flex w-full items-center justify-between gap-2 rounded-2xl bg-gradient-to-r from-amber-400/20 via-purple-500/25 to-teal-500/20 hover:from-amber-400/30 hover:to-teal-500/30 border border-amber-400/40 px-3 py-2 text-left transition active:scale-[0.99] cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
+                          <GraduationCap size={15} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-white truncate">Full App Training (8 Steps)</p>
+                          <p className="text-[10px] text-amber-100/90 truncate">Poora app live khol kar &amp; bol kar sikhayega</p>
+                        </div>
+                      </div>
+                      <span className="rounded-lg bg-amber-400 px-2 py-1 text-[10px] font-black text-slate-950 shrink-0">
+                        Start
+                      </span>
+                    </button>
+
+                    {/* Quick Topic Chips */}
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5 nst-scrollbar-none">
+                      {PEDRO_QUICK_CHIPS.map((chip) => (
+                        <button
+                          key={chip.topicId}
+                          type="button"
+                          onClick={() => {
+                            const t = getPedroTopicById(chip.topicId);
+                            if (t) openBrainTopic(t);
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 px-2.5 py-1 text-[10px] font-bold text-slate-100 cursor-pointer"
+                        >
+                          <span>{chip.icon}</span>
+                          <span>{chip.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
+
+              {/* Quick Info Pill: Pedro Guide moved to 3-Dot Menu */}
+              {!askQuery.trim() && (
+                <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-purple-950/40 border border-purple-400/20 text-[10.5px] text-purple-200">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span>💡</span>
+                    <span className="truncate">Pedro <b>Levels, Powers &amp; Energy</b> Guide</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      setInternalSystemGuideOpen(true);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 font-bold text-[10px] border border-amber-400/40 transition shrink-0 cursor-pointer"
+                  >
+                    Kholein ➔
+                  </button>
+                </div>
+              )}
 
               {/* SCREEN FEATURE GUIDE CATEGORIES */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-52 sm:max-h-56 overflow-y-auto pr-0.5 nst-scrollbar-none">
-                  {(pageConfig?.categories || []).map((cat) => {
-                    const isActive = activeItemTitle === cat.title;
-                    return (
-                      <button
-                        key={cat.id}
-                        onClick={() => handleSelectCategory(cat)}
-                        className={`p-2 rounded-2xl text-left border transition-all active:scale-95 flex flex-col justify-between cursor-pointer ${
-                          isActive
-                            ? 'bg-gradient-to-br from-purple-600/30 to-pink-600/30 border-purple-400 text-white shadow-md'
-                            : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-100 hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full mb-1">
-                          <span className="text-xl">{cat.icon}</span>
-                          {(cat.items || []).length > 1 && (
-                            <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-purple-500/25 text-purple-300 border border-purple-400/25">
-                              {(cat.items || []).length} features
-                            </span>
-                          )}
-                        </div>
-                        <p className="font-bold text-xs leading-tight truncate text-white">
-                          {cat.title}
-                        </p>
-                        {cat.description && (
-                          <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">
-                            {cat.description}
+              {!askQuery.trim() && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-36 sm:max-h-44 overflow-y-auto pr-0.5 nst-scrollbar-none">
+                    {(pageConfig?.categories || []).map((cat) => {
+                      const isActive = activeItemTitle === cat.title;
+                      return (
+                        <button
+                          key={cat.id}
+                          onClick={() => handleSelectCategory(cat)}
+                          className={`p-2 rounded-2xl text-left border transition-all active:scale-95 flex flex-col justify-between cursor-pointer ${
+                            isActive
+                              ? 'bg-gradient-to-br from-purple-600/30 to-pink-600/30 border-purple-400 text-white shadow-md'
+                              : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-100 hover:text-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between w-full mb-1">
+                            <span className="text-xl">{cat.icon}</span>
+                            {(cat.items || []).length > 1 && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-purple-500/25 text-purple-300 border border-purple-400/25">
+                                {(cat.items || []).length} features
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-bold text-xs leading-tight truncate text-white">
+                            {cat.title}
                           </p>
-                        )}
-                      </button>
-                    );
-                  })}
+                          {cat.description && (
+                            <p className="text-[10px] text-slate-400 line-clamp-1 mt-0.5">
+                              {cat.description}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-
-
-
-
-
-
-
-
-
-
+              )}
             </div>
           )}
         </div>

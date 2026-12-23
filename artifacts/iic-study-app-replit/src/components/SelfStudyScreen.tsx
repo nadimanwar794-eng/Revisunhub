@@ -13,17 +13,23 @@ import {
   LayoutGrid,
   Loader2,
   Play,
+  Printer,
   RotateCw,
   X,
 } from 'lucide-react';
+import { A4DocumentPreviewModal } from './A4DocumentPreviewModal';
+import type { BrandedCardItem } from '../utils/brandedPdfGenerator';
 import { RevisionDonutChart } from './RevisionDonutChart';
 import type { RevisionConfig } from '../types';
 import {
+  formatSelfStudyQuestionHtml,
+  repairLegacySelfStudyMcq,
   sanitizeSelfStudyHtml,
   type SelfStudyLesson,
   type SelfStudyMcq,
   type SelfStudyTopic,
 } from '../utils/selfStudyParser';
+import { renderMathInHtml, renderMathInText } from '../utils/mathUtils';
 import {
   classifySelfStudyStatus,
   formatDueLabel,
@@ -34,6 +40,7 @@ import {
   markSelfStudyNoteRead,
   normalizeSelfStudyConfig,
   recordSelfStudyTopicAttempt,
+  syncSelfStudyResetFromCloud,
   type SelfStudyConfig,
   type SelfStudyIndex,
   type SelfStudyLessonMeta,
@@ -142,6 +149,54 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
     topicResults: TopicResultBreakdown[];
     wrongItems: (QuizQuestionItem & { chosenOpt?: number })[];
   } | null>(null);
+  const [resultPdfScope, setResultPdfScope] = useState<'WRONG' | 'ALL' | null>(null);
+  const [showPdfScopePicker, setShowPdfScopePicker] = useState(false);
+
+  const resultPdfMeta = useMemo(() => {
+    if (!activeQuiz || !quizResult || !resultPdfScope) return undefined;
+    const isWrongOnly = resultPdfScope === 'WRONG';
+    return {
+      title: `${activeQuiz.lesson.subjectName || 'NSTA'} · ${activeQuiz.lesson.title || 'Quiz'} (${isWrongOnly ? 'Wrong Questions Review' : 'Full Result Review'})`,
+      subtitle: `${isWrongOnly ? `${quizResult.wrongItems.length} Wrong / Skipped MCQs` : `${activeQuiz.items.length} Total MCQs`} with Your Answer, Correct Answer & Explanation`,
+      summaryLine: `Score: ${quizResult.correct}/${quizResult.total} (${quizResult.accuracy}%)`,
+      appFullForm: 'NATIONAL STUDY & TRACKING APP',
+      shortBrand: 'NSTA',
+      logoUrl: '/branding/nsta-logo.png',
+      showWatermark: true,
+      watermarkText: 'NSTA',
+    };
+  }, [activeQuiz, quizResult, resultPdfScope]);
+
+  const resultPdfItems = useMemo<BrandedCardItem[]>(() => {
+    if (!activeQuiz || !quizResult || !resultPdfScope) return [];
+    if (resultPdfScope === 'WRONG') {
+      return quizResult.wrongItems.map(({ mcq: rawWq, chosenOpt, topic }) => {
+        const wq = repairLegacySelfStudyMcq(rawWq);
+        return {
+          question: wq.question,
+          options: wq.options,
+          correctIndex: wq.correctAnswer,
+          chosenIndex: chosenOpt !== undefined ? chosenOpt : -1,
+          explanation: wq.explanation || '',
+          subject: activeQuiz.lesson.subjectName || '',
+          chapter: topic?.title || activeQuiz.topic?.title || activeQuiz.lesson.title || '',
+        };
+      });
+    }
+    return activeQuiz.items.map((item, idx) => {
+      const wq = repairLegacySelfStudyMcq(item.mcq);
+      const chosen = selectedOptions[idx];
+      return {
+        question: wq.question,
+        options: wq.options,
+        correctIndex: wq.correctAnswer,
+        chosenIndex: chosen !== undefined ? chosen : -1,
+        explanation: wq.explanation || '',
+        subject: activeQuiz.lesson.subjectName || '',
+        chapter: item.topic?.title || activeQuiz.topic?.title || activeQuiz.lesson.title || '',
+      };
+    });
+  }, [activeQuiz, quizResult, resultPdfScope, selectedOptions]);
 
   const selfStudyConfig: SelfStudyConfig = useMemo(
     () => normalizeSelfStudyConfig(index?.config),
@@ -150,8 +205,11 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
 
   useEffect(() => {
     let active = true;
-    loadSelfStudyIndex()
-      .then((idx) => {
+    Promise.all([
+      loadSelfStudyIndex(),
+      syncSelfStudyResetFromCloud(userId).catch(() => false),
+    ])
+      .then(([idx]) => {
         if (!active) return;
         setIndex(idx);
         setProgressMap(getSelfStudyProgressMap(userId, normalizeSelfStudyConfig(idx.config)));
@@ -162,6 +220,19 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
     return () => {
       active = false;
     };
+  }, [userId]);
+
+  useEffect(() => {
+    const handleReset = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ userId?: string }>).detail;
+      const targetId = detail?.userId;
+      const currentId = userId || 'local';
+      if (!targetId || targetId === currentId || targetId === userId) {
+        setProgressMap({});
+      }
+    };
+    window.addEventListener('nsta-self-study-reset', handleReset);
+    return () => window.removeEventListener('nsta-self-study-reset', handleReset);
   }, [userId]);
 
   const allTopicRows = useMemo<TopicRowItem[]>(() => {
@@ -597,17 +668,23 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
       (acc, _, idx) => (selectedOptions[idx] !== undefined ? acc + 1 : acc),
       0,
     );
-    if (answered === 0) {
+    if (answered < total) {
+      const remaining = total - answered;
+      const firstMissing = activeQuiz.items.findIndex((_, idx) => selectedOptions[idx] === undefined);
       setShowQuestionGrid(false);
-      setSubmitError('Submit karne ke liye kam se kam 1 sawal ka jawab chunein.');
+      setShowSubmitConfirm(false);
+      setSubmitError(
+        `Submit karne ke liye sabhi sawal solve karein (${answered}/${total}) — ${remaining} sawal baaki hain.`,
+      );
+      if (firstMissing !== -1) {
+        setQIndex(firstMissing);
+        requestAnimationFrame(() => {
+          quizScrollRef.current?.scrollTo({ top: 0 });
+        });
+      }
       return;
     }
-    if (answered >= total) {
-      handleSubmitTest();
-    } else {
-      setShowQuestionGrid(false);
-      setShowSubmitConfirm(true);
-    }
+    handleSubmitTest();
   };
 
   // ── Full-screen Note Reader Overlay ────────────────────────────────────────
@@ -638,7 +715,7 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
         <div className="flex-1 overflow-y-auto px-4 py-5">
           <article
             className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 text-sm leading-relaxed text-slate-800 space-y-3 [&_h3]:text-base [&_h3]:font-bold [&_h3]:text-slate-950 [&_h3]:mt-4 [&_h3]:first:mt-0 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_b]:font-semibold [&_b]:text-slate-950 [&_strong]:font-semibold [&_strong]:text-slate-950"
-            dangerouslySetInnerHTML={{ __html: safeHtml }}
+            dangerouslySetInnerHTML={{ __html: renderMathInHtml(safeHtml) }}
           />
         </div>
 
@@ -676,7 +753,7 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
   // ── Full-screen Interactive MCQ Runner ─────────────────────────────────────
   if (activeQuiz) {
     const currentItem = activeQuiz.items[qIndex];
-    const q = currentItem.mcq;
+    const q = repairLegacySelfStudyMcq(currentItem.mcq);
     const headerSubtitle =
       activeQuiz.mode === 'LESSON'
         ? `${activeQuiz.lesson.subjectName} · ${activeQuiz.lesson.title}`
@@ -802,12 +879,16 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
               <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                 <button
                   type="button"
-                  disabled={answeredCount === 0}
+                  disabled={!allAnswered}
                   onClick={requestSubmitTest}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                 >
                   <Check size={16} />
-                  <span>Submit Test ({answeredCount}/{totalQuestions})</span>
+                  <span>
+                    {allAnswered
+                      ? `Submit Test (${answeredCount}/${totalQuestions})`
+                      : `${totalQuestions - answeredCount} Sawal Baaki (${answeredCount}/${totalQuestions})`}
+                  </span>
                 </button>
               </div>
             </div>
@@ -932,14 +1013,56 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      if (quizResult.wrongItems.length === 0) {
+                        setResultPdfScope('ALL');
+                      } else {
+                        setShowPdfScopePicker((v) => !v);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    <Printer size={14} />
+                    <span>Make A4 PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPdfScopePicker(false);
+                      setResultPdfScope(null);
                       setActiveQuiz(null);
                       setQuizResult(null);
                     }}
-                    className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+                    className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 cursor-pointer"
                   >
                     Done
                   </button>
                 </div>
+
+                {showPdfScopePicker && quizResult.wrongItems.length > 0 && (
+                  <div className="mt-3 inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3 py-2">
+                    <span className="text-[11px] font-bold text-indigo-900">A4 HTML Ready:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPdfScopePicker(false);
+                        setResultPdfScope('WRONG');
+                      }}
+                      className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                    >
+                      Wrong ({quizResult.wrongItems.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPdfScopePicker(false);
+                        setResultPdfScope('ALL');
+                      }}
+                      className="rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      All ({activeQuiz.items.length})
+                    </button>
+                  </div>
+                )}
               </div>
 
               {quizResult.topicResults.length > 1 && (
@@ -978,12 +1101,18 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                     Wrong Questions Review ({quizResult.wrongItems.length})
                   </h3>
                   <div className="mt-3 space-y-3">
-                    {quizResult.wrongItems.map(({ mcq: wq, chosenOpt }, idx) => (
+                    {quizResult.wrongItems.map(({ mcq: rawWq, chosenOpt }, idx) => {
+                      const wq = repairLegacySelfStudyMcq(rawWq);
+                      return (
                       <div key={`${wq.id}_${idx}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                        <p className="text-xs font-bold text-slate-900">{wq.question}</p>
+                        <div
+                          className="text-xs font-bold text-slate-900"
+                          dangerouslySetInnerHTML={{ __html: formatSelfStudyQuestionHtml(wq.question) }}
+                        />
                         {chosenOpt !== undefined ? (
                           <p className="mt-1.5 text-xs font-semibold text-rose-700">
-                            Your answer: {String.fromCharCode(65 + chosenOpt)}) {wq.options[chosenOpt]}
+                            Your answer: {String.fromCharCode(65 + chosenOpt)}){' '}
+                            <span dangerouslySetInnerHTML={{ __html: renderMathInText(wq.options[chosenOpt]) }} />
                           </p>
                         ) : (
                           <p className="mt-1.5 text-xs font-semibold text-amber-700">
@@ -991,15 +1120,18 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                           </p>
                         )}
                         <p className="mt-1 text-xs font-semibold text-emerald-700">
-                          Correct: {String.fromCharCode(65 + wq.correctAnswer)}) {wq.options[wq.correctAnswer]}
+                          Correct: {String.fromCharCode(65 + wq.correctAnswer)}){' '}
+                          <span dangerouslySetInnerHTML={{ __html: renderMathInText(wq.options[wq.correctAnswer]) }} />
                         </p>
                         {wq.explanation && (
-                          <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                            {wq.explanation}
-                          </p>
+                          <div
+                            className="mt-1.5 border-t border-slate-200/70 pt-1.5 text-xs leading-relaxed text-slate-600"
+                            dangerouslySetInnerHTML={{ __html: renderMathInText(wq.explanation).replace(/\n/g, '<br />') }}
+                          />
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1013,7 +1145,10 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                 />
               </div>
 
-              <h2 className="text-base font-bold leading-relaxed text-slate-950">{q.question}</h2>
+              <div
+                className="text-[15px] font-bold leading-relaxed text-slate-950"
+                dangerouslySetInnerHTML={{ __html: formatSelfStudyQuestionHtml(q.question) }}
+              />
 
               <div className="mt-4 space-y-2.5">
                 {q.options.map((opt, idx) => {
@@ -1027,15 +1162,18 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                       key={`${q.id}_${idx}`}
                       type="button"
                       onClick={() => handleSelectOption(idx)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-left text-sm transition ${cls}`}
+                      className={`flex w-full items-start justify-between gap-2 rounded-xl border px-3.5 py-3 text-left text-sm transition ${cls}`}
                     >
-                      <span className="flex items-start gap-2.5">
-                        <span className={`font-bold ${isSel ? 'text-teal-700' : 'text-slate-500'}`}>
+                      <span className="flex items-start gap-2.5 min-w-0">
+                        <span className={`shrink-0 font-bold ${isSel ? 'text-teal-700' : 'text-slate-500'}`}>
                           {String.fromCharCode(65 + idx)}.
                         </span>
-                        <span>{opt}</span>
+                        <span
+                          className="min-w-0 break-words leading-snug"
+                          dangerouslySetInnerHTML={{ __html: renderMathInText(opt) }}
+                        />
                       </span>
-                      {isSel && <Check size={16} className="shrink-0 text-teal-600" />}
+                      {isSel && <Check size={16} className="mt-0.5 shrink-0 text-teal-600" />}
                     </button>
                   );
                 })}
@@ -1125,17 +1263,23 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                       className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-slate-200 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-300 tabular-nums"
                     >
                       <LayoutGrid size={14} />
-                      <span>Grid ({answeredCount}/{totalQuestions})</span>
+                      <span>{answeredCount}/{totalQuestions} Done</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={answeredCount === 0}
-                      onClick={requestSubmitTest}
-                      className="inline-flex w-28 shrink-0 items-center justify-center gap-1 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <Check size={15} />
-                      <span>Submit</span>
-                    </button>
+                    {firstUnansweredIndex !== -1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQIndex(firstUnansweredIndex);
+                          requestAnimationFrame(() => {
+                            quizScrollRef.current?.scrollTo({ top: 0 });
+                          });
+                        }}
+                        className="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl bg-amber-500 px-3.5 py-3 text-xs font-bold text-white transition hover:bg-amber-600"
+                      >
+                        <span>Q{firstUnansweredIndex + 1} Baaki</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -1147,7 +1291,7 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-[110] flex flex-col bg-slate-50 text-slate-900">
+    <div className="fixed inset-0 z-[110] flex flex-col bg-slate-50 pb-[68px] text-slate-900">
       {/* Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
         <div className="flex items-center gap-2.5">
@@ -1396,7 +1540,7 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
                                   <div className="mt-3 border-t border-slate-200 pt-3">
                                     <div
                                       className="rounded-xl bg-white p-3.5 text-xs leading-relaxed text-slate-800 space-y-2 [&_h3]:text-sm [&_h3]:font-bold [&_ul]:list-disc [&_ul]:pl-4 [&_b]:font-semibold"
-                                      dangerouslySetInnerHTML={{ __html: sanitizeSelfStudyHtml(html) }}
+                                      dangerouslySetInnerHTML={{ __html: renderMathInHtml(sanitizeSelfStudyHtml(html)) }}
                                     />
                                     <button
                                       type="button"
@@ -1766,6 +1910,17 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
           </div>
         </div>
       )}
+
+      <A4DocumentPreviewModal
+        isOpen={Boolean(resultPdfScope)}
+        onClose={() => setResultPdfScope(null)}
+        title={resultPdfScope === 'WRONG' ? 'Wrong Questions A4 Sheet' : 'Quiz Result A4 Sheet'}
+        items={resultPdfItems}
+        meta={resultPdfMeta}
+        initialFontSizePx={9.0}
+        initialDensity="compact"
+        initialTwoColumn={false}
+      />
     </div>
   );
 };

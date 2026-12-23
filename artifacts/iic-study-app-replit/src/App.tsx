@@ -1731,15 +1731,33 @@ const App: React.FC = () => {
 
               const localHistoryLen = state.user?.mcqHistory?.length || 0;
               const cloudHistoryLen = fetchedCloudUser.mcqHistory?.length || 0;
+              let recoveryHandledThisSession = false;
+              try {
+                  recoveryHandledThisSession = sessionStorage.getItem(`nsta_cloud_recovery_handled_${targetUid}`) === '1';
+              } catch {}
 
-              if (cloudHistoryLen > localHistoryLen) {
-                  setCloudUser(fetchedCloudUser);
+              if (cloudHistoryLen > localHistoryLen && !recoveryHandledThisSession) {
+                  const safeCloudUser = state.originalAdmin
+                      ? fetchedCloudUser
+                      : preserveAdminRole(fetchedCloudUser, state.user);
+                  setCloudUser(safeCloudUser);
                   setShowCloudRecoveryModal(true);
               } else {
                   const currentStr = JSON.stringify(state.user);
                   const cloudStr = JSON.stringify(fetchedCloudUser);
                   if (currentStr !== cloudStr) {
-                      let mergedUser = preserveAdminRole({ ...state.user, ...fetchedCloudUser }, state.user);
+                      const baseMerged = { ...state.user, ...fetchedCloudUser };
+                      if (
+                          (state.user?.role === 'ADMIN' || state.user?.role === 'SUB_ADMIN') &&
+                          (!fetchedCloudUser.name || String(fetchedCloudUser.name).trim().toLowerCase() === 'student') &&
+                          state.user?.name &&
+                          String(state.user.name).trim().toLowerCase() !== 'student'
+                      ) {
+                          baseMerged.name = state.user.name;
+                      }
+                      let mergedUser = state.originalAdmin
+                          ? { ...baseMerged, role: state.user?.role }
+                          : preserveAdminRole(baseMerged, state.user);
 
                       if (mergedUser.role !== 'ADMIN' && mergedUser.role !== 'SUB_ADMIN') {
                           mergedUser = recalculateSubscriptionStatus(mergedUser, state.settings);
@@ -3801,17 +3819,47 @@ const App: React.FC = () => {
                    </div>
                    <div className="p-6 space-y-4">
                        <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 text-sm text-slate-600">
-                           <strong>Cloud Account:</strong> {cloudUser.name} <br/>
+                           <strong>Cloud Account:</strong> {cloudUser.name}
+                           {(state.user?.role === 'ADMIN' || state.user?.role === 'SUB_ADMIN' || cloudUser.role === 'ADMIN' || cloudUser.role === 'SUB_ADMIN') && (
+                               <span className="ml-2 inline-block px-2 py-0.5 text-[10px] font-bold rounded bg-blue-100 text-blue-700">
+                                   {state.user?.role === 'ADMIN' || cloudUser.role === 'ADMIN' ? 'ADMIN' : 'SUB_ADMIN'}
+                               </span>
+                           )}
+                           <br/>
                            <strong>Saved Tests:</strong> {cloudUser.mcqHistory?.length || 0}
+                           {(state.user?.role === 'ADMIN' || state.user?.role === 'SUB_ADMIN') && (
+                               <p className="text-[11px] text-emerald-700 font-semibold mt-1.5">
+                                   Aapka Admin role safe rahega — kisi bhi option se Student nahi banega.
+                               </p>
+                           )}
                        </div>
                        <p className="text-sm font-medium text-slate-700 text-center">Would you like to recover your past data, or start fresh?</p>
                        <div className="flex flex-col gap-3 mt-6">
                            <button
                                onClick={() => {
                                    if (!state.user) return;
-                                   const mergedUser = preserveAdminRole({ ...state.user, ...cloudUser }, state.user);
+                                   let storedFallback: any = state.user;
+                                   try {
+                                       const parsed = JSON.parse(localStorage.getItem('nst_current_user') || 'null');
+                                       if (parsed && parsed.id === state.user.id && (parsed.role === 'ADMIN' || parsed.role === 'SUB_ADMIN') && state.user.role !== 'ADMIN' && state.user.role !== 'SUB_ADMIN') {
+                                           storedFallback = parsed;
+                                       }
+                                   } catch {}
+                                   const safeBase = { ...state.user, ...cloudUser };
+                                   if (
+                                       (storedFallback?.role === 'ADMIN' || storedFallback?.role === 'SUB_ADMIN') &&
+                                       (!cloudUser.name || String(cloudUser.name).trim().toLowerCase() === 'student') &&
+                                       state.user.name &&
+                                       String(state.user.name).trim().toLowerCase() !== 'student'
+                                   ) {
+                                       safeBase.name = state.user.name;
+                                   }
+                                   const mergedUser = state.originalAdmin
+                                       ? { ...safeBase, role: state.user.role }
+                                       : preserveAdminRole(safeBase, storedFallback);
                                    localStorage.setItem('nst_current_user', JSON.stringify(mergedUser));
-                                   saveUserToLive(mergedUser as User);
+                                   try { sessionStorage.setItem(`nsta_cloud_recovery_handled_${mergedUser.id}`, '1'); } catch {}
+                                   void saveUserToLive(mergedUser as User, { immediate: true });
                                    setState(prev => ({...prev, user: mergedUser as User}));
                                    setCloudUser(null);
                                    setShowCloudRecoveryModal(false);
@@ -3824,8 +3872,22 @@ const App: React.FC = () => {
                            <button
                                onClick={() => {
                                    if (state.user) {
-                                      const wipedUser = { ...state.user, mcqHistory: [], testResults: [] };
-                                      saveUserToLive(wipedUser);
+                                      let storedFallback: any = state.user;
+                                      try {
+                                          const parsed = JSON.parse(localStorage.getItem('nst_current_user') || 'null');
+                                          if (parsed && parsed.id === state.user.id && (parsed.role === 'ADMIN' || parsed.role === 'SUB_ADMIN') && state.user.role !== 'ADMIN' && state.user.role !== 'SUB_ADMIN') {
+                                              storedFallback = parsed;
+                                          }
+                                      } catch {}
+                                      const wipedBase = { ...state.user, mcqHistory: [], testResults: [] };
+                                      const wipedUser = state.originalAdmin
+                                          ? { ...wipedBase, role: state.user.role }
+                                          : preserveAdminRole(wipedBase, storedFallback);
+                                      localStorage.setItem('nst_current_user', JSON.stringify(wipedUser));
+                                      try { sessionStorage.setItem(`nsta_cloud_recovery_handled_${wipedUser.id}`, '1'); } catch {}
+                                      setState(prev => ({ ...prev, user: wipedUser as User }));
+                                      void saveUserToLive(wipedUser as User, { immediate: true });
+                                      setToastMessage('Past test data cleared. Your account & role are safe!');
                                    }
                                    setCloudUser(null);
                                    setShowCloudRecoveryModal(false);

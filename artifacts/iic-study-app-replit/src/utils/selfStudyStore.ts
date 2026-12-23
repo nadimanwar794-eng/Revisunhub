@@ -88,6 +88,7 @@ const LESSON_KEY_PREFIX = '__nsta_self_study_lesson__';
 const LOCAL_INDEX_KEY = 'nsta_self_study_index_v1';
 const LOCAL_LESSON_PREFIX = 'nsta_self_study_lesson_v1_';
 const LOCAL_PROGRESS_PREFIX = 'nsta_self_study_progress_v1_';
+const LOCAL_RESET_AT_PREFIX = 'nsta_self_study_reset_at_v1_';
 
 const DEFAULT_INDEX: SelfStudyIndex = {
   enabled: false, // Default OFF: Admin only until turned ON for students/friends
@@ -322,6 +323,43 @@ function saveSelfStudyProgressMap(userId: string | null | undefined, map: Record
   try {
     localStorage.setItem(getProgressStorageKey(userId), JSON.stringify(map));
   } catch {}
+}
+
+function getResetAtStorageKey(userId?: string | null): string {
+  return `${LOCAL_RESET_AT_PREFIX}${userId || 'local'}`;
+}
+
+export function clearSelfStudyProgress(userId?: string | null, resetAt?: number): void {
+  try {
+    localStorage.removeItem(getProgressStorageKey(userId));
+    if (typeof resetAt === 'number' && Number.isFinite(resetAt) && resetAt > 0) {
+      localStorage.setItem(getResetAtStorageKey(userId), String(resetAt));
+    }
+  } catch {}
+}
+
+export async function syncSelfStudyResetFromCloud(userId?: string | null): Promise<boolean> {
+  if (!userId || userId === 'local' || userId === 'guest' || String(userId).startsWith('guest_')) {
+    return false;
+  }
+  try {
+    const [{ db }, { doc, getDoc }] = await Promise.all([
+      import('../firebase'),
+      import('firebase/firestore'),
+    ]);
+    const snap = await getDoc(doc(db, 'users', userId, 'self_study_backup', 'reset'));
+    if (!snap.exists()) return false;
+    const cloudResetAt = Number(snap.data()?.resetAt || 0);
+    if (!Number.isFinite(cloudResetAt) || cloudResetAt <= 0) return false;
+    const localResetAt = Number(localStorage.getItem(getResetAtStorageKey(userId)) || 0);
+    if (cloudResetAt > localResetAt) {
+      clearSelfStudyProgress(userId, cloudResetAt);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export function classifySelfStudyStatus(

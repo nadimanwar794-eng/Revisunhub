@@ -1,0 +1,52 @@
+import { getOtpServiceStatus } from '../../server/gmailOtp';
+
+const EXACT_ALLOWED_ORIGINS = new Set([
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'https://nsta20-xi.vercel.app',
+  ...(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+]);
+
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  if (EXACT_ALLOWED_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:') return false;
+    return parsed.hostname.endsWith('.vercel.app') || parsed.hostname.endsWith('.run.app');
+  } catch {
+    return false;
+  }
+}
+
+export default function handler(req: any, res: any) {
+  const origin = req.headers?.origin;
+  if (isAllowedOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  if (req.method !== 'GET') {
+    res.status(405).json({ ok: false, message: 'Method Not Allowed' });
+    return;
+  }
+
+  try {
+    res.status(200).json(getOtpServiceStatus());
+  } catch (err) {
+    console.error('[api/auth/otp-status] Unexpected error:', err);
+    res.status(500).json({ ok: false, message: 'Unable to read OTP service status.' });
+  }
+}
