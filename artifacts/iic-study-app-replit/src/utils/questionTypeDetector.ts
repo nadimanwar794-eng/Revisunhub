@@ -370,8 +370,8 @@ export function extractMatchColumns(questionText: string, statements?: string[])
   // ── Strategy 1: Inline lists on single lines ──
   // E.g.: "सूची-I: a. हड़प्पा, b. मोहनजोदड़ो, c. कालीबंगन, d. लोथल"
   //       "सूची-II: 1. सिन्धु, 2. रावी, 3. भोगवा, 4. घग्घर"
-  const list1InlineLine = lines.find(l => isList1(l) && !/(?:को|सुमेलित|Match\s+the|जोड़ी|मिलाइए)/i.test(l) && !l.includes('|'));
-  const list2InlineLine = lines.find(l => isList2(l) && !/(?:को|सुमेलित|Match\s+the|जोड़ी|मिलाइए)/i.test(l) && !l.includes('|'));
+  const list1InlineLine = lines.find(l => isList1(l) && !(isList1(l) && isList2(l)) && !/(?:को|सुमेलित|सुमेल|मिलान|Match\s+the|जोड़ी|मिलाइए|कूट\s+से)/i.test(l) && !l.includes('|'));
+  const list2InlineLine = lines.find(l => isList2(l) && !(isList1(l) && isList2(l)) && !/(?:को|सुमेलित|सुमेल|मिलान|Match\s+the|जोड़ी|मिलाइए|कूट\s+से)/i.test(l) && !l.includes('|'));
 
   if (list1InlineLine && list2InlineLine) {
     const t1Match = list1InlineLine.match(/(?:(?:सूची|List)[- ]*(?:I(?![I\w])|1\b)|खण्ड\s*['"‘]?[अA]|Khand\s*['"‘]?[अA])\s*(?:\((.*?)\))?/i);

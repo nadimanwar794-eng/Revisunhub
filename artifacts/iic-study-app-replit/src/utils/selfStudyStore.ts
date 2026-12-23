@@ -531,3 +531,97 @@ export function formatDueLabel(nextDueAt: number, status: SelfStudyTopicStatus):
   const days = Math.ceil(diff / DAY_MS);
   return `In ${days}d`;
 }
+
+// ── Per-Attempt Quiz History (for Explanation Bank Cards) ────────────────────
+
+export interface SelfStudyAttemptQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correctIndex: number;
+  chosenIndex: number; // -1 if skipped
+  explanation: string;
+  topicTitle?: string;
+}
+
+export interface SelfStudyAttemptRecord {
+  id: string;
+  lessonId: string;
+  lessonTitle: string;
+  subjectId: string;
+  subjectName: string;
+  topicTitle?: string;
+  mode: 'LESSON' | 'TOPIC' | 'SESSION';
+  createdAt: number;
+  total: number;
+  attempted: number;
+  correct: number;
+  wrong: number;
+  skipped: number;
+  accuracy: number;
+  questions: SelfStudyAttemptQuestion[];
+}
+
+const LOCAL_ATTEMPTS_PREFIX = 'nsta_self_study_attempts_v1_';
+const MAX_STORED_ATTEMPTS = 150;
+
+function getAttemptsStorageKey(userId?: string | null): string {
+  return `${LOCAL_ATTEMPTS_PREFIX}${userId || 'local'}`;
+}
+
+export function getSelfStudyAttempts(userId?: string | null): SelfStudyAttemptRecord[] {
+  try {
+    const raw = safeParse<SelfStudyAttemptRecord[]>(
+      localStorage.getItem(getAttemptsStorageKey(userId)),
+      [],
+    );
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((a) => a && typeof a === 'object' && Array.isArray(a.questions))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+export function recordSelfStudyQuizAttempt(
+  userId: string | null | undefined,
+  params: Omit<SelfStudyAttemptRecord, 'id' | 'createdAt'>,
+): SelfStudyAttemptRecord {
+  const now = Date.now();
+  const record: SelfStudyAttemptRecord = {
+    ...params,
+    id: `ss_att_${now}_${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: now,
+  };
+  try {
+    const existing = getSelfStudyAttempts(userId);
+    const next = [record, ...existing].slice(0, MAX_STORED_ATTEMPTS);
+    localStorage.setItem(getAttemptsStorageKey(userId), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nsta-self-study-attempts-updated', { detail: { userId: userId || 'local' } }));
+    }
+  } catch {
+    // If localStorage is full, prune older attempts and retry once
+    try {
+      const existing = getSelfStudyAttempts(userId).slice(0, 30);
+      localStorage.setItem(getAttemptsStorageKey(userId), JSON.stringify([record, ...existing]));
+    } catch {}
+  }
+  return record;
+}
+
+export function deleteSelfStudyAttempt(
+  userId: string | null | undefined,
+  attemptId: string,
+): SelfStudyAttemptRecord[] {
+  const next = getSelfStudyAttempts(userId).filter((a) => a.id !== attemptId);
+  try {
+    localStorage.setItem(getAttemptsStorageKey(userId), JSON.stringify(next));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nsta-self-study-attempts-updated', { detail: { userId: userId || 'local' } }));
+    }
+  } catch {}
+  return next;
+}
+

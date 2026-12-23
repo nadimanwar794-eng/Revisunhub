@@ -805,25 +805,70 @@ export function formatSelfStudyQuestionHtml(raw: string): string {
       return parts.length >= 2 ? parts : lineItems;
     };
 
-    const blockRe = new RegExp(
-      `(?:^|\\n)\\s*(${colAPattern})\\s*[:：]?\\s*([\\s\\S]+?)\\n\\s*(${colBPattern})\\s*[:：]?\\s*([\\s\\S]+)$`,
-      'i'
-    );
-    const blockMatch = text.match(blockRe);
-    if (blockMatch && blockMatch.index !== undefined) {
-      const beforeBlock = text.slice(0, blockMatch.index).trim();
-      const rawH1 = blockMatch[1].trim();
-      const rawLeft = blockMatch[2].trim();
-      const rawH2 = blockMatch[3].trim();
-      const rawRightFull = blockMatch[4].trim();
+    const colARe = new RegExp(`^\\s*(${colAPattern})[ \\t]*[:：]?[ \\t]*(.*)$`, 'i');
+    const colBRe = new RegExp(`^\\s*(${colBPattern})[ \\t]*[:：]?[ \\t]*(.*)$`, 'i');
+    const anyColARe = new RegExp(colAPattern, 'i');
+    const anyColBRe = new RegExp(colBPattern, 'i');
+    const isIntroLine = (l: string): boolean =>
+      /(?:सुमेलित|सुमेल\s+करें|सही\s+जोड़ी|मिलान|मिलाइए|Match\s+the|कूट\s+से|नीचे\s+दिए)/i.test(l) ||
+      (anyColARe.test(l) && anyColBRe.test(l));
+    const isBareHeaderA = (l: string): boolean => {
+      const m = l.match(colARe);
+      return Boolean(m && !m[2].trim());
+    };
+    const isBareHeaderB = (l: string): boolean => {
+      const m = l.match(colBRe);
+      return Boolean(m && !m[2].trim());
+    };
 
-      const rightLines = rawRightFull.split('\n');
-      let rightBodyLines: string[] = [];
-      let tailLines: string[] = [];
+    const allLines = text.split('\n');
+    let headerAIdx = -1;
+    let headerAMatch: RegExpMatchArray | null = null;
+    for (let i = 0; i < allLines.length; i++) {
+      const line = allLines[i].trim();
+      if (!line || isIntroLine(line)) continue;
+      const m = line.match(colARe);
+      if (m) {
+        headerAIdx = i;
+        headerAMatch = m;
+        break;
+      }
+    }
+
+    let headerBIdx = -1;
+    let headerBMatch: RegExpMatchArray | null = null;
+    if (headerAIdx !== -1) {
+      for (let i = headerAIdx + 1; i < allLines.length; i++) {
+        const line = allLines[i].trim();
+        if (!line || isIntroLine(line)) continue;
+        const m = line.match(colBRe);
+        if (m) {
+          headerBIdx = i;
+          headerBMatch = m;
+          break;
+        }
+      }
+    }
+
+    if (headerAIdx !== -1 && headerBIdx !== -1 && headerAMatch && headerBMatch) {
+      const beforeBlock = allLines.slice(0, headerAIdx).join('\n').trim();
+      const rawH1 = headerAMatch[1].trim();
+      const rawH2 = headerBMatch[1].trim();
+
+      const rawLeftLines = [
+        headerAMatch[2]?.trim() || '',
+        ...allLines.slice(headerAIdx + 1, headerBIdx).map((l) => l.trim()),
+      ].filter((l) => l && !isIntroLine(l) && !isBareHeaderA(l));
+
+      const rawRightAll = [
+        headerBMatch[2]?.trim() || '',
+        ...allLines.slice(headerBIdx + 1).map((l) => l.trim()),
+      ].filter((l) => l && !isBareHeaderB(l));
+
+      const rightBodyLines: string[] = [];
+      const tailLines: string[] = [];
       let hitTail = false;
-      for (const rl of rightLines) {
-        const trimmed = rl.trim();
-        if (!trimmed) continue;
+      for (const trimmed of rawRightAll) {
         if (!hitTail && rightBodyLines.length >= 2 && /^(?:उपर्युक्त|उपरोक्त|नीचे|सही कूट|कूट|Select|Choose|Codes?)/i.test(trimmed)) {
           hitTail = true;
         }
@@ -831,7 +876,7 @@ export function formatSelfStudyQuestionHtml(raw: string): string {
         else rightBodyLines.push(trimmed);
       }
       const sp = splitTailPrompt(rightBodyLines.join('\n'));
-      const leftItems = parseSideItems(rawLeft);
+      const leftItems = parseSideItems(rawLeftLines.join('\n'));
       const rightItems = parseSideItems(sp.body);
       const afterBlock = [sp.tail, ...tailLines].filter(Boolean).join('\n').trim();
 
@@ -905,6 +950,63 @@ export function formatSelfStudyQuestionHtml(raw: string): string {
   }
 
   return `${passageHtml}${linesHtml}${tableHtml}`;
+}
+
+/**
+ * Formats MCQ explanations cleanly across Explanation Bank, Result Summary,
+ * Admin preview, and Question Paper Builder so headings (Key Points,
+ * Additional Information, Exam Trap) and bullets render on separate lines
+ * instead of collapsing into a single wall of text.
+ */
+export function formatSelfStudyExplanationHtml(raw: string): string {
+  const normalized = String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
+  if (!normalized) return '';
+
+  // Restore line breaks if an explanation was previously flattened onto one line
+  const sectionLabelRe =
+    /(Key Points|Additional Information|Exam Trap|Concept|Formula|Shortcut|Trick|Note|Important|मुख्य बिंदु|अतिरिक्त जानकारी|व्याख्या|नोट|ट्रिक|सूत्र)\s*:/gi;
+  let structured = normalized
+    .replace(/[ \t]+(?=(?:Key Points|Additional Information|Exam Trap|Concept|Formula|Shortcut|Trick|Note|Important|मुख्य बिंदु|अतिरिक्त जानकारी|व्याख्या|नोट|ट्रिक|सूत्र)\s*:)/gi, '\n\n')
+    .replace(/[ \t]+(?=•\s*)/g, '\n')
+    .replace(/:\s+-\s+/g, ':\n- ');
+
+  const lines = structured.split('\n');
+  const htmlParts: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) {
+      if (htmlParts.length > 0 && htmlParts[htmlParts.length - 1] !== '<div class="h-1.5"></div>') {
+        htmlParts.push('<div class="h-1.5"></div>');
+      }
+      continue;
+    }
+
+    const isSectionHeader =
+      /^(?:Key Points|Additional Information|Exam Trap|Concept|Formula|Shortcut|Trick|Note|Important|मुख्य बिंदु|अतिरिक्त जानकारी|व्याख्या|नोट|ट्रिक|सूत्र)\s*:$/i.test(trimmed);
+    const rendered = renderMathInText(trimmed);
+
+    if (isSectionHeader) {
+      htmlParts.push(
+        `<div class="mt-2 first:mt-0 text-[11px] font-bold tracking-wide text-slate-900">${rendered}</div>`
+      );
+    } else if (/^•\s*/.test(trimmed)) {
+      htmlParts.push(`<div class="leading-relaxed pl-1">${rendered}</div>`);
+    } else if (/^-\s+/.test(trimmed)) {
+      htmlParts.push(`<div class="leading-relaxed pl-3 text-slate-700">${rendered}</div>`);
+    } else {
+      // Bold inline section heading prefix if text continues on same line
+      const withInlineHeading = rendered.replace(
+        sectionLabelRe,
+        (match) => `<strong class="font-bold text-slate-900">${match}</strong>`
+      );
+      htmlParts.push(`<div class="leading-relaxed">${withInlineHeading}</div>`);
+    }
+  }
+
+  return htmlParts.join('');
 }
 
 export const SELF_STUDY_SAMPLE_JSON = JSON.stringify(

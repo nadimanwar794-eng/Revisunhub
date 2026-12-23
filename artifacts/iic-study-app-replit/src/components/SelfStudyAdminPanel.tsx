@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   exportSelfStudyLessonJson,
+  formatSelfStudyExplanationHtml,
   formatSelfStudyQuestionHtml,
   parseSelfStudyInput,
   SELF_STUDY_SAMPLE_JSON,
@@ -949,8 +950,8 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
                     </div>
                     {q.explanation && (
                       <div
-                        className="border-t border-slate-100 pt-1.5 text-[11px] leading-relaxed text-slate-600"
-                        dangerouslySetInnerHTML={{ __html: renderMathInText(q.explanation) }}
+                        className="border-t border-slate-100 pt-1.5 text-[11px] leading-relaxed text-slate-600 space-y-0.5"
+                        dangerouslySetInnerHTML={{ __html: formatSelfStudyExplanationHtml(q.explanation) }}
                       />
                     )}
                   </div>

@@ -15,6 +15,8 @@ import {
   Play,
   Printer,
   RotateCw,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { A4DocumentPreviewModal } from './A4DocumentPreviewModal';
@@ -39,6 +41,7 @@ import {
   makeSelfStudyTopicKey,
   markSelfStudyNoteRead,
   normalizeSelfStudyConfig,
+  recordSelfStudyQuizAttempt,
   recordSelfStudyTopicAttempt,
   syncSelfStudyResetFromCloud,
   type SelfStudyConfig,
@@ -47,6 +50,7 @@ import {
   type SelfStudyTopicProgress,
   type SelfStudyTopicStatus,
 } from '../utils/selfStudyStore';
+import { speakText, stopSpeech, stripHtml } from '../utils/textToSpeech';
 
 interface SelfStudyScreenProps {
   userId?: string;
@@ -151,6 +155,36 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
   } | null>(null);
   const [resultPdfScope, setResultPdfScope] = useState<'WRONG' | 'ALL' | null>(null);
   const [showPdfScopePicker, setShowPdfScopePicker] = useState(false);
+  const [speakerAutoRead, setSpeakerAutoRead] = useState(false);
+  const lastSpokenKeyRef = useRef<string | null>(null);
+
+  // Live quiz Speaker Auto-Read: reads ONLY the current question and cancels the old one immediately on navigation
+  useEffect(() => {
+    if (!speakerAutoRead || !activeQuiz || quizResult) {
+      lastSpokenKeyRef.current = null;
+      stopSpeech();
+      return;
+    }
+    const currentItem = activeQuiz.items[qIndex];
+    if (!currentItem) return;
+    const key = `${activeQuiz.lesson.id}::${qIndex}::${currentItem.mcq.id || ''}`;
+    if (lastSpokenKeyRef.current === key) return;
+    lastSpokenKeyRef.current = key;
+    stopSpeech();
+    const currentQ = repairLegacySelfStudyMcq(currentItem.mcq);
+    const questionOnly = stripHtml(formatSelfStudyQuestionHtml(currentQ.question));
+    if (!questionOnly) return;
+    void speakText(questionOnly, null, 1.0, 'hi-IN');
+    return () => {
+      stopSpeech();
+    };
+  }, [speakerAutoRead, activeQuiz, quizResult, qIndex]);
+
+  useEffect(() => {
+    return () => {
+      stopSpeech();
+    };
+  }, []);
 
   const resultPdfMeta = useMemo(() => {
     if (!activeQuiz || !quizResult || !resultPdfScope) return undefined;
@@ -643,6 +677,39 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
         overallMasteryCount,
       );
 
+      const attemptQuestions = activeQuiz.items.map((item, idx) => {
+        const repaired = repairLegacySelfStudyMcq(item.mcq);
+        const chosen = selectedOptions[idx];
+        return {
+          id: repaired.id || `q_${idx}`,
+          question: repaired.question,
+          options: repaired.options,
+          correctIndex: repaired.correctAnswer,
+          chosenIndex: chosen !== undefined ? chosen : -1,
+          explanation: repaired.explanation || '',
+          topicTitle: item.topic?.title || activeQuiz.topic?.title || '',
+        };
+      });
+      const attemptedCount = attemptQuestions.filter((aq) => aq.chosenIndex >= 0).length;
+      const skippedCount = total - attemptedCount;
+      const wrongCount = attemptedCount - totalCorrect;
+      recordSelfStudyQuizAttempt(userId, {
+        lessonId: activeQuiz.lesson.id,
+        lessonTitle: activeQuiz.lesson.title,
+        subjectId: activeQuiz.lesson.subjectId,
+        subjectName: activeQuiz.lesson.subjectName,
+        topicTitle: activeQuiz.mode === 'TOPIC' ? activeQuiz.topic?.title : undefined,
+        mode: activeQuiz.mode,
+        total,
+        attempted: attemptedCount,
+        correct: totalCorrect,
+        wrong: Math.max(0, wrongCount),
+        skipped: Math.max(0, skippedCount),
+        accuracy,
+        questions: attemptQuestions,
+      });
+
+      stopSpeech();
       setQuizResult({
         correct: totalCorrect,
         total,
@@ -797,18 +864,48 @@ export const SelfStudyScreen: React.FC<SelfStudyScreenProps> = ({
             </div>
           </div>
           {!quizResult && (
-            <button
-              type="button"
-              onClick={() => setShowQuestionGrid((v) => !v)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition tabular-nums ${
-                showQuestionGrid
-                  ? 'border-teal-600 bg-teal-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <LayoutGrid size={14} />
-              <span>{answeredCount}/{totalQuestions}</span>
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (speakerAutoRead) {
+                    lastSpokenKeyRef.current = null;
+                    stopSpeech();
+                    setSpeakerAutoRead(false);
+                  } else {
+                    const key = `${activeQuiz.lesson.id}::${qIndex}::${currentItem.mcq.id || ''}`;
+                    lastSpokenKeyRef.current = key;
+                    const questionOnly = stripHtml(formatSelfStudyQuestionHtml(q.question));
+                    stopSpeech();
+                    if (questionOnly) {
+                      void speakText(questionOnly, null, 1.0, 'hi-IN');
+                    }
+                    setSpeakerAutoRead(true);
+                  }
+                }}
+                aria-label={speakerAutoRead ? 'Turn off auto-read question speaker' : 'Turn on auto-read question speaker'}
+                title={speakerAutoRead ? 'Speaker ON: Sirf question padhega (click to OFF)' : 'Speaker OFF: On karne par question automatically padhega'}
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                  speakerAutoRead
+                    ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {speakerAutoRead ? <Volume2 size={16} /> : <VolumeX size={16} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQuestionGrid((v) => !v)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition tabular-nums ${
+                  showQuestionGrid
+                    ? 'border-teal-600 bg-teal-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <LayoutGrid size={14} />
+                <span>{answeredCount}/{totalQuestions}</span>
+              </button>
+            </div>
           )}
         </header>
 

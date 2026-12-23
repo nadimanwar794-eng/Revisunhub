@@ -29,6 +29,7 @@ import {
 import { SUPPORT_EMAIL, SUPPORT_PHONE } from '../constants';
 import type { SystemSettings } from '../types';
 import {
+  formatSelfStudyExplanationHtml,
   parseSelfStudyInput,
   SELF_STUDY_SAMPLE_JSON,
 } from '../utils/selfStudyParser';
@@ -1654,8 +1655,9 @@ export const QuestionPaperBuilder: React.FC<QuestionPaperBuilderProps> = ({ sett
                             <div className="ml-9 text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg">
                               <strong className="text-slate-800">Key: </strong>
                               <span
+                                className="inline-block align-top space-y-0.5"
                                 dangerouslySetInnerHTML={{
-                                  __html: renderMathInText(q.explanation || q.modelAnswer || ''),
+                                  __html: formatSelfStudyExplanationHtml(q.explanation || q.modelAnswer || ''),
                                 }}
                               />
                             </div>

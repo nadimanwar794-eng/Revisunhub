@@ -199,7 +199,7 @@ function buildKeyRowHtml(q: QuestionPaperItem, fallbackSubject: string): string 
     <td class="c-sub">${esc(q.subject || fallbackSubject)}</td>
     <td class="c-ans">${esc(ansLetter)}</td>
     <td class="c-opt">${optVal}</td>
-    <td class="c-exp">${renderOptionText(expVal)}</td>
+    <td class="c-exp">${renderOptionText(expVal).replace(/\n/g, '<br />')}</td>
   </tr>`;
 }
 
