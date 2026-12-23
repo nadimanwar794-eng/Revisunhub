@@ -8,7 +8,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { registerSW } from 'virtual:pwa-register';
 import { installStorageQuotaProtection } from './utils/safeUtils';
 import { logErrorToFirebase } from './utils/errorLogger';
-import { initNativeAndroid, installWebScreenCaptureGuard, isNativeApp } from './utils/nativeAndroid';
+import { initNativeAndroid, installWebScreenCaptureGuard } from './utils/nativeAndroid';
 import { registerSwUpdater, markSwNeedRefresh, applyPendingSwUpdate, isExamActive } from './utils/pwaUpdateManager';
 
 // Intercept and protect localStorage against QuotaExceededError crashes
@@ -20,7 +20,7 @@ initNativeAndroid();
 // Install anti-capture / print / screenshot-shortcut privacy shield guards on web & PWA
 installWebScreenCaptureGuard();
 
-if (!isNativeApp()) {
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   const updateSW = registerSW({
     onNeedRefresh() {
       markSwNeedRefresh();
@@ -41,12 +41,6 @@ if (!isNativeApp()) {
     },
   });
   registerSwUpdater(updateSW);
-} else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((regs) => {
-    regs.forEach((reg) => {
-      void reg.unregister();
-    });
-  }).catch(() => {});
 }
 
 // Request persistent storage so the browser does NOT auto-evict

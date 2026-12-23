@@ -21,6 +21,7 @@ import {
   Target,
   Trash2,
   Volume2,
+  WifiOff,
   X,
   XCircle,
 } from 'lucide-react';
@@ -51,6 +52,12 @@ import {
   type QuestionBankBoard,
   type SubjectQuestionBankPayload,
 } from '../services/defaultQuestionBank';
+import {
+  clearOfflineMcqBankCache,
+  getOfflineMcqBankStatus,
+  saveDefaultMcqBankOffline,
+  type OfflineMcqBankStatus,
+} from '../utils/offlineMcqSync';
 
 export type ExplanationSource =
   | 'ALL'
@@ -568,6 +575,18 @@ export const ExplanationBankView: React.FC<ExplanationBankViewProps> = ({
   const [bankFiles, setBankFiles] = useState<string[]>([]);
   const [bankLoading, setBankLoading] = useState(false);
   const [bankBoard, setBankBoard] = useState<QuestionBankBoard>('bseb');
+  const [offlineBankStatus, setOfflineBankStatus] = useState<OfflineMcqBankStatus>({
+    cachedCount: 0,
+    totalCount: 0,
+    isComplete: false,
+  });
+  const [offlineSyncing, setOfflineSyncing] = useState(false);
+  const [offlineSyncProgress, setOfflineSyncProgress] = useState<{ done: number; total: number }>({
+    done: 0,
+    total: 0,
+  });
+  const [offlineSyncMessage, setOfflineSyncMessage] = useState<string | null>(null);
+  const offlineAbortRef = useRef<AbortController | null>(null);
   const [bankClass, setBankClass] = useState<string>('10');
   const [bankSubjectFile, setBankSubjectFile] = useState<string>('');
   const [bankItems, setBankItems] = useState<ExplanationItem[]>([]);
@@ -733,6 +752,67 @@ export const ExplanationBankView: React.FC<ExplanationBankViewProps> = ({
       })
       .finally(() => setBankLoading(false));
   }, [mainTab, sourceFilter, bankFiles.length]);
+
+  // Check how many Default MCQ Bank files are already saved offline
+  useEffect(() => {
+    if (mainTab !== 'LIBRARY' || sourceFilter !== 'DEFAULT_BANK') return;
+    let active = true;
+    void getOfflineMcqBankStatus().then((status) => {
+      if (active) setOfflineBankStatus(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, [mainTab, sourceFilter, bankFiles.length]);
+
+  useEffect(() => {
+    return () => {
+      offlineAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSaveOfflineBank = async () => {
+    if (offlineSyncing) {
+      offlineAbortRef.current?.abort();
+      setOfflineSyncing(false);
+      setOfflineSyncMessage('Download roka gaya.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setOfflineSyncMessage('Offline save karne ke liye pehle internet on karein.');
+      return;
+    }
+    const ctrl = new AbortController();
+    offlineAbortRef.current = ctrl;
+    setOfflineSyncing(true);
+    setOfflineSyncMessage(null);
+    setOfflineSyncProgress({ done: 0, total: bankFiles.length || 192 });
+    try {
+      const next = await saveDefaultMcqBankOffline((done, total) => {
+        setOfflineSyncProgress({ done, total });
+      }, ctrl.signal);
+      setOfflineBankStatus(next);
+      if (ctrl.signal.aborted) {
+        setOfflineSyncMessage(`Paused: ${next.cachedCount}/${next.totalCount} saved.`);
+      } else if (next.isComplete) {
+        setOfflineSyncMessage('All MCQs offline ready ✓');
+      } else {
+        setOfflineSyncMessage(`Saved ${next.cachedCount}/${next.totalCount} files.`);
+      }
+    } catch {
+      setOfflineSyncMessage('Download failed. Internet check karke dubara try karein.');
+    } finally {
+      setOfflineSyncing(false);
+      offlineAbortRef.current = null;
+    }
+  };
+
+  const handleClearOfflineBank = async () => {
+    if (offlineSyncing) return;
+    await clearOfflineMcqBankCache();
+    setOfflineBankStatus((prev) => ({ ...prev, cachedCount: 0, isComplete: false }));
+    setOfflineSyncMessage('Offline MCQ cache saaf kar diya gaya.');
+  };
 
   const bankAvailableClasses = useMemo(() => {
     if (bankBoard === 'competition') return [];
@@ -1559,6 +1639,74 @@ export const ExplanationBankView: React.FC<ExplanationBankViewProps> = ({
                 </select>
               </div>
               {bankError && <p className="text-rose-700 font-bold">{bankError}</p>}
+
+              {/* Compact 1-tap Offline MCQ Bank Sync (~8 MB compressed, zero APK rebuild needed) */}
+              <div className="pt-2 border-t border-blue-200/80 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                  {offlineBankStatus.isComplete ? (
+                    <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                  ) : (
+                    <WifiOff size={14} className="text-blue-600 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {offlineSyncing
+                      ? `Saving ${offlineSyncProgress.done}/${offlineSyncProgress.total || 192}...`
+                      : offlineBankStatus.isComplete
+                        ? `Offline Ready (${offlineBankStatus.cachedCount}/${offlineBankStatus.totalCount})`
+                        : offlineBankStatus.totalCount > 0
+                          ? `Offline: ${offlineBankStatus.cachedCount}/${offlineBankStatus.totalCount} (~8 MB)`
+                          : 'Save all MCQs offline (~8 MB)'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveOfflineBank()}
+                    className={`px-2.5 py-1 rounded-lg font-black text-[11px] flex items-center gap-1 border cursor-pointer ${
+                      offlineSyncing
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : offlineBankStatus.isComplete
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-blue-600 text-white border-blue-700'
+                    }`}
+                  >
+                    {offlineSyncing ? (
+                      <>
+                        <Square size={10} />
+                        <span>Stop</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download size={12} />
+                        <span>{offlineBankStatus.isComplete ? 'Update Bank' : 'Save Offline'}</span>
+                      </>
+                    )}
+                  </button>
+                  {offlineBankStatus.cachedCount > 0 && !offlineSyncing && (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearOfflineBank()}
+                      title="Clear offline MCQ cache"
+                      className="p-1.5 rounded-lg bg-white text-slate-500 border border-slate-200 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  )}
+                </div>
+                {offlineSyncing && offlineSyncProgress.total > 0 && (
+                  <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-blue-600 transition-all duration-150"
+                      style={{
+                        width: `${Math.min(100, Math.round((offlineSyncProgress.done / offlineSyncProgress.total) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                )}
+                {offlineSyncMessage && (
+                  <p className="w-full text-[10px] font-bold text-slate-600">{offlineSyncMessage}</p>
+                )}
+              </div>
             </div>
           )}
 
