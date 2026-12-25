@@ -133,9 +133,9 @@ export const DEFAULT_VIP_CREDIT_OFF_COMPARE_GROUPS: PlanCompareGroup[] = [
       {
         id: 'ROUTINE_SLOTS',
         label: 'Routine Default Slots',
-        free: '2 Slots',
-        basic: '3 Slots',
-        ultra: '4 Slots'
+        free: '5 Slots',
+        basic: '6 Slots',
+        ultra: '7 Slots'
       },
       {
         id: 'ROUTINE_BOOKS',
@@ -391,9 +391,9 @@ export const DEFAULT_VIP_PLUS_CREDIT_ON_COMPARE_GROUPS: PlanCompareGroup[] = [
       {
         id: 'ROUTINE_SLOTS',
         label: 'Routine Default Slots',
-        free: '2 Slots',
-        basic: '3 Slots',
-        ultra: '4 Slots'
+        free: '5 Slots',
+        basic: '6 Slots',
+        ultra: '7 Slots'
       },
       {
         id: 'ROUTINE_BOOKS',

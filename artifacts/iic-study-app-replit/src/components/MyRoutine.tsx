@@ -15,12 +15,14 @@ import {
   getUserSubTier, ensureTodayClaimEntry,
   getDailyClaimAmount,
   getBaseSlotCount, getTierSlotCost, getActualMaxSlots,
+  ROUTINE_FREE_BASE_SLOTS, unlockRevisionLesson,
   TIER_SLOT_DIAMOND_COST,
   type RoutineData, type RoutineSubjectConfig, type UserSubTier, type RoutineSlot,
   type RoutineCategory, type RoutineCategorySubject,
   isMultiPageRoutineNote, sanitizeRoutineCategories, isRoutineSubjectNameExcluded,
   isAcademicSchoolNote, ACADEMIC_SUBJECT_NAMES,
 } from '../utils/routineStorage';
+import { recordSubjectCompletedForBreak } from '../utils/focusGuardianEngine';
 import { applyDeduction, getTotalCredits } from '../utils/creditSystem';
 import { CreditConfirmationModal } from './CreditConfirmationModal';
 import { saveUserToLive } from '../firebase';
@@ -2258,8 +2260,8 @@ function CategoryManagerSheet({ categories, tier, level, userCredits, data, onRe
   const actualMax = getActualMaxSlots(tier, level, data);
   const tierCost = getTierSlotCost(tier);
   const usedCount = categories.length;
-  const freeBase = 2;
-  const exclusiveBase = base - freeBase;
+  const freeBase = ROUTINE_FREE_BASE_SLOTS;
+  const exclusiveBase = Math.max(0, base - freeBase);
 
   return (
     <div className="fixed inset-0 z-[500] flex items-end bg-slate-900/60 backdrop-blur-sm" onClick={onClose}>
@@ -2716,9 +2718,22 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
         cats[ci] = cat;
       }
       let next = { ...prev, coins: prev.coins + LESSON_COMPLETE_REWARD, routineCategories: cats };
+      next = unlockRevisionLesson(next, lessonId);
       return next;
     });
     const note = allNotes.find(n => n.id === lessonId);
+    try {
+      const catCount = Math.max(1, (data.routineCategories || []).length);
+      const breakRes = recordSubjectCompletedForBreak({
+        userId,
+        subjectKey: catId || lessonId,
+        subjectLabel: (note as any)?.subject || (note as any)?.lessonTitle || 'Subject',
+        dailyTarget: catCount,
+      });
+      if (breakRes.action !== 'ALREADY_COUNTED') {
+        showToast(breakRes.message, breakRes.action === 'DAILY_UNLOCKED' ? 'coin' : 'info');
+      }
+    } catch {}
     let calculatedSyllabusPct = 100;
     try {
       const snap = getAutoTrackSnapshot();
@@ -2775,7 +2790,7 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
         sessionScore: ptsEarned,
       });
     }).catch(() => {});
-  }, [allNotes]);
+  }, [allNotes, userId, data.routineCategories, showToast]);
 
   // ── Subjects tab helpers ─────────────────────────────────────────────────────
   const handleToggleApply = (subId: string) => {
@@ -3011,7 +3026,7 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
               <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4">
                 <p className="text-xs font-black text-slate-600 mb-2">Slot Types</p>
                 {[
-                  { icon: '🔓', text: 'Free — sabke liye (2 slots)' },
+                  { icon: '🔓', text: 'Free — sabke liye (5 slots)' },
                   { icon: '⭐', text: 'Basic/Ultra plan exclusive slots' },
                   { icon: '🪙', text: 'Coins se unlock karo (tier ke hisaab se price)' },
                   { icon: '🏆', text: 'Level reward (Level 5 & Level 8 par milega)' },
