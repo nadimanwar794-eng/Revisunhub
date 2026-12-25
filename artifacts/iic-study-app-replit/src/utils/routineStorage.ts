@@ -629,82 +629,34 @@ export function advanceLessonInCycle(sub: RoutineSubjectConfig): RoutineSubjectC
 }
 
 // ── Slot capacity helpers ─────────────────────────────────────────────────────
-export const ROUTINE_FREE_BASE_SLOTS = 5;
-
-export function getBaseSlotCount(tier: UserSubTier): number {
-  if (tier === 'MAX_PRO') return ROUTINE_FREE_BASE_SLOTS + 2; // Ultra user = +2 subjects (5 + 2 = 7 base)
-  if (tier === 'PRO') return ROUTINE_FREE_BASE_SLOTS + 1;     // Basic user = +1 subject (5 + 1 = 6 base)
-  return ROUTINE_FREE_BASE_SLOTS;                             // Free user = 5 base subjects
+export function getBaseSlotCount(_tier: UserSubTier): number {
+  return 5; // All users (Free, Basic, Ultra) now start with 5 free slots
 }
 
 export function getTierSlotCost(_tier?: UserSubTier): number {
-  return 100; // 100 credits to unlock 6th subject for free users
+  return 0; // All 5 slots are free
 }
 
 export const TIER_SLOT_DIAMOND_COST = 10;
 
 export interface SlotStatus {
-  slotNumber: number; // 1 to 8
+  slotNumber: number; // 1 to 5
   isUnlocked: boolean;
   requirementText: string;
   canUnlockWithCredits: boolean;
   creditCost: number;
 }
 
-export function getSlotUnlockStatus(slotNumber: number, tier: UserSubTier, level: number, data: RoutineData): SlotStatus {
-  if (slotNumber <= ROUTINE_FREE_BASE_SLOTS) {
-    return {
-      slotNumber,
-      isUnlocked: true,
-      requirementText: 'Free (Sabhi ke liye)',
-      canUnlockWithCredits: false,
-      creditCost: 0,
-    };
-  }
-
-  if (slotNumber === 6) {
-    const isUnlocked = tier === 'PRO' || tier === 'MAX_PRO' || !!data.unlockedTierSlot;
-    return {
-      slotNumber: 6,
-      isUnlocked,
-      requirementText: isUnlocked
-        ? (tier !== 'NONE' ? 'VIP Bonus Unlocked' : '100 Credits Se Unlocked')
-        : '100 Credits ya Basic Plan se unlock hoga',
-      canUnlockWithCredits: !isUnlocked,
-      creditCost: 100,
-    };
-  }
-
-  if (slotNumber === 7) {
-    const isUnlocked = tier === 'MAX_PRO' || level >= 5;
-    return {
-      slotNumber: 7,
-      isUnlocked,
-      requirementText: isUnlocked
-        ? (tier === 'MAX_PRO' ? 'Ultra VIP Bonus Unlocked' : `Level 5 Achieved (Lv.${level})`)
-        : `Level 5 Requirement (Aapka Level: ${level}/5)`,
-      canUnlockWithCredits: false,
-      creditCost: 0,
-    };
-  }
-
-  // Slot 8
-  const isUnlocked = level >= 8 || (tier === 'MAX_PRO' && level >= 5);
+export function getSlotUnlockStatus(slotNumber: number, _tier: UserSubTier, _level: number, _data: RoutineData): SlotStatus {
   return {
-    slotNumber: 8,
-    isUnlocked,
-    requirementText: isUnlocked
-      ? `Level 8 Master Achieved (Lv.${level})`
-      : `Level 8 Requirement (Aapka Level: ${level}/8)`,
+    slotNumber,
+    isUnlocked: slotNumber <= 5,
+    requirementText: 'Free (Sabhi ke liye)',
     canUnlockWithCredits: false,
     creditCost: 0,
   };
 }
 
-export function getActualMaxSlots(tier: UserSubTier, level: number, data: RoutineData): number {
-  let count = ROUTINE_FREE_BASE_SLOTS; // Slots 1–5 are free
-  if (getSlotUnlockStatus(6, tier, level, data).isUnlocked) count = 6;
-  if (getSlotUnlockStatus(7, tier, level, data).isUnlocked) count = 7;
-  if (getSlotUnlockStatus(8, tier, level, data).isUnlocked) count = 8;
-  return count;
+export function getActualMaxSlots(_tier: UserSubTier, _level: number, _data: RoutineData): number {
+  return 5; // All 5 slots free from the start
 }

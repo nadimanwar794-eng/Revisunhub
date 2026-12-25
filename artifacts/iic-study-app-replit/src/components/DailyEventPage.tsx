@@ -29,6 +29,7 @@ import type { MistakeEntry } from '../utils/mistakeBank';
 import { getChallengeDateKey, isDailyChallenge20 } from '../utils/challengeGenerator';
 import { useAppTheme } from '../utils/themeContext';
 import { SevenDayRoutineModal } from './SevenDayRoutineModal';
+import { syncRoutineProgressWithFocusGuardian } from '../utils/focusGuardianBridge';
 
 // ── 3-Tier Hierarchy Data Models for Revision ──────────────────────────────────
 export interface ChapterGroup {
@@ -750,7 +751,31 @@ export const DailyEventPage: React.FC<Props> = ({
     if (done.length > 0) {
       try { localStorage.setItem(DAILY_DONE_KEY(todayStr), JSON.stringify(done)); } catch {}
     }
-  }, [todaySlots, todayStr, DAILY_DONE_KEY]);
+
+    if ((todaySlots as any[]).length > 0) {
+      const syncRes = syncRoutineProgressWithFocusGuardian({
+        userId: user.id,
+        slots: (todaySlots as any[]).map((s: any) => ({
+          lessonId: String(s.lessonId),
+          subject: String(s.subject || s.catName || 'Subject'),
+          done: Boolean(s.done),
+        })),
+      });
+      if (syncRes.allRoutineJustCompleted) {
+        toast.success("Today's Routine Complete!", {
+          description: 'Distracting apps unlocked for today. Uninstall Guard stays active.',
+        });
+      } else if (syncRes.grantedBreakForSubject) {
+        toast.success(`${syncRes.grantedBreakForSubject} complete — 10 min break!`, {
+          description: '10 minute baad Focus Mode automatically start ho jayega.',
+        });
+      } else if (syncRes.autoRestartedFocus) {
+        toast.info('10 min break khatam — Focus Mode auto-start!', {
+          description: 'Ab next subject complete karo agle break ke liye.',
+        });
+      }
+    }
+  }, [todaySlots, todayStr, DAILY_DONE_KEY, user.id]);
 
   // ── Yesterday's completed routine lessons (for History + Revision Hub) ────
   const yesterdayDoneSlots = useMemo<Array<{ lessonId: string; lessonTitle: string; subject: string; catName: string; emoji: string }>>(() => {

@@ -89,7 +89,6 @@ import { getNewContentItems, markContentItemSeen, markAllContentItemsSeen, forma
 import { clearAllRecentReads, saveRecentHomework, getRecentHomeworks, removeRecentHomework, getRecentChapters, removeRecentChapter, saveRecentLucent, getRecentLucent, removeRecentLucent, markNoteFullyRead, getFullyReadMap, markReadToday, getReadingStreak, getReadDates, getBestReadingDay, getTodayItemCount, type RecentChapterEntry, type RecentHwEntry, type RecentLucentEntry, type StreakInfo, type BestDay } from "../utils/recentReads";
 import { markRoutinePageRead, markRoutineMcqDone, isRoutinePageRead, isRoutineMcqDone, updateRoutineMcqScore, recordMistake, addPageTime, resetPageTime, calculatePageRequiredReadingSec, isLessonAutoComplete, isLessonRewarded, markLessonRewarded, markRoutinePageMcqDone, updateRoutinePageMcqScore, isRoutinePageMcqDone, getRoutinePageMcqScore, getAutoPageBoxState, getPageTime, getLessonStats, getMultiLessonStats, getProgressColor5, getProgressTicks, markRoutineSameTopicRevDone, isRoutineSameTopicRevDone, markRoutineTodayTopicRevDone, isRoutineTodayTopicRevDone, markRoutineMistakeRevDone, isRoutineMistakeRevDone, markRoutinePageFlashcardDone, isRoutinePageFlashcardDone, markRoutinePageWriteOrPdfDone, isRoutinePageWriteOrPdfDone, markRoutinePageMediaDone, isRoutinePageMediaDone, getSequentialPageStep, isPageSequenceCompleted, isSequentialLearningCompletedForLesson, getAutoTrackSnapshot } from "../utils/routineAutoTrack";
 import { loadRoutineData, saveRoutineData, checkAndResetDaily, generateDailyTask, advanceLessonInCycle, getDiscountFactor, hasActiveDiscount, getPageReadReward, LESSON_COMPLETE_REWARD, unlockRevisionLesson, getUserSubTier, getDailyClaimAmount, getUnclaimedCoins, ensureTodayClaimEntry, claimAllPendingCoins } from "../utils/routineStorage";
-import { recordSubjectCompletedForBreak, tickFocusBreakCycle } from "../utils/focusGuardianEngine";
 import { SubscriptionEngine } from "../utils/engines/subscriptionEngine";
 import { PedroEngine } from "../utils/engines/pedroEngine";
 import { recalculateSubscriptionStatus } from "../utils/subscriptionUtils";
@@ -6897,16 +6896,6 @@ export const StudentDashboard: React.FC<Props> = ({
                     subjectName: _note?.subject,
                     percentComplete: _calcSyllabusPct,
                   });
-                  const _catTarget = Math.max(1, (_rdNew.routineCategories?.length || 0) || [_task.scienceLessonId, _task.socialScienceLessonId].filter(Boolean).length || 1);
-                  const _brkRes = recordSubjectCompletedForBreak({
-                    userId: _fuNow.id,
-                    subjectKey: _subjectId || lessonId,
-                    subjectLabel: _note?.subject || _note?.lessonTitle || 'Subject',
-                    dailyTarget: _catTarget,
-                  });
-                  if (_brkRes.action !== 'ALREADY_COUNTED') {
-                    showAlert(_brkRes.message, 'SUCCESS', _brkRes.action === 'DAILY_UNLOCKED' ? 'Day Unlocked!' : '10m Break Earned!');
-                  }
                 } catch {}
               }
             };
@@ -6919,22 +6908,7 @@ export const StudentDashboard: React.FC<Props> = ({
 
     checkRoutineDaily();
     const _interval = setInterval(checkRoutineDaily, 60_000); // check every minute for midnight reset
-    const _fgInterval = setInterval(() => {
-      try {
-        const uid = userRef.current?.id;
-        const ev = tickFocusBreakCycle(uid);
-        if (ev.warningJustFired) {
-          showAlert('Break mein 1 minute bacha hai — Focus Mode auto-start hone wala hai!', 'INFO', 'Break Ending Soon');
-        }
-        if (ev.autoFocusStarted) {
-          showAlert('10 min break khatam! Focus Mode auto-start ho gaya.', 'SUCCESS', 'Focus Mode Active');
-        }
-      } catch {}
-    }, 10_000);
-    return () => {
-      clearInterval(_interval);
-      clearInterval(_fgInterval);
-    };
+    return () => clearInterval(_interval);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.lucentNotes?.length]);
 

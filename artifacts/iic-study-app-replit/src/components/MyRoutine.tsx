@@ -15,14 +15,12 @@ import {
   getUserSubTier, ensureTodayClaimEntry,
   getDailyClaimAmount,
   getBaseSlotCount, getTierSlotCost, getActualMaxSlots,
-  ROUTINE_FREE_BASE_SLOTS, unlockRevisionLesson,
   TIER_SLOT_DIAMOND_COST,
   type RoutineData, type RoutineSubjectConfig, type UserSubTier, type RoutineSlot,
   type RoutineCategory, type RoutineCategorySubject,
   isMultiPageRoutineNote, sanitizeRoutineCategories, isRoutineSubjectNameExcluded,
   isAcademicSchoolNote, ACADEMIC_SUBJECT_NAMES,
 } from '../utils/routineStorage';
-import { recordSubjectCompletedForBreak } from '../utils/focusGuardianEngine';
 import { applyDeduction, getTotalCredits } from '../utils/creditSystem';
 import { CreditConfirmationModal } from './CreditConfirmationModal';
 import { saveUserToLive } from '../firebase';
@@ -2260,7 +2258,7 @@ function CategoryManagerSheet({ categories, tier, level, userCredits, data, onRe
   const actualMax = getActualMaxSlots(tier, level, data);
   const tierCost = getTierSlotCost(tier);
   const usedCount = categories.length;
-  const freeBase = ROUTINE_FREE_BASE_SLOTS;
+  const freeBase = 5;
   const exclusiveBase = Math.max(0, base - freeBase);
 
   return (
@@ -2324,18 +2322,9 @@ function CategoryManagerSheet({ categories, tier, level, userCredits, data, onRe
             {exclusiveBase > 0 && (
               <SlotRow icon="⭐" label={`${tier === 'MAX_PRO' ? 'Ultra' : 'Basic'} Plan Slots`} count={exclusiveBase} unlocked={true} cost={0} />
             )}
-            <SlotRow icon="🪙" label="Extra Slot (Coin Unlock)" count={1}
-              unlocked={data.unlockedTierSlot} cost={tierCost} userCredits={userCredits}
-              onUnlock={!data.unlockedTierSlot ? onUnlockTier : undefined} />
-            <SlotRow icon="🏆" label="Level 5 Bonus Slot" count={1}
-              unlocked={level >= 5} cost={0} userCredits={userCredits}
-              locked={level < 5} lockHint={level < 5 ? `Level 5 achieve karo — auto unlock hoga! (aap Level ${level} par hain)` : undefined} />
-            <SlotRow icon="🏆" label="Level 8 Bonus Slot" count={1}
-              unlocked={level >= 8} cost={0} userCredits={userCredits}
-              locked={level < 8} lockHint={level < 8 ? `Level 8 achieve karo — auto unlock hoga! (aap Level ${level} par hain)` : undefined} />
             <div className="mt-3 pt-3 border-t border-slate-200 flex items-center justify-between">
               <p className="text-xs font-black text-slate-700">Total Available</p>
-              <span className="text-sm font-black text-blue-600">{actualMax} slots</span>
+              <span className="text-sm font-black text-blue-600">{actualMax} slots (All Free)</span>
             </div>
           </div>
         </div>
@@ -2718,22 +2707,9 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
         cats[ci] = cat;
       }
       let next = { ...prev, coins: prev.coins + LESSON_COMPLETE_REWARD, routineCategories: cats };
-      next = unlockRevisionLesson(next, lessonId);
       return next;
     });
     const note = allNotes.find(n => n.id === lessonId);
-    try {
-      const catCount = Math.max(1, (data.routineCategories || []).length);
-      const breakRes = recordSubjectCompletedForBreak({
-        userId,
-        subjectKey: catId || lessonId,
-        subjectLabel: (note as any)?.subject || (note as any)?.lessonTitle || 'Subject',
-        dailyTarget: catCount,
-      });
-      if (breakRes.action !== 'ALREADY_COUNTED') {
-        showToast(breakRes.message, breakRes.action === 'DAILY_UNLOCKED' ? 'coin' : 'info');
-      }
-    } catch {}
     let calculatedSyllabusPct = 100;
     try {
       const snap = getAutoTrackSnapshot();
@@ -2790,7 +2766,7 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
         sessionScore: ptsEarned,
       });
     }).catch(() => {});
-  }, [allNotes, userId, data.routineCategories, showToast]);
+  }, [allNotes]);
 
   // ── Subjects tab helpers ─────────────────────────────────────────────────────
   const handleToggleApply = (subId: string) => {
@@ -3026,7 +3002,7 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
               <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4">
                 <p className="text-xs font-black text-slate-600 mb-2">Slot Types</p>
                 {[
-                  { icon: '🔓', text: 'Free — sabke liye (5 slots)' },
+                  { icon: '🔓', text: 'Free — sabke liye (2 slots)' },
                   { icon: '⭐', text: 'Basic/Ultra plan exclusive slots' },
                   { icon: '🪙', text: 'Coins se unlock karo (tier ke hisaab se price)' },
                   { icon: '🏆', text: 'Level reward (Level 5 & Level 8 par milega)' },

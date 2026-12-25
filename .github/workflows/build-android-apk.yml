@@ -31,11 +31,6 @@ on:
         required: false
         default: false
         type: boolean
-      direct_full_protection:
-        description: 'Step 2 Direct APK: Include App/Reels Blocker, Overlay, UsageStats & 24h Uninstall Guard'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -127,20 +122,19 @@ jobs:
           if [ -d "mobile/android-overrides" ]; then
             mkdir -p android/app/src/main/res/values
             mkdir -p android/app/src/main/res/values-v35
+            mkdir -p android/app/src/main/res/xml
             mkdir -p android/app/src/main/java/com/nsta/studyapp
             cp mobile/android-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
             cp mobile/android-overrides/build.gradle android/app/build.gradle
             cp mobile/android-overrides/styles.xml android/app/src/main/res/values/styles.xml
             cp mobile/android-overrides/values-v35/styles.xml android/app/src/main/res/values-v35/styles.xml
-            cp mobile/android-overrides/MainActivity.java android/app/src/main/java/com/nsta/studyapp/MainActivity.java
-          fi
-          if [ "${{ github.event.inputs.direct_full_protection }}" = "true" ] && [ -d "mobile/android-direct-overrides" ]; then
-            echo "Enabling Step 2 Direct Full-Protection Focus Guardian overrides..."
-            mkdir -p android/app/src/main/java/com/nsta/studyapp/focus android/app/src/main/res/xml
-            cp mobile/android-direct-overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-            cp mobile/android-direct-overrides/focus/*.java android/app/src/main/java/com/nsta/studyapp/focus/
-            cp mobile/android-direct-overrides/res/xml/*.xml android/app/src/main/res/xml/
-            sed -i 's/registerPlugin(NstaScreenSecurityPlugin.class);/registerPlugin(NstaScreenSecurityPlugin.class);\n        registerPlugin(com.nsta.studyapp.focus.NstaFocusGuardianPlugin.class);/' android/app/src/main/java/com/nsta/studyapp/MainActivity.java
+            if [ -f mobile/android-overrides/nsta_focus_strings.xml ]; then
+              cp mobile/android-overrides/nsta_focus_strings.xml android/app/src/main/res/values/nsta_focus_strings.xml
+            fi
+            if [ -d mobile/android-overrides/xml ]; then
+              cp mobile/android-overrides/xml/*.xml android/app/src/main/res/xml/
+            fi
+            cp mobile/android-overrides/*.java android/app/src/main/java/com/nsta/studyapp/
           fi
 
       - name: Generate Android App Icons & Splash Screen
@@ -206,20 +200,16 @@ jobs:
         run: |
           mkdir -p apk-output apk-release
           PRIMARY_APK=""
-          SUFFIX=""
-          if [ "${{ github.event.inputs.direct_full_protection }}" = "true" ]; then
-            SUFFIX="-direct"
-          fi
           if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
             PRIMARY_APK="android/app/build/outputs/apk/release/app-release.apk"
-            cp "$PRIMARY_APK" "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}${SUFFIX}-release.apk"
-            cp "$PRIMARY_APK" "apk-release/NSTA-v1.0.${GITHUB_RUN_NUMBER}${SUFFIX}-release.apk"
-            cp "$PRIMARY_APK" "apk-release/NSTA-latest${SUFFIX}.apk"
+            cp "$PRIMARY_APK" "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-release.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-v1.0.${GITHUB_RUN_NUMBER}-release.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-latest.apk"
           elif [ -f android/app/build/outputs/apk/debug/app-debug.apk ]; then
             PRIMARY_APK="android/app/build/outputs/apk/debug/app-debug.apk"
-            cp "$PRIMARY_APK" "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}${SUFFIX}-debug.apk"
-            cp "$PRIMARY_APK" "apk-release/NSTA-v1.0.${GITHUB_RUN_NUMBER}${SUFFIX}-debug.apk"
-            cp "$PRIMARY_APK" "apk-release/NSTA-latest${SUFFIX}.apk"
+            cp "$PRIMARY_APK" "apk-output/NSTA-v1.0.${GITHUB_RUN_NUMBER}-debug.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-v1.0.${GITHUB_RUN_NUMBER}-debug.apk"
+            cp "$PRIMARY_APK" "apk-release/NSTA-latest.apk"
           else
             echo "ERROR: No APK was generated!"
             exit 1

@@ -83,9 +83,9 @@ export const LEADERBOARD_MIN_LEVEL = {
 } as const;
 
 export const ROUTINE_SLOTS = {
-  BASE_FREE: 5,
-  BASIC_EXTRA: 1, // Total 6
-  ULTRA_EXTRA: 2, // Total 7
+  BASE_FREE: 2,
+  BASIC_EXTRA: 1, // Total 3
+  ULTRA_EXTRA: 2, // Total 4
   LEVEL_5_BONUS: 1,
   LEVEL_8_BONUS: 1,
   PURCHASE_COST_CREDITS: 100,

@@ -48,6 +48,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NstaTtsPlugin.class);
         registerPlugin(NstaCallAudioPlugin.class);
         registerPlugin(NstaScreenSecurityPlugin.class);
+        registerPlugin(NstaFocusGuardianPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
@@ -87,6 +88,10 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applyScreenSecurityFlag(isScreenSecurityEnabled);
+        try {
+            // Re-evaluates whether an earned 10-min subject break ended while away
+            NstaFocusPrefs.isFocusActive(this);
+        } catch (Exception ignored) {}
     }
 
     @Override
