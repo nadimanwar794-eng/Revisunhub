@@ -16,6 +16,7 @@ import { saveLesson, deleteLesson } from "../../school-firebase";
 import type { LessonMCQ } from "../../school-types";
 import McqQuestionDisplay from "../McqQuestionDisplay";
 import { DirectUploadButton } from "../DirectUploadButton";
+import { saveTextUniversal } from "../../utils/universalDownload";
 
 type Mode = "reading" | "writing" | "pdf" | "mcq";
 type NightMode = "normal" | "night" | "sepia";
@@ -79,12 +80,7 @@ function downloadHtml(html: string, title: string) {
   const fullHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safeTitle}</title>
 <style>body{font-family:sans-serif;max-width:800px;margin:40px auto;padding:0 20px;line-height:1.7;color:#1e293b;}h1,h2,h3{color:#1e293b;}img{max-width:100%;}</style>
 </head><body><h2>${safeTitle}</h2>${html}</body></html>`;
-  const blob = new Blob([fullHtml], { type: "text/html" });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement("a");
-  a.href = url; a.download = `${safeTitle}.html`;
-  document.body.appendChild(a); a.click();
-  setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 1000);
+  void saveTextUniversal(fullHtml, safeTitle, "html", "text/html;charset=utf-8");
 }
 
 function getPdfIframeUrl(pdfUrl: string): string {

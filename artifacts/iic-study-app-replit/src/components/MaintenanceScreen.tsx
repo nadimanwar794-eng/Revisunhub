@@ -16,6 +16,8 @@ interface Props {
   retryMinutes?: number;
   /** If true, shows a compact banner instead of full-page */
   compact?: boolean;
+  /** Whether Pedro AI mascot & voice guidance are enabled (default false) */
+  pedroEnabled?: boolean;
   onRetry?: () => void;
   onGoHome?: () => void;
 }
@@ -47,6 +49,7 @@ export function MaintenanceScreen({
   pageName,
   retryMinutes = 30,
   compact = false,
+  pedroEnabled = false,
   onRetry,
   onGoHome,
 }: Props) {
@@ -81,6 +84,7 @@ export function MaintenanceScreen({
   const ss = String(secondsLeft % 60).padStart(2, '0');
 
   const speakMaintenanceMessage = useCallback((onFinished?: () => void) => {
+    if (!pedroEnabled) return;
     if (isSpeaking) {
       // Toggle off if already speaking
       try {
@@ -107,11 +111,11 @@ export function MaintenanceScreen({
       setIsSpeaking(false);
       if (onFinished) onFinished();
     }, 6500);
-  }, [isSpeaking]);
+  }, [isSpeaking, pedroEnabled]);
 
   // Soft auto-greeting on screen mount (with user gesture safety)
   useEffect(() => {
-    if (!compact && !hasSpokenOnceRef.current) {
+    if (pedroEnabled && !compact && !hasSpokenOnceRef.current) {
       hasSpokenOnceRef.current = true;
       const timer = setTimeout(() => {
         try {
@@ -121,7 +125,7 @@ export function MaintenanceScreen({
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [compact, speakMaintenanceMessage]);
+  }, [pedroEnabled, compact, speakMaintenanceMessage]);
 
   const handleRetry = () => {
     setIsRetrying(true);
@@ -136,6 +140,10 @@ export function MaintenanceScreen({
 
   const handleGoHome = () => {
     setIsNavigating(true);
+    if (!pedroEnabled) {
+      executeGoHome();
+      return;
+    }
     setIsSpeaking(true);
     pedroSpeak('Chaliye Home page par chalte hain!', {
       rate: 1.1,
@@ -268,28 +276,39 @@ export function MaintenanceScreen({
               id="maintenance-pedro-mascot-btn"
               onClick={handleGoHome}
               className="relative z-10 w-20 h-20 sm:w-22 sm:h-22 rounded-2xl bg-gradient-to-b from-slate-800/90 via-slate-900/90 to-indigo-950/90 border border-indigo-500/40 shadow-[0_0_25px_rgba(99,102,241,0.25)] flex items-center justify-center cursor-pointer group hover:scale-105 active:scale-95 transition-all"
-              title="Pedro AI Assistant — Home jane ke liye tap karein"
+              title={pedroEnabled ? 'Pedro AI Assistant — Home jane ke liye tap karein' : 'Home jane ke liye tap karein'}
             >
-              {!hasWebGLError ? (
-                <div 
-                  className="w-full h-full flex items-center justify-center overflow-hidden rounded-2xl"
-                  onError={() => setHasWebGLError(true)}
-                >
-                  <Pedro3DMascot
-                    size={76}
-                    pose={isSpeaking ? 'wave' : 'idle'}
-                    isSpeaking={isSpeaking}
-                    colorScheme="cyber"
-                  />
-                </div>
-              ) : (
-                <PedroCyberFallback isSpeaking={isSpeaking} onClick={handleGoHome} />
-              )}
+              {pedroEnabled ? (
+                <>
+                  {!hasWebGLError ? (
+                    <div 
+                      className="w-full h-full flex items-center justify-center overflow-hidden rounded-2xl"
+                      onError={() => setHasWebGLError(true)}
+                    >
+                      <Pedro3DMascot
+                        size={76}
+                        pose={isSpeaking ? 'wave' : 'idle'}
+                        isSpeaking={isSpeaking}
+                        colorScheme="cyber"
+                      />
+                    </div>
+                  ) : (
+                    <PedroCyberFallback isSpeaking={isSpeaking} onClick={handleGoHome} />
+                  )}
 
-              {/* Status pill badge on pedestal */}
-              <div className="absolute -bottom-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-[0_0_12px_rgba(99,102,241,0.6)] whitespace-nowrap flex items-center gap-1 border border-indigo-300/40 tracking-wider uppercase">
-                <Sparkles size={9} className="text-amber-300" /> Pedro AI
-              </div>
+                  {/* Status pill badge on pedestal */}
+                  <div className="absolute -bottom-2 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-[0_0_12px_rgba(99,102,241,0.6)] whitespace-nowrap flex items-center gap-1 border border-indigo-300/40 tracking-wider uppercase">
+                    <Sparkles size={9} className="text-amber-300" /> Pedro AI
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-1 text-cyan-300">
+                  <RefreshCw size={28} className="animate-spin" style={{ animationDuration: '6s' }} />
+                  <div className="absolute -bottom-2 bg-gradient-to-r from-cyan-600 to-indigo-600 text-white text-[9px] font-black px-2.5 py-0.5 rounded-full shadow-[0_0_12px_rgba(34,211,238,0.45)] whitespace-nowrap flex items-center gap-1 border border-cyan-300/40 tracking-wider uppercase">
+                    <ShieldCheck size={9} className="text-emerald-300" /> Updating
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -310,7 +329,8 @@ export function MaintenanceScreen({
           </p>
         </div>
 
-        {/* ─── PEDRO AUDIO GUIDE & WAVEFORM MODULE (High-End Voice Bar) ─── */}
+        {/* ─── PEDRO AUDIO GUIDE & WAVEFORM MODULE (Only when Pedro is enabled) ─── */}
+        {pedroEnabled && (
         <div 
           onClick={() => speakMaintenanceMessage()}
           className="my-4 p-3 bg-gradient-to-r from-slate-900/90 via-indigo-950/60 to-slate-900/90 border border-indigo-500/30 hover:border-indigo-400/50 rounded-2xl text-left cursor-pointer transition-all shadow-md group relative overflow-hidden"
@@ -363,6 +383,7 @@ export function MaintenanceScreen({
             </div>
           </div>
         </div>
+        )}
 
         {/* ─── COUNTDOWN TIMER & TELEMETRY PROGRESS ─── */}
         {secondsLeft > 0 && (

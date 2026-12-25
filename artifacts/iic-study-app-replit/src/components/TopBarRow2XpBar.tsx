@@ -36,9 +36,7 @@ export const TopBarRow2XpBar: React.FC<TopBarRow2XpBarProps> = ({
   levelAnimOff: propLevelAnimOff,
   isExpanded = false,
 }) => {
-  const isLevelAnimDisabled = propLevelAnimOff ?? (() => {
-    try { return localStorage.getItem('nst_level_anim_off') === '1'; } catch { return false; }
-  })();
+  const isLevelAnimDisabled = true;
   const levelAnimSpeed = clampLevelAnimationSpeed(settings?.levelAnimationSpeed);
   const shimmerDur = `${(1.2 / Math.max(0.35, levelAnimSpeed)).toFixed(2)}s`;
   const binduPulseDur = `${(2 / levelAnimSpeed).toFixed(2)}s`;

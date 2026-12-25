@@ -371,39 +371,10 @@ export const clampLevelAnimationSpeed = (speed?: number): number => {
 };
 
 export const getLevelTopBarEffects = (
-  lvl: LevelInfo,
-  speedMultiplier?: number
+  _lvl: LevelInfo,
+  _speedMultiplier?: number
 ): Array<{id:string;enabled:boolean;color:string;speed?:number;opacity?:number}> => {
-  const c = lvl.color;
-  const g = lvl.glowColor;
-  const m = clampLevelAnimationSpeed(speedMultiplier);
-  const sp = (base: number) => Math.max(0.1, Math.min(6, Number((base * m).toFixed(2))));
-  switch (lvl.animationIntensity) {
-    case 0: return [];
-    case 1:
-      return [{ id: 'shimmer-forward', enabled: true, color: c, speed: sp(0.9), opacity: 0.3 }];
-    case 2:
-      return [
-        { id: 'shimmer-forward', enabled: true, color: c, speed: sp(0.95), opacity: 0.5 },
-        { id: 'glow-bottom',     enabled: true, color: g, speed: sp(0.85), opacity: 0.6 },
-      ];
-    case 3:
-      return [
-        { id: 'shimmer-forward', enabled: true, color: c, speed: sp(1.0) },
-        { id: 'shimmer-reverse', enabled: true, color: c, speed: sp(0.9) },
-        { id: 'glow-both',       enabled: true, color: g, speed: sp(0.85) },
-        { id: 'sparkle-top',     enabled: true, color: c, speed: sp(0.85) },
-      ];
-    case 4:
-      return [
-        { id: 'shimmer-forward', enabled: true, color: c, speed: sp(1.05) },
-        { id: 'shimmer-reverse', enabled: true, color: c, speed: sp(0.95) },
-        { id: 'glow-both',       enabled: true, color: g, speed: sp(0.9) },
-        { id: 'sparkle-full',    enabled: true, color: c, speed: sp(0.85) },
-        { id: 'sparkle-top',     enabled: true, color: '#fbbf24', speed: sp(0.9) },
-      ];
-    default: return [];
-  }
+  return [];
 };
 
 // ── Multi-Tier Sub-System (Roman I-V, Greek Alpha/Beta/Gamma, Metal Leagues) ────

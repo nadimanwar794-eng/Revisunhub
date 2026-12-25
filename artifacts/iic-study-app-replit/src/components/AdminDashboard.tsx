@@ -4786,409 +4786,509 @@ const AdminDashboardInner: React.FC<Props> = ({ onNavigate, settings, onUpdateSe
 
       {/* 1. DASHBOARD HOME */}
       {activeTab === 'DASHBOARD' && (
-          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 mb-6 animate-in fade-in">
-              <div className="flex flex-col items-center justify-center mb-6 w-full space-y-5">
-                  <div className="flex items-center gap-2.5">
-                      <div className="bg-gradient-to-br from-blue-600 to-indigo-700 p-2.5 rounded-2xl text-white shadow-lg shadow-blue-600/20"><Shield size={20} /></div>
-                      <h2 className="font-black text-slate-800 text-lg leading-none tracking-tight">Admin Console</h2>
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-wrap justify-center">
-                      {/* STRICT BOARD SWITCHER */}
-                      <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-                          <button onClick={() => handleBoardChange('NCERT_EN')} className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${adminBoardContext === 'NCERT_EN' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-500 hover:text-slate-600'}`}>NCERT EN</button>
-                          <button onClick={() => handleBoardChange('NCERT_HI')} className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${adminBoardContext === 'NCERT_HI' ? 'bg-white shadow-sm text-purple-600' : 'text-slate-500 hover:text-slate-600'}`}>NCERT HI</button>
-                          <button onClick={() => handleBoardChange('BSEB')} className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${adminBoardContext === 'BSEB' ? 'bg-white shadow-sm text-orange-600' : 'text-slate-500 hover:text-slate-600'}`}>BSEB</button>
-                      </div>
-
-                      {/* ONLINE USERS */}
-                      <div className="flex items-center gap-1 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200" title="Active Users (5m)">
-                          <div className="relative">
-                              <Users size={10} className="text-slate-600" />
-                              <div className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 bg-green-500 rounded-full border border-white animate-pulse"></div>
-                          </div>
-                          <span className="text-[9px] font-bold text-slate-600">{onlineCount}</span>
-                      </div>
-
-                      {/* FIREBASE STATUS INDICATOR */}
-                      {isFirebaseConnected ? (
-                          <span className="flex items-center gap-1 bg-green-100 text-green-700 text-[9px] px-2.5 py-1 rounded-full font-bold">
-                              <Wifi size={10} /> Online
-                          </span>
-                      ) : (
-                          <span className="flex items-center gap-1 bg-red-100 text-red-700 text-[9px] px-2.5 py-1 rounded-full font-bold animate-pulse">
-                              <WifiOff size={10} /> Disconnected
-                          </span>
-                      )}
-                  </div>
-
-                  {/* ERROR NOTIFICATION BANNER */}
-                  {activeErrorCount > 0 && (
-                    <button
-                      onClick={() => {
-                        const now = Date.now();
-                        localStorage.setItem('admin_last_seen_error_ts', now.toString());
-                        setLastSeenErrorTs(now);
-                        setNewErrorCount(0);
-                        setActiveTab('ERROR_LOGS');
-                      }}
-                      className="w-full flex items-center gap-3 bg-red-50 border border-red-200 rounded-2xl px-4 py-2.5 hover:bg-red-100 transition-colors group animate-in fade-in"
+        <div className="space-y-5 pb-6 animate-in fade-in">
+          {/* TOP HEADER PANEL */}
+          <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <Shield size={19} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white leading-tight tracking-tight truncate">
+                    Admin Console
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5 flex-wrap">
+                    <span className="tabular-nums">{onlineCount} active now</span>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={`inline-flex items-center gap-1 font-medium ${
+                        isFirebaseConnected
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
                     >
-                      <div className="relative shrink-0">
-                        <AlertTriangle size={16} className="text-red-500" />
-                        {newErrorCount > 0 && (
-                          <span className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 bg-red-500 rounded-full border border-white animate-pulse" />
-                        )}
-                      </div>
-                      <div className="flex-1 text-left min-w-0">
-                        <p className="text-xs font-black text-red-700 leading-tight">
-                          {newErrorCount > 0
-                            ? `${newErrorCount} naye error${newErrorCount > 1 ? 's' : ''} aaye hain!`
-                            : `${activeErrorCount} active error${activeErrorCount > 1 ? 's' : ''} hain`}
-                        </p>
-                        <p className="text-[9px] text-red-400 mt-0.5">Tap karke Error Notice Board dekho</p>
-                      </div>
-                      <span className="text-[9px] font-black text-red-500 bg-white border border-red-200 px-2 py-1 rounded-lg group-hover:border-red-400 transition-colors shrink-0">
-                        View →
-                      </span>
-                    </button>
-                  )}
-
-                  {/* ══ SMART CRASH PROTECTION: Maintenance Control Panel ══ */}
-                  <div className="w-full mt-3">
-                    {/* Crash alerts */}
-                    {(maintenanceData?.crashes?.studentDashboard?.detected || maintenanceData?.crashes?.adminDashboard?.detected) && (
-                      <div className="mb-3 space-y-2">
-                        {maintenanceData?.crashes?.studentDashboard?.detected && (
-                          <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-2xl px-4 py-2.5">
-                            <span className="text-base shrink-0">🚨</span>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-black text-red-700">Student Dashboard Crashed!</p>
-                              <p className="text-[10px] text-red-400 line-clamp-1">{maintenanceData.crashes.studentDashboard.errorMessage}</p>
-                            </div>
-                            <button
-                              onClick={() => markCrashFixed('studentDashboard').catch(() => {})}
-                              className="shrink-0 text-[10px] font-black text-white bg-green-600 px-3 py-1.5 rounded-xl hover:bg-green-700 transition-colors"
-                            >
-                              ✅ Fixed
-                            </button>
-                          </div>
-                        )}
-                        {maintenanceData?.crashes?.adminDashboard?.detected && (
-                          <div className="flex items-center gap-3 bg-orange-50 border border-orange-200 rounded-2xl px-4 py-2.5">
-                            <span className="text-base shrink-0">⚠️</span>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-black text-orange-700">Admin Dashboard Crashed!</p>
-                              <p className="text-[10px] text-orange-400 line-clamp-1">{maintenanceData.crashes.adminDashboard.errorMessage}</p>
-                            </div>
-                            <button
-                              onClick={() => markCrashFixed('adminDashboard').catch(() => {})}
-                              className="shrink-0 text-[10px] font-black text-white bg-green-600 px-3 py-1.5 rounded-xl hover:bg-green-700 transition-colors"
-                            >
-                              ✅ Fixed
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Maintenance message form */}
-                    <details className="group">
-                      <summary className="flex items-center gap-2 cursor-pointer bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2.5 hover:bg-amber-100 transition-colors list-none">
-                        <span className="text-sm">🔧</span>
-                        <span className="text-xs font-black text-amber-800 flex-1">Emergency Maintenance Announcement</span>
-                        {maintenanceData?.config?.active && (
-                          <span className="text-[9px] font-black text-white bg-red-500 px-2 py-0.5 rounded-full animate-pulse">ACTIVE</span>
-                        )}
-                        <span className="text-amber-500 text-xs group-open:rotate-180 transition-transform">▼</span>
-                      </summary>
-                      <div className="mt-2 bg-white border border-amber-200 rounded-2xl p-4 space-y-3">
-                        <div>
-                          <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block mb-1">Title</label>
-                          <input
-                            value={maintForm.title}
-                            onChange={e => setMaintForm(f => ({ ...f, title: e.target.value }))}
-                            placeholder="System Upgrade in Progress"
-                            className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-blue-400"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block mb-1">Message</label>
-                          <textarea
-                            value={maintForm.message}
-                            onChange={e => setMaintForm(f => ({ ...f, message: e.target.value }))}
-                            placeholder="We are updating our system to improve your experience. Please try again after 30 minutes."
-                            rows={3}
-                            className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:border-blue-400 resize-none"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block mb-1">Retry Time</label>
-                            <select
-                              value={maintForm.retryMinutes}
-                              onChange={e => setMaintForm(f => ({ ...f, retryMinutes: Number(e.target.value) }))}
-                              className="w-full text-xs border border-slate-200 rounded-xl px-2 py-2 focus:outline-none focus:border-blue-400"
-                            >
-                              <option value={15}>15 min</option>
-                              <option value={30}>30 min</option>
-                              <option value={60}>1 hour</option>
-                              <option value={120}>2 hours</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block mb-1">Target</label>
-                            <select
-                              value={maintForm.target}
-                              onChange={e => setMaintForm(f => ({ ...f, target: e.target.value as MaintenanceTarget }))}
-                              className="w-full text-xs border border-slate-200 rounded-xl px-2 py-2 focus:outline-none focus:border-blue-400"
-                            >
-                              <option value="ALL">All Users</option>
-                              <option value="STUDENT_DASHBOARD">Student Dashboard</option>
-                              <option value="ROUTINE">Routine</option>
-                              <option value="REVISION_HUB">Revision Hub</option>
-                              <option value="MCQ">MCQ</option>
-                              <option value="VIDEOS">Videos</option>
-                            </select>
-                          </div>
-                        </div>
-                        <div className="flex gap-2 pt-1">
-                          <button
-                            disabled={maintSaving}
-                            onClick={async () => {
-                              setMaintSaving(true);
-                              try {
-                                await saveMaintenance({ ...maintForm, active: true });
-                              } finally { setMaintSaving(false); }
-                            }}
-                            className="flex-1 bg-red-600 text-white font-black text-xs py-2.5 rounded-2xl hover:bg-red-700 transition-colors disabled:opacity-60"
-                          >
-                            🚨 Activate Maintenance
-                          </button>
-                          {maintenanceData?.config?.active && (
-                            <button
-                              disabled={maintSaving}
-                              onClick={async () => {
-                                setMaintSaving(true);
-                                try { await clearMaintenance(); } finally { setMaintSaving(false); }
-                              }}
-                              className="flex-1 bg-green-600 text-white font-black text-xs py-2.5 rounded-2xl hover:bg-green-700 transition-colors disabled:opacity-60"
-                            >
-                              ✅ Maintenance Complete
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </details>
-                  </div>
-
-                  {/* TOOLBAR: utility actions (left) + system links (right), visually separated */}
-                  <div className="w-full flex flex-col lg:flex-row lg:items-stretch gap-2.5 lg:gap-3 justify-center">
-                      {/* Utility actions */}
-                      <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-1.5 flex-wrap justify-center">
-                          <button
-                              onClick={() => {
-                                  if (!isDarkMode) {
-                                      // Switch to dark mode (default black)
-                                      localStorage.setItem('nst_dark_theme_type', 'black');
-                                       window.dispatchEvent(new Event('nst-dark-theme-change'));
-                                      onToggleDarkMode && onToggleDarkMode(true);
-                                  } else {
-                                      // Toggle theme type
-                                      const currentType = localStorage.getItem('nst_dark_theme_type');
-                                      if (currentType === 'black') {
-                                          localStorage.setItem('nst_dark_theme_type', 'blue');
-                                           window.dispatchEvent(new Event('nst-dark-theme-change'));
-                                          onToggleDarkMode && onToggleDarkMode(true); // Re-trigger effect
-                                      } else {
-                                          // Switch back to light mode
-                                          onToggleDarkMode && onToggleDarkMode(false);
-                                      }
-                                  }
-                              }}
-                              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black transition-all ${isDarkMode ? (localStorage.getItem('nst_dark_theme_type') === 'blue' ? 'bg-blue-900 text-blue-300 border border-blue-800' : 'bg-slate-800 text-yellow-400 border border-slate-700') : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'}`}
-                          >
-                              {isDarkMode ? <Sparkles size={14} /> : <Zap size={14} />}
-                              {isDarkMode ? (localStorage.getItem('nst_dark_theme_type') === 'blue' ? 'Blue' : 'Black') : 'Light'}
-                          </button>
-
-                          <button
-                              onClick={() => {
-                                  if (confirm("⚠️ FORCE UPDATE ALL APPS?\n\nThis will trigger a reload on all student devices to apply latest changes immediately.")) {
-                                      const ts = Date.now().toString();
-                                      setLocalSettings({...localSettings, forceRefreshTimestamp: ts});
-                                      if (onUpdateSettings) {
-                                          const updated = {...localSettings, forceRefreshTimestamp: ts};
-                                          onUpdateSettings(updated);
-                                          saveSystemSettings(updated);
-                                      }
-                                      alert("✅ Update Command Sent!");
-                                  }
-                              }}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black bg-white text-red-600 border border-red-200 hover:bg-red-50 transition-colors"
-                          >
-                              <RefreshCw size={14} /> Force Update
-                          </button>
-
-                          <button
-                              onClick={() => handleSaveSettings()}
-                              disabled={isSettingsSaving}
-                              className={`flex items-center justify-center gap-2 px-5 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-gradient-to-b from-indigo-600 to-indigo-700 shadow-md shadow-indigo-600/25 hover:from-indigo-500 hover:to-indigo-600 transition-all ${isSettingsSaving ? 'opacity-70 cursor-wait' : ''}`}
-                          >
-                              {isSettingsSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                              {isSettingsSaving ? 'Saving...' : 'Save Settings'}
-                          </button>
-                      </div>
-
-                      {/* System links — always outside the feature categories below */}
-                      <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl p-1.5 flex-wrap justify-center">
-                          <button
-                              onClick={() => setActiveTab('MCQ_PROMPT_STUDIO')}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-slate-950 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 shadow-md shadow-amber-500/25 hover:from-amber-300 hover:to-yellow-300 transition-all cursor-pointer"
-                          >
-                              <Sparkles size={14} /> MCQ Bank & Prompt Studio (6–12 · CBSE · BSEB · Comp)
-                          </button>
-
-                          <button
-                              onClick={() => setActiveTab('MATH_MANAGER')}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-gradient-to-b from-blue-600 to-indigo-700 shadow-md shadow-blue-600/25 hover:from-blue-500 hover:to-indigo-600 transition-all cursor-pointer"
-                          >
-                              <span className="text-sm leading-none">📐</span> Math Manager (Book / Notes / Solution / MCQ)
-                          </button>
-
-                          <button
-                              onClick={() => setActiveTab('SELF_STUDY_MANAGER')}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-teal-600 hover:bg-teal-700 shadow-sm transition-all cursor-pointer"
-                          >
-                              <BookOpen size={14} /> Self Study (ON/OFF · MCQs)
-                          </button>
-
-                          <button
-                              onClick={() => setActiveTab('QUESTION_PAPER_BUILDER')}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-slate-900 hover:bg-slate-800 border border-amber-400/50 shadow-sm transition-all cursor-pointer"
-                          >
-                              <FileText size={14} className="text-amber-400" /> Question Paper Builder (A4 · Key)
-                          </button>
-
-                          <button
-                              onClick={() => setActiveTab('PEDRO_MANAGER')}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-gradient-to-b from-purple-600 to-indigo-700 shadow-md shadow-purple-600/25 hover:from-purple-500 hover:to-indigo-600 transition-all cursor-pointer"
-                          >
-                              <Bot size={14} /> Pedro AI Voice & Feature Master
-                          </button>
-
-                          <button
-                              onClick={() => onNavigate('SCHOOL_ECOSYSTEM' as any)}
-                              className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-gradient-to-b from-emerald-600 to-emerald-700 shadow-md shadow-emerald-600/25 hover:from-emerald-500 hover:to-emerald-600 transition-all"
-                          >
-                              <GraduationCap size={14} /> School System
-                          </button>
-
-                          {currentUser?.role === 'ADMIN' && (
-                              <button
-                                  onClick={() => setActiveTab('COACHING_CENTRES')}
-                                  className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest font-black text-white bg-gradient-to-b from-violet-600 to-violet-700 shadow-md shadow-violet-600/25 hover:from-violet-500 hover:to-violet-600 transition-all cursor-pointer"
-                              >
-                                  <Building2 size={14} /> Coaching Super Admin
-                              </button>
-                          )}
-                      </div>
-                  </div>
-              </div>
-
-              {/* ── STUDY ACTIVITY ANALYTICS ── */}
-              <div className="mb-5 mt-1">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
-                  <Activity size={11} /> Study Activity
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {/* Online Now */}
-                  <div className="bg-green-50 border border-green-100 rounded-2xl p-3 flex flex-col gap-1">
-                    <div className="flex items-center gap-1.5">
-                      <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                      <span className="text-[10px] font-bold text-green-600 uppercase tracking-wide">Live</span>
-                    </div>
-                    <p className="text-2xl font-black text-green-700 leading-none">{onlineCount}</p>
-                    <p className="text-[10px] text-green-500 font-semibold">Abhi study kar rahe</p>
-                  </div>
-
-                  {/* Active Today */}
-                  <div className="bg-blue-50 border border-blue-100 rounded-2xl p-3 flex flex-col gap-1">
-                    <div className="flex items-center gap-1.5">
-                      <BookOpen size={11} className="text-blue-500" />
-                      <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wide">Aaj</span>
-                    </div>
-                    <p className="text-2xl font-black text-blue-700 leading-none">{activeToday}</p>
-                    <p className="text-[10px] text-blue-400 font-semibold">24h mein active</p>
-                  </div>
-
-                  {/* Active This Week */}
-                  <div className="bg-violet-50 border border-violet-100 rounded-2xl p-3 flex flex-col gap-1">
-                    <div className="flex items-center gap-1.5">
-                      <TrendingUp size={11} className="text-violet-500" />
-                      <span className="text-[10px] font-bold text-violet-600 uppercase tracking-wide">Week</span>
-                    </div>
-                    <p className="text-2xl font-black text-violet-700 leading-none">{activeThisWeek}</p>
-                    <p className="text-[10px] text-violet-400 font-semibold">7 din mein active</p>
-                  </div>
-
-                  {/* Streak users */}
-                  <div className="bg-orange-50 border border-orange-100 rounded-2xl p-3 flex flex-col gap-1">
-                    <div className="flex items-center gap-1.5">
-                      <Zap size={11} className="text-orange-500" />
-                      <span className="text-[10px] font-bold text-orange-600 uppercase tracking-wide">Streak</span>
-                    </div>
-                    <p className="text-2xl font-black text-orange-700 leading-none">{studyingUsers}</p>
-                    <p className="text-[10px] text-orange-400 font-semibold">Regular padhai wale</p>
-                  </div>
-                </div>
-
-                {/* Summary row */}
-                <div className="mt-2 flex items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                  <div className="flex items-center gap-1.5">
-                    <Users size={12} className="text-slate-500" />
-                    <span className="text-[11px] font-black text-slate-700">Total: {users.length}</span>
-                  </div>
-                  <div className="w-px h-3 bg-slate-300" />
-                  <div className="flex items-center gap-1.5">
-                    <Crown size={12} className="text-amber-500" />
-                    <span className="text-[11px] font-bold text-slate-600">Premium: {premiumUsers}</span>
-                  </div>
-                  <div className="w-px h-3 bg-slate-300" />
-                  <div className="flex-1 text-right">
-                    <span className="text-[10px] text-slate-400 font-semibold">
-                      {users.length > 0 ? Math.round((activeToday / users.length) * 100) : 0}% aaj active
+                      {isFirebaseConnected ? <Wifi size={11} /> : <WifiOff size={11} />}
+                      {isFirebaseConnected ? 'Online' : 'Offline'}
                     </span>
-                  </div>
+                  </p>
                 </div>
               </div>
 
-              <FeatureGroupList
-                  activeTab={activeTab}
-                  onNavigate={(tab) => {
-                      if (tab === 'EXIT') onNavigate('STUDENT_DASHBOARD');
-                      else setActiveTab(tab as AdminTab);
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isDarkMode) {
+                      localStorage.setItem('nst_dark_theme_type', 'black');
+                      window.dispatchEvent(new Event('nst-dark-theme-change'));
+                      onToggleDarkMode && onToggleDarkMode(true);
+                    } else {
+                      const currentType = localStorage.getItem('nst_dark_theme_type');
+                      if (currentType === 'black') {
+                        localStorage.setItem('nst_dark_theme_type', 'blue');
+                        window.dispatchEvent(new Event('nst-dark-theme-change'));
+                        onToggleDarkMode && onToggleDarkMode(true);
+                      } else {
+                        onToggleDarkMode && onToggleDarkMode(false);
+                      }
+                    }
                   }}
-                  counts={{
-                      'ADMIN_USERS': users.length,
-                      'ADMIN_SUB_ADMINS': users.filter(u => u.role === 'SUB_ADMIN').length,
-                      'ADMIN_DEMANDS': demands.filter(d => !d.status || d.status === 'PENDING').length,
-                      'ADMIN_GLOBAL_CHAT': globalChatMessages.length,
-                      'ADMIN_ACCESS': recoveryRequests.filter(r => r.status === 'PENDING').length,
-                      'ADMIN_RECYCLE': recycleBin.length
+                  className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isDarkMode ? <Sparkles size={13} /> : <Zap size={13} />}
+                  <span>{isDarkMode ? (localStorage.getItem('nst_dark_theme_type') === 'blue' ? 'Blue Dark' : 'Black Dark') : 'Light'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm("⚠️ FORCE UPDATE ALL APPS?\n\nThis will trigger a reload on all student devices to apply latest changes immediately.")) {
+                      const ts = Date.now().toString();
+                      setLocalSettings({ ...localSettings, forceRefreshTimestamp: ts });
+                      if (onUpdateSettings) {
+                        const updated = { ...localSettings, forceRefreshTimestamp: ts };
+                        onUpdateSettings(updated);
+                        saveSystemSettings(updated);
+                      }
+                      alert("✅ Update Command Sent!");
+                    }
                   }}
-                  hasPermission={hasPermission}
-                  userRole={currentUser?.role || 'STUDENT'}
-                  settings={localSettings}
-              />
+                  className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-rose-300 dark:hover:border-rose-800 hover:bg-rose-50/70 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <RefreshCw size={13} />
+                  <span>Force Update</span>
+                </button>
 
-
-              <div className="mt-4 flex justify-end">
-                  <button onClick={() => onNavigate('STUDENT_DASHBOARD')} className="bg-slate-800 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 hover:bg-slate-900 transition-all shadow-md text-xs">
-                      <LogOut size={16} /> Exit
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveSettings()}
+                  disabled={isSettingsSaving}
+                  className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isSettingsSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+                  <span>{isSettingsSaving ? 'Saving...' : 'Save Settings'}</span>
+                </button>
               </div>
+            </div>
+
+            {/* BOARD SEGMENTED CONTROL + EXIT */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
+                {([
+                  ['NCERT_EN', 'NCERT EN'],
+                  ['NCERT_HI', 'NCERT HI'],
+                  ['BSEB', 'BSEB'],
+                ] as const).map(([key, label]) => {
+                  const active = adminBoardContext === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleBoardChange(key)}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('STUDENT_DASHBOARD')}
+                className="h-8 px-3 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogOut size={14} />
+                <span>Exit Console</span>
+              </button>
+            </div>
           </div>
+
+          {/* ALERTS: ERRORS + CRASHES + MAINTENANCE */}
+          <div className="space-y-2.5">
+              {activeErrorCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const now = Date.now();
+                    localStorage.setItem('admin_last_seen_error_ts', now.toString());
+                    setLastSeenErrorTs(now);
+                    setNewErrorCount(0);
+                    setActiveTab('ERROR_LOGS');
+                  }}
+                  className="w-full flex items-center justify-between gap-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-3 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-rose-100 dark:bg-rose-900/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                      <AlertTriangle size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-rose-800 dark:text-rose-200 truncate">
+                        {newErrorCount > 0
+                          ? `${newErrorCount} new error${newErrorCount > 1 ? 's' : ''} logged`
+                          : `${activeErrorCount} active error${activeErrorCount > 1 ? 's' : ''} require review`}
+                      </p>
+                      <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80 truncate">
+                        Open Error Notice Board to inspect stack traces
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                    View <ArrowRight size={13} />
+                  </span>
+                </button>
+              )}
+
+              {maintenanceData?.crashes?.studentDashboard?.detected && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">Student Dashboard Crash Detected</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 truncate mt-0.5">{maintenanceData.crashes.studentDashboard.errorMessage}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => markCrashFixed('studentDashboard').catch(() => {})}
+                    className="shrink-0 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Mark Fixed
+                  </button>
+                </div>
+              )}
+
+              {maintenanceData?.crashes?.adminDashboard?.detected && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/40 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">Admin Dashboard Crash Detected</p>
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 truncate mt-0.5">{maintenanceData.crashes.adminDashboard.errorMessage}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => markCrashFixed('adminDashboard').catch(() => {})}
+                    className="shrink-0 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Mark Fixed
+                  </button>
+                </div>
+              )}
+
+              {/* Maintenance Announcement Collapsible */}
+              <details className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                <summary className="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors list-none">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      <Settings size={15} />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        Maintenance Announcement
+                      </span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        Schedule or broadcast downtime notice to students
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {maintenanceData?.config?.active && (
+                      <span className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-md">
+                        Active
+                      </span>
+                    )}
+                    <span className="text-slate-400 text-xs group-open:rotate-180 transition-transform">▾</span>
+                  </div>
+                </summary>
+                <div className="px-4 pb-4 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1">Title</label>
+                    <input
+                      value={maintForm.title}
+                      onChange={(e) => setMaintForm((f) => ({ ...f, title: e.target.value }))}
+                      placeholder="System Upgrade in Progress"
+                      className="w-full text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1">Message</label>
+                    <textarea
+                      value={maintForm.message}
+                      onChange={(e) => setMaintForm((f) => ({ ...f, message: e.target.value }))}
+                      placeholder="We are updating our system to improve your experience. Please try again after 30 minutes."
+                      rows={3}
+                      className="w-full text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1">Retry Time</label>
+                      <select
+                        value={maintForm.retryMinutes}
+                        onChange={(e) => setMaintForm((f) => ({ ...f, retryMinutes: Number(e.target.value) }))}
+                        className="w-full text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                      >
+                        <option value={15}>15 min</option>
+                        <option value={30}>30 min</option>
+                        <option value={60}>1 hour</option>
+                        <option value={120}>2 hours</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1">Target</label>
+                      <select
+                        value={maintForm.target}
+                        onChange={(e) => setMaintForm((f) => ({ ...f, target: e.target.value as MaintenanceTarget }))}
+                        className="w-full text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                      >
+                        <option value="ALL">All Users</option>
+                        <option value="STUDENT_DASHBOARD">Student Dashboard</option>
+                        <option value="ROUTINE">Routine</option>
+                        <option value="REVISION_HUB">Revision Hub</option>
+                        <option value="MCQ">MCQ</option>
+                        <option value="VIDEOS">Videos</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={maintSaving}
+                      onClick={async () => {
+                        setMaintSaving(true);
+                        try {
+                          await saveMaintenance({ ...maintForm, active: true });
+                        } finally {
+                          setMaintSaving(false);
+                        }
+                      }}
+                      className="flex-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs py-2.5 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      Activate Maintenance
+                    </button>
+                    {maintenanceData?.config?.active && (
+                      <button
+                        type="button"
+                        disabled={maintSaving}
+                        onClick={async () => {
+                          setMaintSaving(true);
+                          try {
+                            await clearMaintenance();
+                          } finally {
+                            setMaintSaving(false);
+                          }
+                        }}
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs py-2.5 rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+                      >
+                        End Maintenance
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </details>
+          </div>
+
+          {/* STUDY ACTIVITY METRICS */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Activity size={15} className="text-slate-400" />
+                <span>Study Activity</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {users.length} total <span aria-hidden="true">·</span> {premiumUsers} premium <span aria-hidden="true">·</span>{' '}
+                {users.length > 0 ? Math.round((activeToday / users.length) * 100) : 0}% active today
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Live now</span>
+                  <Wifi size={14} className="text-emerald-500" />
+                </div>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-2 leading-none">
+                  {onlineCount}
+                </p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5">Currently studying</p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Active today</span>
+                  <BookOpen size={14} className="text-indigo-500" />
+                </div>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-2 leading-none">
+                  {activeToday}
+                </p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5">Last 24 hours</p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">This week</span>
+                  <TrendingUp size={14} className="text-violet-500" />
+                </div>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-2 leading-none">
+                  {activeThisWeek}
+                </p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5">Last 7 days</p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Study streak</span>
+                  <Zap size={14} className="text-amber-500" />
+                </div>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums mt-2 leading-none">
+                  {studyingUsers}
+                </p>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5">Consistent learners</p>
+              </div>
+            </div>
+          </section>
+
+          {/* PRIMARY STUDIOS & WORKSPACES GRID */}
+          <section className="space-y-2.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white px-0.5">
+              Studios &amp; Workspaces
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('MCQ_PROMPT_STUDIO')}
+                className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-300 dark:hover:border-amber-700 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Sparkles size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">MCQ Bank &amp; Prompt Studio</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Class 6–12 · CBSE · BSEB · Comp</p>
+                </div>
+                <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('MATH_MANAGER')}
+                className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300 dark:hover:border-blue-700 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                  <PenTool size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">Math Manager</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Books, notes, solutions &amp; MCQs</p>
+                </div>
+                <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('SELF_STUDY_MANAGER')}
+                className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-300 dark:hover:border-teal-700 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <BookOpen size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">Self Study Manager</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Visibility toggle &amp; lesson MCQs</p>
+                </div>
+                <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('QUESTION_PAPER_BUILDER')}
+                className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-600 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 flex items-center justify-center shrink-0">
+                  <FileText size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">Question Paper Builder</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">A4 PDF export &amp; answer key</p>
+                </div>
+                <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('PEDRO_MANAGER')}
+                className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-violet-300 dark:hover:border-violet-700 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0">
+                  <Bot size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">Pedro AI Master</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Voice, prompts &amp; feature rules</p>
+                </div>
+                <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('SCHOOL_ECOSYSTEM' as any)}
+                className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-300 dark:hover:border-emerald-700 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <GraduationCap size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">School System</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Classes, attendance &amp; reports</p>
+                </div>
+                <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+              </button>
+
+              {currentUser?.role === 'ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('COACHING_CENTRES')}
+                  className="group rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-indigo-300 dark:hover:border-indigo-700 p-3.5 flex items-center gap-3 text-left transition-colors cursor-pointer sm:col-span-2 lg:col-span-3"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <Building2 size={18} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">Coaching Super Admin</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">Multi-centre batches, fees &amp; teacher oversight</p>
+                  </div>
+                  <ArrowRight size={15} className="text-slate-300 group-hover:text-slate-600 dark:group-hover:text-slate-200 shrink-0 transition-colors" />
+                </button>
+              )}
+            </div>
+          </section>
+
+          {/* MODULE DIRECTORY */}
+          <section className="space-y-2.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white px-0.5">
+              Management Modules
+            </h3>
+            <FeatureGroupList
+              activeTab={activeTab}
+              onNavigate={(tab) => {
+                if (tab === 'EXIT') onNavigate('STUDENT_DASHBOARD');
+                else setActiveTab(tab as AdminTab);
+              }}
+              counts={{
+                ADMIN_USERS: users.length,
+                ADMIN_SUB_ADMINS: users.filter((u) => u.role === 'SUB_ADMIN').length,
+                ADMIN_DEMANDS: demands.filter((d) => !d.status || d.status === 'PENDING').length,
+                ADMIN_GLOBAL_CHAT: globalChatMessages.length,
+                ADMIN_ACCESS: recoveryRequests.filter((r) => r.status === 'PENDING').length,
+                ADMIN_RECYCLE: recycleBin.length,
+              }}
+              hasPermission={hasPermission}
+              userRole={currentUser?.role || 'STUDENT'}
+              settings={localSettings}
+            />
+          </section>
+        </div>
       )}
 
             {/* --- STORE MANAGER TAB --- */}

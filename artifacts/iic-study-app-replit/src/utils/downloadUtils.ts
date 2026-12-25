@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
+import { sanitizeDownloadFilename, saveBlobUniversal, saveTextUniversal } from './universalDownload';
 
 export interface DownloadBrandingOptions {
   appName?: string;
@@ -77,21 +78,11 @@ export const downloadAsHTML = (
 </body>
 </html>`;
 
-  try {
-    const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `${safeFilename}.html`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      try { URL.revokeObjectURL(url); document.body.removeChild(a); } catch {}
-    }, 1000);
-  } catch (err) {
-    console.error('[download] HTML generation failed:', err);
-    alert('Download fail hua. Please try again.');
-  }
+  void saveTextUniversal(fullHtml, safeFilename, 'html', 'text/html;charset=utf-8').then((res) => {
+    if (!res.ok) {
+      alert('Download fail hua. Please try again.');
+    }
+  });
 };
 
 /**
@@ -249,7 +240,12 @@ export const downloadAsMHTML = async (
 
     pdf.addImage(imgData, 'JPEG', MARGIN, HEADER_H + MARGIN, contentW, fullImgH);
 
-    pdf.save(`${filename}.pdf`);
+    const pdfBlob = pdf.output('blob');
+    const safePdfName = sanitizeDownloadFilename(filename, 'pdf');
+    const res = await saveBlobUniversal(pdfBlob, safePdfName, { title: pageTitle });
+    if (!res.ok) {
+      throw new Error('Universal PDF save failed');
+    }
 
   } catch (err) {
     console.error('[download] PDF generation failed:', err);

@@ -1,9 +1,17 @@
+import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 import {
   buildStandalonePrintableHtml,
   type QuestionPaperBundle,
 } from './questionPaperPrint';
 import { formatSelfStudyQuestionHtml } from './selfStudyParser';
 import { renderMathInText } from './mathUtils';
+import {
+  sanitizeDownloadFilename,
+  saveBlobUniversal,
+  saveTextUniversal,
+  type SaveFileResult,
+} from './universalDownload';
 
 export interface BrandedCardItem {
   question: string;
@@ -565,16 +573,114 @@ export function measureAndPaginateBrandedCards(
   }
 }
 
-export function downloadBrandedHtml(bundle: QuestionPaperBundle): string {
+export async function downloadBrandedHtml(bundle: QuestionPaperBundle): Promise<SaveFileResult> {
   const html = buildStandalonePrintableHtml(bundle);
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${bundle.docTitle}.html`;
-  a.click();
-  URL.revokeObjectURL(url);
-  return `${bundle.docTitle}.html`;
+  return saveTextUniversal(html, bundle.docTitle, 'html', 'text/html;charset=utf-8');
+}
+
+/**
+ * Generates a real multi-page A4 PDF Blob from every `.qp-page` in the bundle
+ * (preserving Hindi/Devanagari typography, Match-the-Column tables, and 0.3 watermark)
+ * and saves/shares it universally across Desktop, Mobile Chrome, and Android APK.
+ */
+export async function downloadBundleAsPdf(
+  bundle: QuestionPaperBundle,
+  previewIframe?: HTMLIFrameElement | null,
+  onProgress?: (current: number, total: number) => void,
+): Promise<SaveFileResult> {
+  let tempIframe: HTMLIFrameElement | null = null;
+  try {
+    let doc: Document | null = null;
+    if (previewIframe?.contentDocument?.querySelectorAll('.qp-page').length) {
+      doc = previewIframe.contentDocument;
+    } else {
+      tempIframe = document.createElement('iframe');
+      tempIframe.style.position = 'fixed';
+      tempIframe.style.left = '-10000px';
+      tempIframe.style.top = '0';
+      tempIframe.style.width = '794px';
+      tempIframe.style.height = '1200px';
+      tempIframe.style.border = '0';
+      tempIframe.style.opacity = '0';
+      tempIframe.style.pointerEvents = 'none';
+      document.body.appendChild(tempIframe);
+      await new Promise<void>((resolve) => {
+        if (!tempIframe) return resolve();
+        tempIframe.onload = () => resolve();
+        tempIframe.srcdoc = buildStandalonePrintableHtml(bundle);
+      });
+      doc = tempIframe.contentDocument;
+    }
+
+    if (!doc) {
+      return {
+        ok: false,
+        method: 'failed',
+        filename: sanitizeDownloadFilename(bundle.docTitle, 'pdf'),
+      };
+    }
+
+    try {
+      await (doc as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready;
+    } catch {}
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 180));
+
+    const pages = Array.from(doc.querySelectorAll('.qp-page')) as HTMLElement[];
+    if (pages.length === 0) {
+      return {
+        ok: false,
+        method: 'failed',
+        filename: sanitizeDownloadFilename(bundle.docTitle, 'pdf'),
+      };
+    }
+
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+
+    for (let i = 0; i < pages.length; i++) {
+      onProgress?.(i + 1, pages.length);
+      const pageEl = pages[i];
+      const canvas = await html2canvas(pageEl, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        backgroundColor: '#ffffff',
+        logging: false,
+        windowWidth: Math.max(pageEl.scrollWidth, 794),
+        imageTimeout: 12000,
+      });
+
+      const imgData = canvas.toDataURL('image/jpeg', 0.92);
+      if (i > 0) pdf.addPage('a4', 'portrait');
+      const imgAspect = canvas.height / Math.max(1, canvas.width);
+      let renderW = pageW;
+      let renderH = renderW * imgAspect;
+      if (renderH > pageH) {
+        renderH = pageH;
+        renderW = renderH / imgAspect;
+      }
+      const xOffset = (pageW - renderW) / 2;
+      pdf.addImage(imgData, 'JPEG', xOffset, 0, renderW, renderH, undefined, 'FAST');
+    }
+
+    const pdfBlob = pdf.output('blob');
+    const filename = sanitizeDownloadFilename(bundle.docTitle, 'pdf');
+    return saveBlobUniversal(pdfBlob, filename, { title: bundle.docTitle });
+  } catch (err) {
+    console.error('[brandedPdf] PDF generation failed:', err);
+    return {
+      ok: false,
+      method: 'failed',
+      filename: sanitizeDownloadFilename(bundle.docTitle, 'pdf'),
+    };
+  } finally {
+    if (tempIframe) {
+      try {
+        tempIframe.remove();
+      } catch {}
+    }
+  }
 }
 
 // Legacy alias kept clean if referenced elsewhere

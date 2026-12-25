@@ -28,6 +28,7 @@ import {
   type SelfStudyLesson,
 } from '../utils/selfStudyParser';
 import { renderMathInText } from '../utils/mathUtils';
+import { saveTextUniversal } from '../utils/universalDownload';
 import {
   DEFAULT_SELF_STUDY_CONFIG,
   deleteSelfStudyLesson,
@@ -221,14 +222,10 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
   };
 
   const handleDownloadSampleJson = () => {
-    const blob = new Blob([SELF_STUDY_SAMPLE_JSON], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'self_study_sample_8types.json';
-    a.click();
-    URL.revokeObjectURL(url);
-    notify('ok', 'Sample JSON file download ho gayi.');
+    void saveTextUniversal(SELF_STUDY_SAMPLE_JSON, 'self_study_sample_8types', 'json', 'application/json').then((res) => {
+      if (res.method === 'cancelled') return;
+      notify(res.ok ? 'ok' : 'err', res.ok ? 'Sample JSON file download ho gayi.' : 'Download fail hua.');
+    });
   };
 
   const handleCopyJsonTemplate = async () => {
@@ -349,13 +346,11 @@ export const SelfStudyAdminPanel: React.FC<SelfStudyAdminPanelProps> = ({
       return;
     }
     const json = exportSelfStudyLessonJson(lesson);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${meta.subjectName}_${meta.title}`.replace(/[^A-Za-z0-9\u0900-\u097F_-]+/g, '_') + '.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    const baseName = `${meta.subjectName}_${meta.title}`.replace(/[^A-Za-z0-9\u0900-\u097F_-]+/g, '_');
+    void saveTextUniversal(json, baseName, 'json', 'application/json').then((res) => {
+      if (res.method === 'cancelled') return;
+      if (!res.ok) notify('err', 'JSON export fail hua.');
+    });
   };
 
   const handleDeleteLesson = async (lessonId: string) => {

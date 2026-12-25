@@ -167,7 +167,7 @@ export const NstaQuickWheelModal: React.FC<NstaQuickWheelModalProps> = ({
       type: 'QUICK',
       action: 'MISTAKES',
     },
-    {
+    ...(onOpenPedro360 ? [{
       id: 'PEDRO_360',
       title: 'Pedro 360° Studio',
       fullName: 'Pedro 360°',
@@ -176,8 +176,8 @@ export const NstaQuickWheelModal: React.FC<NstaQuickWheelModalProps> = ({
       badge: '360°',
       bgGrad: 'linear-gradient(135deg, #6366f1, #06b6d4)',
       borderGlow: '#06b6d4',
-      type: 'PEDRO_360',
-    },
+      type: 'PEDRO_360' as const,
+    }] : []),
     {
       id: 'OFFLINE',
       title: 'Offline Storage & Downloads',

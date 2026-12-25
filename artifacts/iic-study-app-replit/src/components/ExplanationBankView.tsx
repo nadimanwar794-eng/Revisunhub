@@ -734,23 +734,55 @@ export const ExplanationBankView: React.FC<ExplanationBankViewProps> = ({
     void loadAllSavedSources();
   }, [mainTab, savedItems.length, loadAllSavedSources]);
 
-  // Load Default Bank manifest when user selects DEFAULT_BANK tab
+  // Load Default Bank manifest when user selects DEFAULT_BANK tab (instant offline cache + network timeout)
   useEffect(() => {
     if (mainTab !== 'LIBRARY' || sourceFilter !== 'DEFAULT_BANK' || bankFiles.length > 0) return;
+    let active = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12000);
     setBankLoading(true);
     setBankError(null);
-    fetch('/data/mcq-bank/manifest.json')
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data: { files?: string[] }) => {
-        setBankFiles(Array.isArray(data?.files) ? data.files : []);
-      })
+
+    const loadManifest = async () => {
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open('nsta-mcq-bank-v1');
+          const cached = await cache.match('/data/mcq-bank/manifest.json');
+          if (cached) {
+            const cachedData = (await cached.json()) as { files?: string[] };
+            if (Array.isArray(cachedData?.files) && cachedData.files.length > 0) {
+              if (active) setBankFiles(cachedData.files);
+              return;
+            }
+          }
+        }
+      } catch {}
+
+      const res = await fetch('/data/mcq-bank/manifest.json', { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) throw new Error('Invalid manifest response');
+      const data = (await res.clone().json()) as { files?: string[] };
+      if ('caches' in window) {
+        void caches.open('nsta-mcq-bank-v1').then((c) => c.put('/data/mcq-bank/manifest.json', res.clone())).catch(() => {});
+      }
+      if (active) setBankFiles(Array.isArray(data?.files) ? data.files : []);
+    };
+
+    void loadManifest()
       .catch(() => {
-        setBankError('Default question bank load nahi ho paya.');
+        if (active) setBankError('Default question bank load nahi ho paya — internet check karein ya pehle "Save Offline" dabayein.');
       })
-      .finally(() => setBankLoading(false));
+      .finally(() => {
+        window.clearTimeout(timer);
+        if (active) setBankLoading(false);
+      });
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [mainTab, sourceFilter, bankFiles.length]);
 
   // Check how many Default MCQ Bank files are already saved offline
@@ -850,58 +882,89 @@ export const ExplanationBankView: React.FC<ExplanationBankViewProps> = ({
   useEffect(() => {
     if (mainTab !== 'LIBRARY' || sourceFilter !== 'DEFAULT_BANK' || !bankSubjectFile) return;
     let active = true;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15000);
     setBankLoading(true);
     setBankError(null);
-    fetch(`/data/mcq-bank/${bankSubjectFile}.json`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((payload: SubjectQuestionBankPayload) => {
-        if (!active) return;
-        const meta = parseBankFileMeta(bankSubjectFile);
-        const subjectId = payload.subjectId || meta?.subject || bankSubjectFile;
-        const subjectLabel = formatBankSubject(subjectId);
-        const classStr = String(payload.classLevel || meta?.classLevel || '');
-        const lessonsObj = payload?.lessons && typeof payload.lessons === 'object' ? payload.lessons : {};
-        const mapped: ExplanationItem[] = [];
-        Object.entries(lessonsObj).forEach(([lessonId, tuples]) => {
-          if (!Array.isArray(tuples)) return;
-          const chapter = deriveCleanLessonTitle(lessonId, payload.board || meta?.board || 'bseb', classStr, subjectId, tuples);
-          tuples.forEach((tuple, idx) => {
-            const [, qText, rawOpts, ansIdx, rawExp, rawTopic] = tuple;
-            const opts = Array.isArray(rawOpts) ? rawOpts.map((x) => String(x ?? '').trim()) : [];
-            if (!qText || opts.length < 2) return;
-            mapped.push({
-              id: `db_${bankSubjectFile}_${lessonId}_${idx}`,
-              source: 'DEFAULT_BANK',
-              sourceLabel:
-                payload.board === 'competition'
-                  ? 'Competition'
-                  : `${(payload.board || 'BSEB').toUpperCase()} C${classStr}`,
-              subject: subjectLabel,
-              chapter,
-              topic: String(rawTopic || '').trim(),
-              question: String(qText || '').trim(),
-              options: opts,
-              correctIndex: Math.max(0, Math.min(opts.length - 1, Number(ansIdx) || 0)),
-              explanation: String(rawExp || '').trim(),
-            });
+    const jsonPath = `/data/mcq-bank/${bankSubjectFile}.json`;
+
+    const applyPayload = (payload: SubjectQuestionBankPayload) => {
+      if (!active) return;
+      const meta = parseBankFileMeta(bankSubjectFile);
+      const subjectId = payload.subjectId || meta?.subject || bankSubjectFile;
+      const subjectLabel = formatBankSubject(subjectId);
+      const classStr = String(payload.classLevel || meta?.classLevel || '');
+      const lessonsObj = payload?.lessons && typeof payload.lessons === 'object' ? payload.lessons : {};
+      const mapped: ExplanationItem[] = [];
+      Object.entries(lessonsObj).forEach(([lessonId, tuples]) => {
+        if (!Array.isArray(tuples)) return;
+        const chapter = deriveCleanLessonTitle(lessonId, payload.board || meta?.board || 'bseb', classStr, subjectId, tuples);
+        tuples.forEach((tuple, idx) => {
+          const [, qText, rawOpts, ansIdx, rawExp, rawTopic] = tuple;
+          const opts = Array.isArray(rawOpts) ? rawOpts.map((x) => String(x ?? '').trim()) : [];
+          if (!qText || opts.length < 2) return;
+          mapped.push({
+            id: `db_${bankSubjectFile}_${lessonId}_${idx}`,
+            source: 'DEFAULT_BANK',
+            sourceLabel:
+              payload.board === 'competition'
+                ? 'Competition'
+                : `${(payload.board || 'BSEB').toUpperCase()} C${classStr}`,
+            subject: subjectLabel,
+            chapter,
+            topic: String(rawTopic || '').trim(),
+            question: String(qText || '').trim(),
+            options: opts,
+            correctIndex: Math.max(0, Math.min(opts.length - 1, Number(ansIdx) || 0)),
+            explanation: String(rawExp || '').trim(),
           });
         });
-        setBankItems(mapped);
-        setVisibleCount(PAGE_SIZE);
-      })
+      });
+      setBankItems(mapped);
+      setVisibleCount(PAGE_SIZE);
+    };
+
+    const loadSubject = async () => {
+      try {
+        if ('caches' in window) {
+          const cache = await caches.open('nsta-mcq-bank-v1');
+          const cached = await cache.match(jsonPath);
+          if (cached) {
+            const payload = (await cached.json()) as SubjectQuestionBankPayload;
+            if (payload?.lessons) {
+              applyPayload(payload);
+              return;
+            }
+          }
+        }
+      } catch {}
+
+      const res = await fetch(jsonPath, { signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) throw new Error('Invalid JSON response');
+      const payload = (await res.clone().json()) as SubjectQuestionBankPayload;
+      if ('caches' in window) {
+        void caches.open('nsta-mcq-bank-v1').then((c) => c.put(jsonPath, res.clone())).catch(() => {});
+      }
+      applyPayload(payload);
+    };
+
+    void loadSubject()
       .catch(() => {
         if (!active) return;
-        setBankError('Selected subject load nahi ho paya.');
+        setBankError('Selected subject load nahi ho paya — internet slow/off hai ya cache nahi hua.');
         setBankItems([]);
       })
       .finally(() => {
+        window.clearTimeout(timer);
         if (active) setBankLoading(false);
       });
+
     return () => {
       active = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [mainTab, sourceFilter, bankSubjectFile]);
 

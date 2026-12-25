@@ -2397,9 +2397,11 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
     return [...names, ...ids];
   }, [settings?.customBooks]);
 
-  // Pedro Voice on-demand routine listener
+  // Pedro Voice on-demand routine listener (only when enabled in Admin)
+  const isPedroEnabled = settings?.pedroConfig?.enabled === true;
   const [isSpeakingRoutine, setIsSpeakingRoutine] = useState(false);
   const handleSpeakPedroRoutine = () => {
+    if (!isPedroEnabled) return;
     if (isSpeakingRoutine) {
       stopPedroVoice();
       setIsSpeakingRoutine(false);
@@ -3051,20 +3053,22 @@ export const MyRoutine: React.FC<MyRoutineProps> = ({ user, activeBoard, activeC
               <h1 className="font-black text-sm flex items-center gap-1.5" style={{ color: theme.textPrimary || '#0f172a' }}>
                 <CalendarCheck size={16} className="shrink-0" style={{ color: theme.primary }} /> My Routine
               </h1>
-              <button
-                id="routine-pedro-listen-btn"
-                onClick={handleSpeakPedroRoutine}
-                className="px-2 py-0.5 rounded-full text-[10px] font-black flex items-center gap-1 transition active:scale-95 border cursor-pointer shrink-0"
-                style={{
-                  background: isSpeakingRoutine ? `${theme.primary}25` : `${theme.primary}10`,
-                  borderColor: `${theme.primary}35`,
-                  color: theme.primary,
-                }}
-                title="Pedro se routine summary suniye"
-              >
-                <span>{isSpeakingRoutine ? '🔊' : '🎙️'}</span>
-                <span>Pedro se suniye</span>
-              </button>
+              {isPedroEnabled && (
+                <button
+                  id="routine-pedro-listen-btn"
+                  onClick={handleSpeakPedroRoutine}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-black flex items-center gap-1 transition active:scale-95 border cursor-pointer shrink-0"
+                  style={{
+                    background: isSpeakingRoutine ? `${theme.primary}25` : `${theme.primary}10`,
+                    borderColor: `${theme.primary}35`,
+                    color: theme.primary,
+                  }}
+                  title="Pedro se routine summary suniye"
+                >
+                  <span>{isSpeakingRoutine ? '🔊' : '🎙️'}</span>
+                  <span>Pedro se suniye</span>
+                </button>
+              )}
             </div>
             {/* Routine ON/OFF toggle — compact */}
             <button

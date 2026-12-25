@@ -19,6 +19,8 @@ interface Props {
   maintenanceMessage?: string;
   /** Override retry minutes shown when crashTarget is set */
   maintenanceRetryMinutes?: number;
+  /** Whether Pedro AI mascot/voice is enabled in maintenance screen (defaults false) */
+  pedroEnabled?: boolean;
   /** Custom fallback renderer — overrides compact/crashTarget fallback. Receives (error, onRetry). */
   fallback?: (error: Error | null, onRetry: () => void) => ReactNode;
 }
@@ -172,6 +174,7 @@ export class ErrorBoundary extends Component<Props, State> {
           message={this.props.maintenanceMessage}
           retryMinutes={this.props.maintenanceRetryMinutes}
           pageName={this.props.fallbackLabel}
+          pedroEnabled={this.props.pedroEnabled}
           onRetry={this.handleRetry}
           onGoHome={this.handleGoHome}
         />

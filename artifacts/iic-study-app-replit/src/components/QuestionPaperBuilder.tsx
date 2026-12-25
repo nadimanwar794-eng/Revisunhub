@@ -39,6 +39,7 @@ import {
   type SelfStudyIndex,
 } from '../utils/selfStudyStore';
 import { renderMathInText } from '../utils/mathUtils';
+import { saveTextUniversal } from '../utils/universalDownload';
 import {
   buildPaperIdCode,
   deleteQuestionPaper,
@@ -889,25 +890,27 @@ export const QuestionPaperBuilder: React.FC<QuestionPaperBuilderProps> = ({ sett
 
   const handleDownloadHtml = () => {
     const html = buildStandalonePrintableHtml(activeBundle);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${activeBundle.docTitle}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
-    flash('ok', 'Printable A4 HTML download ho gayi (open karke PDF Save kar sakte hain).');
+    void saveTextUniversal(html, activeBundle.docTitle, 'html', 'text/html;charset=utf-8').then((res) => {
+      if (res.method === 'cancelled') return;
+      if (res.ok) {
+        flash(
+          'ok',
+          res.method === 'share'
+            ? 'HTML ready — Files/Save select karke PDF Print kar sakte hain.'
+            : 'Printable A4 HTML download ho gayi (open karke PDF Save kar sakte hain).',
+        );
+      } else {
+        flash('err', 'HTML download nahi ho paya — dubara try karein.');
+      }
+    });
   };
 
   const handleDownloadJsonBackup = (p: SavedQuestionPaper) => {
-    const blob = new Blob([exportQuestionPaperJson(p)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(p.paperIdCode || p.paperTitle).replace(/[^a-zA-Z0-9_-]+/g, '_')}_v${p.version}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    flash('ok', 'JSON backup download ho gaya.');
+    const rawName = `${(p.paperIdCode || p.paperTitle).replace(/[^a-zA-Z0-9_-]+/g, '_')}_v${p.version}`;
+    void saveTextUniversal(exportQuestionPaperJson(p), rawName, 'json', 'application/json').then((res) => {
+      if (res.method === 'cancelled') return;
+      flash(res.ok ? 'ok' : 'err', res.ok ? 'JSON backup download ho gaya.' : 'JSON download fail hua.');
+    });
   };
 
   const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {

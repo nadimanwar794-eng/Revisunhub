@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, FileCode2, Printer, X } from 'lucide-react';
+import { Columns2, Download, FileCode2, Loader2, Printer, X } from 'lucide-react';
 import {
   buildStandalonePrintableHtml,
   printQuestionPaperDirect,
@@ -7,6 +7,7 @@ import {
 } from '../utils/questionPaperPrint';
 import {
   downloadBrandedHtml,
+  downloadBundleAsPdf,
   measureAndPaginateBrandedCards,
   type BrandedCardItem,
   type BrandedDocMeta,
@@ -48,6 +49,7 @@ export const A4DocumentPreviewModal: React.FC<A4DocumentPreviewModalProps> = ({
   const [density, setDensity] = useState<'ultra' | 'compact' | 'standard'>(initialDensity);
   const [twoColumn, setTwoColumn] = useState(initialTwoColumn);
   const [toast, setToast] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [fitScale, setFitScale] = useState(1);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -104,10 +106,44 @@ export const A4DocumentPreviewModal: React.FC<A4DocumentPreviewModalProps> = ({
     window.setTimeout(() => setToast(null), 3500);
   };
 
-  const handleHtmlBackup = () => {
-    const fname = downloadBrandedHtml(activeBundle);
-    setToast(`${fname} save ho gayi (browser me open karke Print karein).`);
-    window.setTimeout(() => setToast(null), 3500);
+  const handleHtmlBackup = async () => {
+    const res = await downloadBrandedHtml(activeBundle);
+    if (res.method === 'cancelled') return;
+    if (res.ok) {
+      setToast(
+        res.method === 'share'
+          ? `${res.filename} ready — Files/Save select karein.`
+          : `${res.filename} download ho gayi.`,
+      );
+    } else {
+      setToast('HTML download nahi ho paya — dubara try karein.');
+    }
+    window.setTimeout(() => setToast(null), 4000);
+  };
+
+  const handleDownloadPdf = async () => {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    setToast(`PDF ban raha hai (${totalPages} ${totalPages === 1 ? 'page' : 'pages'})...`);
+    try {
+      const res = await downloadBundleAsPdf(activeBundle, iframeRef.current, (cur, tot) => {
+        setToast(`PDF page ${cur}/${tot} render ho raha hai...`);
+      });
+      if (res.method === 'cancelled') {
+        setToast(null);
+      } else if (res.ok) {
+        setToast(
+          res.method === 'share'
+            ? `${res.filename} ready — Save to Files / Drive select karein.`
+            : `${res.filename} download ho gaya!`,
+        );
+      } else {
+        setToast('Direct PDF fail hua — HTML button ya Print try karein.');
+      }
+    } finally {
+      setPdfBusy(false);
+      window.setTimeout(() => setToast(null), 4500);
+    }
   };
 
   return (
@@ -122,23 +158,33 @@ export const A4DocumentPreviewModal: React.FC<A4DocumentPreviewModalProps> = ({
             {toast && <p className="text-[10px] font-bold text-amber-300 mt-0.5">{toast}</p>}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
             <button
               type="button"
-              onClick={handleHtmlBackup}
-              className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-              title="Backup HTML download"
+              onClick={() => void handleHtmlBackup()}
+              className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="Download HTML file"
             >
               <FileCode2 size={13} />
               <span>HTML</span>
             </button>
             <button
               type="button"
+              disabled={pdfBusy}
+              onClick={() => void handleDownloadPdf()}
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 text-[11px] sm:text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
+              title="Download real PDF file"
+            >
+              {pdfBusy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              <span>{pdfBusy ? 'Building...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
-              className="px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] sm:text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] sm:text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
             >
               <Printer size={14} />
-              <span>Print / Save PDF</span>
+              <span className="hidden sm:inline">Print</span>
             </button>
             <button
               type="button"

@@ -25,6 +25,7 @@ import { LevelLeaderboard } from "./LevelLeaderboard";
 import { StudentLevelPage } from "./StudentLevelPage";
 import { TopBarRow2XpBar } from "./TopBarRow2XpBar";
 import { UserLevelBadge, UserNameTierBadge, UserBadgeGroup } from "./UserLevelBadge";
+import { FocusGuardianCard } from "./profile/FocusGuardianCard";
 import {
   User,
   Subject,
@@ -787,6 +788,9 @@ export const StudentDashboard: React.FC<Props> = ({
   onOpenMcqAnalysis,
   onUpdateUser,
 }) => {
+  // Pedro is ON by default only on Auth screen; everywhere else it is opt-in via Admin Panel.
+  const isPedroAppEnabled = settings?.pedroConfig?.enabled === true;
+
   const [themeRevision, setThemeRevision] = useState(0);
   useEffect(() => {
     const handler = () => setThemeRevision(v => v + 1);
@@ -888,7 +892,7 @@ export const StudentDashboard: React.FC<Props> = ({
   } | null>(null);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !isPedroAppEnabled) return;
 
     const performVipExpiryCheck = () => {
       const vipAlert = PedroEngine.checkVipExpiryWarning(user);
@@ -937,7 +941,7 @@ export const StudentDashboard: React.FC<Props> = ({
     return () => {
       window.removeEventListener('nst-trigger-pedro-vip-expiry', handleManualTrigger);
     };
-  }, [user?.id, user?.subscriptionEndDate, user?.isPremium]);
+  }, [user?.id, user?.subscriptionEndDate, user?.isPremium, isPedroAppEnabled]);
 
   // ── Tier Theme (Ultra=navy · Basic=blue · Free=sky) ─────────────────────
   // Priority:
@@ -1290,7 +1294,7 @@ export const StudentDashboard: React.FC<Props> = ({
     document.documentElement.style.setProperty('--level-anim-speed', String(speed));
   }, [settings?.levelAnimationSpeed]);
 
-  // Active Top Bar Effects (Custom user animation -> Admin configured Top Bar Effects -> Level fallback)
+  // Active Top Bar Effects (Custom user animation -> Admin configured Top Bar Effects; level-based fallback disabled)
   const activeTopBarEffects = React.useMemo(() => {
     if (levelAnimOff) return [];
     if (user.customAnimation?.effectId) {
@@ -1305,19 +1309,18 @@ export const StudentDashboard: React.FC<Props> = ({
     if (adminEffects.length > 0) {
       return adminEffects;
     }
-    const effLvl = (user.role === 'ADMIN' || user.role === 'SUB_ADMIN') ? LEVEL_INFO[14] : _userLevelInfo;
-    return getLevelTopBarEffects(effLvl, settings?.levelAnimationSpeed);
-  }, [levelAnimOff, user.customAnimation, user.role, _userLevelInfo, settings?.topBarEffects, settings?.levelAnimationSpeed]);
+    return [];
+  }, [levelAnimOff, user.customAnimation, settings?.topBarEffects]);
 
-  // Active Profile Card Effects (Admin Profile Card Effects -> Admin Top Bar Effects -> Active Top Bar Effects)
+  // Active Profile Card Effects (Admin Profile Card Effects only when explicitly enabled; no level-based animation)
   const activeProfileEffects = React.useMemo(() => {
     if (levelAnimOff) return [];
     const adminProfileEffects = (settings?.profileBarEffects || []).filter(e => e.enabled);
     if (adminProfileEffects.length > 0) {
       return adminProfileEffects;
     }
-    return activeTopBarEffects;
-  }, [levelAnimOff, settings?.profileBarEffects, activeTopBarEffects]);
+    return [];
+  }, [levelAnimOff, settings?.profileBarEffects]);
 
   // Free quota (0 free views — credit-only, but track key for limit enforcement)
   const _freeHtmlKey   = `nst_free_html_${user.id}_${_todayKey}`;
@@ -3227,6 +3230,7 @@ export const StudentDashboard: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
+    if (!isPedroAppEnabled) return;
     const handleHiddenChange = (e: any) => {
       setIsPedroHidden(!!e.detail?.isHidden);
     };
@@ -3241,7 +3245,7 @@ export const StudentDashboard: React.FC<Props> = ({
       window.removeEventListener('nst-restore-pedro', handleRestore);
       window.removeEventListener('nst-show-pedro', handleRestore);
     };
-  }, []);
+  }, [isPedroAppEnabled]);
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [showPhotoFullscreen, setShowPhotoFullscreen] = useState(false);
 
@@ -3579,6 +3583,7 @@ export const StudentDashboard: React.FC<Props> = ({
   const [splashPurchaseDuration, setSplashPurchaseDuration] = useState<1 | 7 | 30>(7);
   const [showLevelChooser, setShowLevelChooser] = useState(false);
   const [showProfileSettings, setShowProfileSettings] = useState(false);
+  const [showProfileLevelRoadmap, setShowProfileLevelRoadmap] = useState(false);
   const [showStudyModeModal, setShowStudyModeModal] = useState(false);
   const [isUpdatingName, setIsUpdatingName] = useState(false);
 
@@ -9290,7 +9295,7 @@ export const StudentDashboard: React.FC<Props> = ({
   // ── PEDRO LEVEL 5+ AUTO-CLAIM MAILBOX REWARDS ─────────────────────────
   // User Requirement: "pedro 5 me automatic mailbox me aane wale rewards ko student ke kahe bina claim kr lega aur uske bad student ko mailbox me vo rewards claim milenge... aur mailbox button bhi gayab ho jayega"
   useEffect(() => {
-    if (!user || !PedroEngine.canAutoClaimMailbox(user)) return;
+    if (!isPedroAppEnabled || !user || !PedroEngine.canAutoClaimMailbox(user)) return;
     const pendingRewards = (user.inbox || []).filter(
       (m: any) =>
         (m.type === 'REWARD' || m.type === 'GIFT') &&
@@ -9324,7 +9329,7 @@ export const StudentDashboard: React.FC<Props> = ({
     pedroSpeak(claimSpeech, { rate: 1.1, showBubble: true });
     addAppNotification("Pedro Auto-Claim 🤖", claimSpeech, "SUCCESS");
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.inbox?.length, user?.studyXp, user?.totalScore, user?.subscriptionTier]);
+  }, [user?.inbox?.length, user?.studyXp, user?.totalScore, user?.subscriptionTier, isPedroAppEnabled]);
 
   const userRef = React.useRef(user);
   useEffect(() => {
@@ -16516,1216 +16521,53 @@ export const StudentDashboard: React.FC<Props> = ({
             />
           )}
 
-          {/* ── CARD 1: Identity & Recovery (Premium 2-Column Split) ── */}
-          <div className="mx-3 mt-3 rounded-3xl overflow-hidden mb-3" style={{ background: _pCard, border: _pBdrMain, boxShadow: _light ? `0 12px 48px ${tierTheme.primary}30, 0 4px 20px rgba(0,0,0,0.15)` : '0 12px 48px rgba(0,0,0,0.55), 0 0 24px rgba(234, 179, 8, 0.08)' }}>
-
-            {/* ── Profile Header ── */}
-            <div className="relative overflow-hidden" style={{
-              background: _light
-                ? `linear-gradient(160deg, ${tierTheme.primary}10 0%, ${tierTheme.primary}04 50%, transparent 100%)`
-                : 'linear-gradient(160deg, rgba(234, 179, 8, 0.14) 0%, rgba(18, 27, 51, 0.95) 45%, rgba(11, 18, 34, 0.98) 100%)',
-              paddingTop: 20,
-              paddingBottom: 20,
-            }}>
-
-              {/* Profile Card Animations & Effects Layer */}
-              <TopBarEffectsLayer effects={activeProfileEffects} />
-
-              {/* Background mesh dots — decorative */}
-              {!_light && (
-                <svg className="absolute inset-0 w-full h-full opacity-[0.05] pointer-events-none" xmlns="http://www.w3.org/2000/svg">
-                  <defs>
-                    <pattern id="pdots" x="0" y="0" width="28" height="28" patternUnits="userSpaceOnUse">
-                      <circle cx="2" cy="2" r="1.2" fill={tierTheme.primary} />
-                    </pattern>
-                  </defs>
-                  <rect width="100%" height="100%" fill="url(#pdots)" />
-                </svg>
-              )}
-
-              {/* ═══ TWO-COLUMN SIDE-BY-SIDE CONTAINER (STRICT SIDE-BY-SIDE ON ALL SCREENS) ═══ */}
-              <div className="relative z-10 px-2 sm:px-4">
-                <div className="flex flex-row items-stretch gap-2.5 sm:gap-4">
-
-                  {/* ── LEFT COLUMN: Account Recovery Data ── */}
-                  <div className="flex-1 min-w-0 flex flex-col justify-center">
-                    <div
-                      id="profile-recovery-card"
-                      className="rounded-2xl overflow-hidden h-full flex flex-col justify-between transition-all duration-300"
-                      style={{
-                        background: _light ? 'rgba(255,255,255,0.85)' : 'rgba(18, 27, 51, 0.85)',
-                        backdropFilter: 'blur(16px)',
-                        border: _light ? `1px solid ${tierTheme.primary}25` : '1px solid rgba(255, 255, 255, 0.10)',
-                        boxShadow: `0 8px 32px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.06)`,
-                      }}
-                    >
-                      {/* Header */}
-                      <div className="flex items-center justify-between gap-1.5 px-3 py-2" style={{ borderBottom: _light ? `1px solid ${tierTheme.primary}15` : '1px solid rgba(255, 255, 255, 0.08)' }}>
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <div className="w-5.5 h-5.5 rounded-md flex items-center justify-center shrink-0" style={{
-                            background: _light ? `${tierTheme.primary}15` : 'rgba(234, 179, 8, 0.15)',
-                            border: _light ? `1px solid ${tierTheme.primary}30` : '1px solid rgba(234, 179, 8, 0.35)',
-                          }}>
-                            <ShieldCheck size={12} className={_light ? "text-amber-600" : "text-amber-400"} />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="font-black uppercase tracking-wider text-[9px] truncate" style={{ color: _light ? _pTxtColor : '#fbbf24' }}>
-                              Recovery Data
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => {
-                            setRecoveryData({
-                              mobile: (user as any).mobile || '',
-                              password: (user as any).password || '',
-                              email: user.email || '',
-                              securityQuestion: user.securityQuestion || "Aapka favorite subject kaunsa hai?",
-                              securityAnswer: user.securityAnswer || "",
-                            });
-                            setShowRecoveryModal(true);
-                          }}
-                          className="shrink-0 flex items-center gap-1 px-2 py-0.5 rounded-md font-bold active:scale-95 transition-transform text-[8.5px] cursor-pointer"
-                          style={{
-                            background: _light ? `${tierTheme.primary}15` : 'rgba(234, 179, 8, 0.15)',
-                            color: _light ? tierTheme.primary : '#fde047',
-                            border: _light ? `1px solid ${tierTheme.primary}30` : '1px solid rgba(234, 179, 8, 0.35)'
-                          }}
-                        >
-                          <Edit3 size={9} />
-                          <span>Edit</span>
-                        </button>
-                      </div>
-
-                      {/* Credentials List */}
-                      <div className="divide-y divide-white/[0.04] flex-1 flex flex-col justify-around text-left">
-                        {/* Mobile item */}
-                        <div className="flex items-center justify-between gap-1 px-3 py-1.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Smartphone size={12} className={_light ? "text-slate-500 shrink-0" : "text-slate-400 shrink-0"} />
-                            <div className="min-w-0">
-                              <span className="text-[7.5px] font-bold uppercase tracking-wider block" style={{ color: _pTxtSubColor }}>Mobile</span>
-                              <span className="text-[10px] font-semibold truncate block" style={{ color: _light ? _pTxtColor : '#f8fafc' }}>
-                                {(user as any).mobile || <span style={{ color: _pTxtMutedColor, fontWeight: 400 }}>Not set</span>}
-                              </span>
-                            </div>
-                          </div>
-                          {(user as any).mobile ? (
-                            <span className="inline-flex items-center gap-1 text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full border border-emerald-500/25 shrink-0">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
-                              Set
-                            </span>
-                          ) : (
-                            <span className="text-[8px] font-medium text-slate-400/80 bg-white/5 px-1.5 py-0.5 rounded-full shrink-0">
-                              Empty
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Email item */}
-                        <div className="flex items-center justify-between gap-1 px-3 py-1.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Mail size={12} className={_light ? "text-slate-500 shrink-0" : "text-slate-400 shrink-0"} />
-                            <div className="min-w-0">
-                              <span className="text-[7.5px] font-bold uppercase tracking-wider block" style={{ color: _pTxtSubColor }}>Email</span>
-                              <span className="text-[10px] font-semibold truncate block max-w-[100px] sm:max-w-[150px]" style={{ color: _light ? _pTxtColor : '#f8fafc' }}>
-                                {user.email || <span style={{ color: _pTxtMutedColor, fontWeight: 400 }}>Not set</span>}
-                              </span>
-                            </div>
-                          </div>
-                          {user.email ? (
-                            <span className="inline-flex items-center gap-1 text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full border border-emerald-500/25 shrink-0">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                              Set
-                            </span>
-                          ) : (
-                            <span className="text-[8px] font-medium text-slate-400/80 bg-white/5 px-1.5 py-0.5 rounded-full shrink-0">
-                              Empty
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Security question item */}
-                        <div className="flex items-center justify-between gap-1 px-3 py-1.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <KeyRound size={12} className={_light ? "text-slate-500 shrink-0" : "text-slate-400 shrink-0"} />
-                            <div className="min-w-0">
-                              <span className="text-[7.5px] font-bold uppercase tracking-wider block" style={{ color: _pTxtSubColor }}>Sec. Key</span>
-                              <span className="text-[10px] font-semibold truncate block tracking-widest" style={{ color: _light ? _pTxtColor : '#f8fafc' }}>
-                                {user.securityAnswer ? '••••••••' : <span style={{ color: _pTxtMutedColor, fontWeight: 400 }}>Not set</span>}
-                              </span>
-                            </div>
-                          </div>
-                          {user.securityAnswer ? (
-                            <span className="inline-flex items-center gap-1 text-[8px] font-bold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-full border border-emerald-500/25 shrink-0">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                              Set
-                            </span>
-                          ) : (
-                            <span className="text-[8px] font-medium text-slate-400/80 bg-white/5 px-1.5 py-0.5 rounded-full shrink-0">
-                              Empty
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Student ID item */}
-                        <div className="flex items-center justify-between gap-1 px-3 py-1.5">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <BadgeCheck size={12} className="text-amber-400 shrink-0" />
-                            <div className="min-w-0">
-                              <span className="text-[7.5px] font-bold uppercase tracking-wider block" style={{ color: _pTxtSubColor }}>Roll ID</span>
-                              <span className="text-[10px] font-mono font-bold truncate block tracking-wider" style={{ color: _light ? _pTxtColor : '#fde047' }}>
-                                {isGuestUser ? 'Not Assigned' : (user.displayId || user.id)}
-                              </span>
-                            </div>
-                          </div>
-                          {isGuestUser ? (
-                            <button
-                              onClick={() => setGuestRestrictionModal({
-                                isOpen: true,
-                                featureName: 'Student Roll ID & UID',
-                                customMessage: 'Guest account me Roll ID generate nahi hota hai. Apne account ko Google se bind karein taaki aapko official Student Roll ID mil sake aur progress safe rahe!'
-                              })}
-                              className="shrink-0 px-2 py-0.5 rounded-md text-[8.5px] font-bold active:scale-95 transition-all cursor-pointer flex items-center gap-1 bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                              title="Google se Bind karein"
-                            >
-                              <span>Bind Google</span>
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => { try { navigator.clipboard.writeText(user.displayId || user.id); showAlert('Student ID copied!', 'SUCCESS'); } catch {} }}
-                              className="shrink-0 px-2 py-0.5 rounded-md text-[8.5px] font-bold active:scale-95 transition-all cursor-pointer flex items-center gap-1"
-                              style={{
-                                background: _light ? `${tierTheme.primary}14` : 'rgba(234, 179, 8, 0.15)',
-                                border: _light ? `1px solid ${tierTheme.primary}30` : '1px solid rgba(234, 179, 8, 0.35)',
-                                color: _light ? tierTheme.primary : '#fde047',
-                              }}
-                              title="Copy Student ID"
-                            >
-                              <Copy size={8.5} />
-                              <span>Copy</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* ── RIGHT COLUMN: Avatar Picture (Bigger 4x3 Portrait) & User Name ── */}
-                  <div className="w-[155px] sm:w-[195px] shrink-0 flex flex-col items-center justify-between py-1 px-0.5">
-                    {/* 4x3 Portrait Photo Card (lambai 4, chaulai 3 — Bigger size 102x136) */}
-                    <div className="relative flex items-center justify-center">
-                      {/* Ambient Halo / Glow behind the card */}
-                      <div
-                        className="absolute inset-0 rounded-2xl blur-lg pointer-events-none opacity-40"
-                        style={{
-                          background: `radial-gradient(circle, ${_pLvl.color}50 0%, transparent 75%)`,
-                          transform: 'scale(1.10)',
-                        }}
-                      />
-
-                      {/* Portrait Container: 3:4 aspect ratio (Width: 102px, Height: 136px) */}
-                      <div
-                        id="profile-avatar-circle"
-                        onClick={() => setShowPhotoFullscreen(true)}
-                        title="Photo fullscreen dekhne ke liye click karein"
-                        className="relative rounded-2xl overflow-hidden flex items-center justify-center cursor-pointer group active:scale-95 transition-all select-none shadow-2xl border"
-                        style={{
-                          width: 104,
-                          height: 138,
-                          background: _light
-                            ? `linear-gradient(145deg, ${_pLvl.color}25 0%, rgba(255,255,255,0.9) 100%)`
-                            : `linear-gradient(145deg, ${_pLvl.color}25 0%, rgba(18,27,51,0.95) 100%)`,
-                          borderColor: 'rgba(255, 255, 255, 0.20)',
-                          boxShadow: `0 10px 30px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.15)`,
-                        }}
-                      >
-                        {user.photoURL && (user.avatarChoice === 'gmail' || user.avatarChoice === 'custom' || !user.avatarChoice) ? (
-                          <img
-                            src={user.photoURL}
-                            alt="Profile"
-                            className="w-full h-full object-cover select-none transition-transform duration-300 group-hover:scale-105"
-                          />
-                        ) : settings?.appLogo ? (
-                          <img
-                            src={settings.appLogo}
-                            alt="logo"
-                            className="w-full h-full object-cover select-none transition-transform duration-300 group-hover:scale-105"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center font-black" style={{ color: _pLvl.color }}>
-                            <span style={{ fontSize: 38 }}>{(user.name || 'S').charAt(0).toUpperCase()}</span>
-                            <span className="text-[10px] opacity-70 uppercase tracking-widest mt-1.5">Student</span>
-                          </div>
-                        )}
-
-                        {/* Subtle inner top-edge glass shine */}
-                        <div
-                          className="absolute inset-x-0 top-0 h-8 pointer-events-none opacity-40"
-                          style={{
-                            background: 'linear-gradient(180deg, rgba(255,255,255,0.7) 0%, transparent 100%)',
-                          }}
-                        />
-
-                        {/* Hover hint */}
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                          <span className="text-white text-[8.5px] font-bold px-2 py-0.5 bg-black/60 rounded-full">Zoom</span>
-                        </div>
-
-                        {/* Camera Button seamlessly docked in corner */}
-                        <button
-                          type="button"
-                          id="profile-camera-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowCameraModal(true);
-                          }}
-                          title="Photo badlein ya naya click karein (Camera / Gallery)"
-                          className="absolute bottom-1.5 right-1.5 w-6.5 h-6.5 rounded-lg bg-slate-950/85 backdrop-blur-md text-amber-400 border border-amber-400/40 hover:bg-slate-900 shadow-md flex items-center justify-center cursor-pointer active:scale-90 transition-transform z-20"
-                        >
-                          <Camera size={12} className="stroke-[2.5]" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* User Name Row */}
-                    <div className="flex items-center justify-center gap-1 max-w-[145px] sm:max-w-[185px] mt-2 mb-0.5">
-                      <h2 className="font-black leading-tight tracking-tight truncate text-center" style={{ ...(_nameStyle as object), fontSize: 13.5 }}>
-                        {_pLvl.level >= 15
-                          ? `(${(user.name || 'Student').replace(/^\(+|\)+$/g, '').toUpperCase()})`
-                          : (user.name || 'Student').toUpperCase()
-                        }
-                      </h2>
-                      <button
-                        onClick={() => { setNewNameInput(user.name); setShowNameChangeModal(true); }}
-                        className="shrink-0 w-5 h-5 rounded-md flex items-center justify-center active:scale-90 transition-all cursor-pointer"
-                        title="Edit Name"
-                        style={{
-                          background: _light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)',
-                          border: `1px solid ${_light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.12)'}`,
-                        }}>
-                        <Edit3 size={10} style={{ color: _light ? '#475569' : '#cbd5e1' }} />
-                      </button>
-                    </div>
-
-                    {/* Level Badge & Name Tier Badge Row (Free/Basic/Ultra 3 types + unique animated level badge) */}
-                    <div className="flex items-center justify-center gap-1 flex-wrap mb-1.5 px-0.5 max-w-[155px] sm:max-w-[190px]">
-                      <UserNameTierBadge user={user} size="xs" />
-                      <UserLevelBadge user={user} size="xs" onClick={() => onTabChange("LEVELS")} />
-                    </div>
-
-                    {/* Join Date & Avatar switcher */}
-                    <div className="w-full flex items-center justify-between gap-1 text-[8.5px] px-0.5" style={{ color: _pTxtSubColor }}>
-                      <span className="flex items-center gap-1 font-semibold text-[8px]" title="Join Date">
-                        <Calendar size={10} className="text-amber-400/80 shrink-0" />
-                        <span>{(() => {
-                          if (!user.createdAt) return '02/09/2026';
-                          const d = new Date(user.createdAt);
-                          if (isNaN(d.getTime())) return '02/09/2026';
-                          const dd = String(d.getDate()).padStart(2, '0');
-                          const mm = String(d.getMonth() + 1).padStart(2, '0');
-                          const yyyy = d.getFullYear();
-                          return `${dd}/${mm}/${yyyy}`;
-                        })()}</span>
-                      </span>
-
-                      <div className="inline-flex rounded-md p-[1px] shrink-0" style={{
-                        background: _light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
-                        border: `1px solid ${_light ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.10)'}`,
-                      }}>
-                        <button
-                          onClick={async () => {
-                            if (!user.photoURL) return;
-                            const updated = { ...user, avatarChoice: 'gmail' as const };
-                            handleUserUpdate(updated);
-                            await saveUserToLive(updated);
-                          }}
-                          disabled={!user.photoURL}
-                          className="px-1.5 py-0.2 rounded text-[7.5px] font-bold transition-all active:scale-95"
-                          style={{
-                            background: user.avatarChoice === 'gmail' && user.photoURL
-                              ? (_light ? '#ffffff' : 'rgba(234,179,8,0.25)')
-                              : 'transparent',
-                            color: user.avatarChoice === 'gmail' && user.photoURL
-                              ? (_light ? '#1d4ed8' : '#fde047')
-                              : (_light ? '#94a3b8' : 'rgba(255,255,255,0.40)'),
-                            opacity: !user.photoURL ? 0.35 : 1,
-                          }}>
-                          Gmail
-                        </button>
-                        <button
-                          onClick={async () => {
-                            const updated = { ...user, avatarChoice: 'app' as const };
-                            handleUserUpdate(updated);
-                            await saveUserToLive(updated);
-                          }}
-                          className="px-1.5 py-0.2 rounded text-[7.5px] font-bold transition-all active:scale-95"
-                          style={{
-                            background: !user.photoURL || user.avatarChoice !== 'gmail'
-                              ? (_light ? '#ffffff' : `${tierTheme.primary}28`)
-                              : 'transparent',
-                            color: !user.photoURL || user.avatarChoice !== 'gmail'
-                              ? (_light ? tierTheme.primary : '#e2e8f0')
-                              : (_light ? '#94a3b8' : 'rgba(255,255,255,0.40)'),
-                          }}>
-                          App
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Divider Line between top 2-columns and full-length cards */}
-              <div className="mx-3 my-2.5 h-[1px]" style={{
-                background: `linear-gradient(90deg, transparent 0%, ${tierTheme.primary}40 50%, transparent 100%)`,
-              }} />
-
-              {/* ── STATS ROW (SLIM & COMPACT) ── */}
-          <div className="px-3 mb-2.5">
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-              <button
-                id="profile-diamonds-btn"
-                onClick={() => {
-                  setStoreInitialTier(settings?.showDiamondsStore === true ? 'DIAMONDS' : 'SUBSCRIPTION');
-                  onTabChange("STORE");
-                }}
-                className="rounded-xl py-2 px-1 flex flex-col items-center justify-center active:scale-95 transition-transform cursor-pointer w-full text-center border"
-                style={{
-                  background: _light
-                    ? 'linear-gradient(145deg, rgba(6,182,212,0.12), rgba(6,182,212,0.04))'
-                    : 'linear-gradient(145deg, rgba(6,182,212,0.14), rgba(15, 23, 44, 0.85))',
-                  borderColor: _light ? 'rgba(6,182,212,0.32)' : 'rgba(6,182,212,0.30)',
-                  boxShadow: _light ? '0 2px 6px rgba(6,182,212,0.10)' : '0 2px 6px rgba(0,0,0,0.3)',
-                }}
-                title="Diamonds Store kholein"
-              >
-                <div className="flex items-center gap-1 mb-0.5">
-                  <span className="text-xs leading-none">💎</span>
-                  <span className="font-black tabular-nums leading-none text-xs sm:text-sm" style={{ color: _light ? '#0891b2' : '#38bdf8' }}>
-                    {(user.diamonds ?? 0).toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="font-black uppercase tracking-wider text-[8px] leading-tight" style={{ color: _light ? '#0e7490' : '#7dd3fc' }}>Diamonds</div>
-              </button>
-
-              <button
-                id="profile-credits-btn"
-                onClick={() => {
-                  setStoreInitialTier(settings?.showCreditsStore === true ? 'CREDITS' : 'SUBSCRIPTION');
-                  onTabChange("STORE");
-                }}
-                className="rounded-xl py-2 px-1 flex flex-col items-center justify-center active:scale-95 transition-transform cursor-pointer w-full text-center border"
-                style={{
-                  background: _light
-                    ? `linear-gradient(145deg, ${tierTheme.primary}12, ${tierTheme.primary}04)`
-                    : 'linear-gradient(145deg, rgba(234, 179, 8, 0.12), rgba(15, 23, 44, 0.85))',
-                  borderColor: _light ? `${tierTheme.primary}32` : 'rgba(234, 179, 8, 0.25)',
-                  boxShadow: _light ? `0 2px 6px ${tierTheme.primary}10` : '0 2px 6px rgba(0,0,0,0.3)',
-                }}
-                title="Credits Store kholein"
-              >
-                <div className="flex items-center gap-1 mb-0.5">
-                  <Coins size={12.5} style={{ color: _light ? tierTheme.primary : '#fbbf24' }} />
-                  <span className="font-black tabular-nums leading-none text-xs sm:text-sm" style={{ color: _light ? '#1e293b' : '#f8fafc' }}>
-                    {(user.credits ?? 0).toLocaleString('en-IN')}
-                  </span>
-                </div>
-                <div className="font-black uppercase tracking-wider text-[8px] leading-tight" style={{ color: _light ? '#64748b' : '#cbd5e1' }}>Credits</div>
-              </button>
-
-              <button
-                id="profile-streak-btn"
-                onClick={() => setShowStreakPopup(true)}
-                className="rounded-xl py-2 px-1 flex flex-col items-center justify-center active:scale-95 transition-transform cursor-pointer w-full text-center border"
-                style={{
-                  background: _light
-                    ? 'linear-gradient(145deg, rgba(251,146,60,0.12), rgba(251,146,60,0.04))'
-                    : 'linear-gradient(145deg, rgba(251,146,60,0.16), rgba(15, 23, 44, 0.85))',
-                  borderColor: _light ? 'rgba(251,146,60,0.32)' : 'rgba(251, 146, 60, 0.35)',
-                  boxShadow: _light ? '0 2px 6px rgba(251,146,60,0.10)' : '0 2px 6px rgba(0,0,0,0.3)',
-                }}
-              >
-                <div className="flex items-center gap-1 mb-0.5">
-                  <Flame size={12.5} style={{ color: '#fb923c' }} />
-                  <span className="font-black tabular-nums leading-none text-xs sm:text-sm" style={{ color: _pTxtColor }}>
-                    {user.streak > 0 ? user.streak : '0'}
-                  </span>
-                </div>
-                <div className="font-black uppercase tracking-wider text-[8px] leading-tight text-orange-400">Streak</div>
-              </button>
-
-              <div
-                id="profile-xp-btn"
-                onClick={() => setShowScorePanel(true)}
-                className="rounded-xl py-2 px-1 flex flex-col items-center justify-center active:scale-95 transition-transform cursor-pointer w-full text-center border"
-                style={{
-                  background: _light
-                    ? 'linear-gradient(145deg, rgba(234,179,8,0.12), rgba(234,179,8,0.04))'
-                    : 'linear-gradient(145deg, rgba(234, 179, 8, 0.16), rgba(15, 23, 44, 0.85))',
-                  borderColor: _light ? 'rgba(234,179,8,0.32)' : 'rgba(234, 179, 8, 0.30)',
-                  boxShadow: _light ? '0 2px 6px rgba(234,179,8,0.10)' : '0 2px 6px rgba(0,0,0,0.3)',
-                }}
-              >
-                <div className="flex items-center gap-1 mb-0.5">
-                  <Star size={12.5} style={{ color: '#eab308' }} />
-                  {(() => {
-                    const _s = _pRawScore >= 1_000_000
-                      ? `${(_pRawScore / 1_000_000).toFixed(1)}M`
-                      : _pRawScore >= 100_000
-                      ? `${Math.round(_pRawScore / 1000)}k`
-                      : _pRawScore >= 1_000
-                      ? `${(_pRawScore / 1000).toFixed(1)}k`
-                      : String(_pRawScore);
-                    return (
-                      <span className="font-black tabular-nums leading-none text-xs sm:text-sm" style={{ color: _light ? _pTxtColor : '#fde047' }}>
-                        {_s}
-                      </span>
-                    );
-                  })()}
-                </div>
-                <div className="font-black uppercase tracking-wider text-[8px] leading-tight text-amber-400">XP Score</div>
-              </div>
-            </div>
-          </div>
-
-          {/* ── 2. FULL-WIDTH SUBSCRIPTION ACTIVE CARD (INSIDE CARD 1) ── */}
-              {(() => {
-                const hasSub = !!(user.isPremium || user.subscriptionTier || (user.subscriptionEndDate && !isNaN(new Date(user.subscriptionEndDate).getTime())));
-                const isLifetime = user.subscriptionTier === 'LIFETIME';
-                const endDate = user.subscriptionEndDate ? new Date(user.subscriptionEndDate) : null;
-                const isValidDate = !!(endDate && !isNaN(endDate.getTime()));
-                const daysLeft = isValidDate ? Math.max(0, Math.ceil((endDate.getTime() - _profileNow) / (1000 * 60 * 60 * 24))) : 0;
-                const isUrgent = hasSub && !isLifetime && daysLeft <= 3 && isValidDate;
-                const planDisplay = user.subscriptionTier
-                  ? (user.subscriptionTier.toUpperCase().includes('MONTH') ? 'ULTRA MONTHLY' : `${user.subscriptionTier} VIP`)
-                  : (user.isPremium ? 'PRO+ VIP' : 'PRO+ MEMBERSHIP');
-
-                return (
-                  <div className="px-3 mb-2">
-                    <div
-                      className="rounded-xl px-2.5 py-2 relative overflow-hidden transition-all duration-200 border shadow-xs flex items-center justify-between gap-2 select-none"
-                      style={{
-                        background: hasSub
-                          ? (isUrgent
-                              ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.16) 0%, rgba(15, 23, 42, 0.95) 100%)'
-                              : 'linear-gradient(135deg, rgba(234, 179, 8, 0.18) 0%, rgba(18, 27, 51, 0.95) 100%)')
-                          : 'linear-gradient(135deg, rgba(234, 179, 8, 0.12) 0%, rgba(15, 23, 42, 0.95) 100%)',
-                        borderColor: hasSub
-                          ? 'rgba(234, 179, 8, 0.45)'
-                          : 'rgba(234, 179, 8, 0.30)',
-                      }}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div
-                          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs"
-                          style={{
-                            background: 'linear-gradient(135deg, #fde68a, #d97706)',
-                            color: '#1a1300',
-                          }}
-                        >
-                          <Crown size={14} strokeWidth={2.6} />
-                        </div>
-
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-black tracking-tight text-white truncate" style={{ color: '#fde047' }}>
-                              ⚡ {planDisplay}
-                            </span>
-                            <span
-                              className="text-[7.5px] font-black px-1.5 py-0.2 rounded-full uppercase tracking-wider font-mono shrink-0"
-                              style={{
-                                background: hasSub ? (isUrgent ? 'rgba(239,68,68,0.25)' : 'rgba(234,179,8,0.20)') : 'rgba(234,179,8,0.18)',
-                                color: hasSub ? (isUrgent ? '#ef4444' : '#fde047') : '#fde047',
-                                border: `1px solid ${hasSub ? (isUrgent ? '#ef444460' : 'rgba(234,179,8,0.40)') : 'rgba(234,179,8,0.30)'}`,
-                              }}
-                            >
-                              {hasSub ? (isLifetime ? 'LIFETIME' : isUrgent ? 'EXPIRES SOON' : 'ACTIVE') : 'UPGRADE'}
-                            </span>
-                          </div>
-
-                          <p className="text-[9px] font-medium truncate mt-0.2" style={{ color: isUrgent ? '#fef3c7' : 'rgba(255,255,255,0.70)' }}>
-                            {hasSub
-                              ? (isLifetime
-                                  ? 'All VIP Tests & Features Unlocked Forever'
-                                  : isValidDate
-                                  ? `Valid till ${endDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })} · ${daysLeft}d left`
-                                  : 'All VIP Features & Tests Unlocked')
-                              : 'Unlock Unlimited MCQ Tests, VIP Study Notes & Badges'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onTabChange('STORE' as any);
-                        }}
-                        className="shrink-0 px-2.5 py-1 rounded-lg text-[9.5px] font-black flex items-center gap-0.5 active:scale-95 transition-all cursor-pointer shadow-xs"
-                        style={{
-                          background: 'linear-gradient(135deg, #fde68a 0%, #eab308 50%, #b45309 100%)',
-                          color: '#1a1200',
-                          boxShadow: '0 2px 8px rgba(234, 179, 8, 0.35)',
-                        }}
-                      >
-                        <span>{hasSub ? 'Manage' : 'Upgrade ⚡'}</span>
-                        <ChevronRight size={11} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* ── 1. FULL-WIDTH LEVEL HERO CARD (INSIDE CARD 1) ── */}
-              <div className="px-3 mb-2">
-                <button
-                  id="profile-user-card"
-                  onClick={() => setShowScorePanel(true)}
-                  className="w-full text-left active:scale-[0.99] transition-all duration-150 select-none group cursor-pointer rounded-2xl overflow-hidden shadow-xs border"
-                  style={{
-                    background: _light
-                      ? `linear-gradient(135deg, ${_pLvl.color}0c 0%, rgba(255,255,255,0.92) 55%, ${_pLvl.color}06 100%)`
-                      : 'linear-gradient(135deg, rgba(234, 179, 8, 0.14) 0%, rgba(16, 24, 46, 0.95) 55%, rgba(234, 179, 8, 0.08) 100%)',
-                    borderColor: _light ? `${_pLvl.color}35` : 'rgba(234, 179, 8, 0.35)',
-                  }}
-                >
-                  <div className="px-3 py-2 sm:px-3.5 sm:py-2.5">
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <div
-                          className="shrink-0 flex items-center justify-center w-8 h-8 rounded-lg shadow-xs"
-                          style={{
-                            background: 'linear-gradient(145deg, rgba(234, 179, 8, 0.35), rgba(234, 179, 8, 0.15))',
-                            border: '1.2px solid rgba(234, 179, 8, 0.55)',
-                            boxShadow: '0 2px 8px rgba(234, 179, 8, 0.25)',
-                          }}
-                        >
-                          <span style={{ fontSize: 16, lineHeight: 1 }}>{_pLvl.emoji}</span>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-black text-xs sm:text-sm truncate" style={{ color: _light ? '#0f172a' : '#f8fafc' }}>
-                              {_pLvl.label}
-                            </span>
-                            <span
-                              className="shrink-0 font-black px-1.5 py-0.2 rounded-md text-[8.5px] text-slate-950 font-bold"
-                              style={{
-                                background: 'linear-gradient(135deg, #fde68a, #eab308)',
-                                boxShadow: '0 1px 5px rgba(234, 179, 8, 0.40)',
-                              }}
-                            >
-                              L{_pLvl.level}
-                            </span>
-                          </div>
-                          <p className="text-[9px] font-medium truncate mt-0.2" style={{ color: _light ? '#64748b' : 'rgba(255,255,255,0.60)' }}>
-                            {_pLvl.level >= 15 ? 'Pinnacle Master' : _pLvl.level >= 10 ? 'Champion Level' : _pLvl.level >= 7 ? 'Expert Rank' : 'Keep Learning — Reach Heights!'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 flex items-center gap-2">
-                        <div className="text-right">
-                          <span className="font-black tabular-nums text-xs sm:text-sm block leading-none" style={{ color: _light ? _pTxtColor : '#fde047' }}>
-                            {_pRawScore.toLocaleString('en-IN')} <span className="text-[8.5px] font-semibold text-slate-400">XP</span>
-                          </span>
-                          <span className="text-[8.5px] font-black leading-none" style={{ color: _light ? _pLvl.color : '#fde047' }}>
-                            {_pLvl.level >= 15 ? 'MAX' : `${_pProgress}% complete`}
-                          </span>
-                        </div>
-                        <ChevronRight size={13} style={{ color: _light ? '#94a3b8' : 'rgba(255,255,255,0.40)' }} />
-                      </div>
-                    </div>
-
-                    <div className="rounded-full overflow-hidden h-1.5" style={{ background: _light ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.10)' }}>
-                      <div
-                        className="h-full rounded-full transition-all duration-700"
-                        style={{
-                          width: `${_pLvl.level >= 15 ? 100 : _pProgress}%`,
-                          background: 'linear-gradient(90deg, #d97706, #f59e0b, #facc15)',
-                          boxShadow: '0 0 10px rgba(250, 204, 21, 0.70)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                </button>
-              </div>
-
-              {/* ── 3. FULL-WIDTH LEVEL PROGRESS CARD (1 TO 15 CARDS ROADMAP — INSIDE CARD 1) ── */}
-              {(() => {
-                const _curLvl = _pLvl.level;
-                const _lvlAchievements: { lvl: number; emoji: string; label: string; perk: string }[] = [
-                  { lvl: 1,  emoji: '🌱', label: 'Beginner', perk: 'Joined' },
-                  { lvl: 2,  emoji: '🌿', label: 'Learner', perk: '1k XP' },
-                  { lvl: 3,  emoji: '🔍', label: 'Active', perk: '2% OFF' },
-                  { lvl: 4,  emoji: '✨', label: 'Consistent', perk: '3% OFF' },
-                  { lvl: 5,  emoji: '⚡', label: 'Dedicated', perk: '5% OFF' },
-                  { lvl: 6,  emoji: '🔥', label: 'Achiever', perk: '8% OFF' },
-                  { lvl: 7,  emoji: '💫', label: 'Expert', perk: '10% OFF' },
-                  { lvl: 8,  emoji: '💎', label: 'Master', perk: '13% OFF' },
-                  { lvl: 9,  emoji: '🌟', label: 'Elite', perk: '17% OFF' },
-                  { lvl: 10, emoji: '👑', label: 'Champion', perk: '20% OFF' },
-                  { lvl: 11, emoji: '🏆', label: 'Legend', perk: '20% OFF' },
-                  { lvl: 12, emoji: '🔮', label: 'Mythic', perk: '22% OFF' },
-                  { lvl: 13, emoji: '⚜️', label: 'Supreme', perk: '25% OFF' },
-                  { lvl: 14, emoji: '🌠', label: 'Eternal', perk: '28% OFF' },
-                  { lvl: 15, emoji: '💠', label: 'Absolute', perk: '30% OFF' },
-                ];
-                const _lvlColors: Record<number, string> = {
-                  1:'#94a3b8',2:'#6ee7b7',3:'#38bdf8',4:'#06b6d4',5:'#3b82f6',
-                  6:'#f97316',7:'#a855f7',8:'#f59e0b',9:'#eab308',10:'#f59e0b',
-                  11:'#10b981',12:'#8b5cf6',13:'#ec4899',14:'#f43f5e',15:'#a5f3fc',
-                };
-                return (
-                  <div className="px-3 mb-2">
-                    <div className="rounded-xl overflow-hidden shadow-xs select-none border" style={{
-                      background: _pCard,
-                      borderColor: _light ? `${tierTheme.primary}25` : 'rgba(234, 179, 8, 0.30)',
-                    }}>
-                      <div className="px-2.5 py-1.5 sm:px-3 sm:py-2 border-b" style={{
-                        background: _light
-                          ? `linear-gradient(135deg, ${_pLvl.color}0a, transparent 60%)`
-                          : 'linear-gradient(135deg, rgba(234, 179, 8, 0.14), transparent 60%)',
-                        borderColor: _light ? `${tierTheme.primary}15` : 'rgba(234, 179, 8, 0.18)',
-                      }}>
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <div className="w-6 h-6 rounded-md flex items-center justify-center shrink-0" style={{
-                              background: 'linear-gradient(135deg, rgba(234, 179, 8, 0.35), rgba(234, 179, 8, 0.15))',
-                              border: '1px solid rgba(234, 179, 8, 0.50)',
-                              fontSize: 13,
-                            }}>
-                              {_pLvl.emoji}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-black uppercase tracking-wider text-[9px] leading-tight" style={{ color: _light ? _pTxtColor : '#fbbf24' }}>
-                                Level Roadmap (1 - 15)
-                              </p>
-                              <p className="text-[8px] leading-tight truncate" style={{ color: _pTxtSubColor }}>
-                                {_curLvl}/15 Unlocked · Tap cards for perks
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            {/* Ranks (Unlocked for all levels) */}
-                            <button
-                              onClick={() => setShowLevelLeaderboard(true)}
-                              className="px-1.5 py-0.5 rounded-md font-bold flex items-center gap-1 text-[8.5px] active:scale-95 transition-transform cursor-pointer"
-                              style={{
-                                background: 'rgba(245,158,11,0.18)',
-                                color: '#fbbf24',
-                                border: '1px solid rgba(245,158,11,0.40)',
-                              }}
-                              title="Open Level Leaderboard"
-                            >
-                              <Trophy size={9} className="text-amber-400" />
-                              <span>Ranks</span>
-                            </button>
-                            <div className="px-1.5 py-0.5 rounded-md font-black text-[9px] text-slate-950 font-bold" style={{
-                              background: 'linear-gradient(135deg, #fde68a, #eab308)',
-                              boxShadow: '0 1px 6px rgba(234, 179, 8, 0.45)',
-                            }}>
-                              L{_curLvl}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-1.5 flex items-center gap-0.5">
-                          {Array.from({ length: 15 }, (_, i) => {
-                            const segLvl = i + 1;
-                            const done = _curLvl >= segLvl;
-                            const cur  = _curLvl === segLvl;
-                            const c    = _lvlColors[segLvl] ?? tierTheme.primary;
-                            return (
-                              <div key={segLvl} className="flex-1 rounded-full transition-all duration-500" style={{
-                                height: cur ? 3.5 : 2,
-                                background: done
-                                  ? `linear-gradient(90deg, ${c}bb, ${c})`
-                                  : (_light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)'),
-                                boxShadow: cur ? `0 0 5px ${c}90` : 'none',
-                              }} />
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      <div className="flex gap-1.5 p-2 overflow-x-auto scrollbar-none" style={{ scrollbarWidth: 'none' }}>
-                        {_lvlAchievements.map(({ lvl, emoji, label, perk }) => {
-                          const _isDone   = _curLvl > lvl;
-                          const _isCur    = _curLvl === lvl;
-                          const _isLocked = _curLvl < lvl;
-                          const _c = _isLocked ? (_light ? '#94a3b8' : '#475569') : (_lvlColors[lvl] ?? tierTheme.primary);
-
-                          return (
-                            <div
-                              key={lvl}
-                              onClick={() => setShowScorePanel(true)}
-                              className="shrink-0 flex flex-col items-center justify-between rounded-xl py-1.5 px-1 text-center cursor-pointer active:scale-95 transition-all select-none border"
-                              style={{
-                                width: 50,
-                                height: 72,
-                                background: _isCur
-                                  ? 'linear-gradient(145deg, rgba(234, 179, 8, 0.28), rgba(234, 179, 8, 0.10))'
-                                  : _isDone ? `${_lvlColors[lvl]}0c`
-                                  : _light ? 'rgba(0,0,0,0.025)' : 'rgba(255,255,255,0.02)',
-                                borderColor: _isCur
-                                  ? '#eab308'
-                                  : _isDone ? `${_lvlColors[lvl]}35`
-                                  : (_light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)'),
-                                borderWidth: _isCur ? 1.8 : 1,
-                                boxShadow: _isCur ? '0 0 12px rgba(234, 179, 8, 0.45)' : 'none',
-                              }}
-                            >
-                              <div className="flex items-center justify-between w-full px-0.5 leading-none">
-                                <span className="font-black text-[7.5px] font-mono leading-none" style={{ color: _isCur ? _c : _pTxtSubColor }}>
-                                  L{lvl}
-                                </span>
-                                {_isDone && (
-                                  <span className="text-[7px] font-black text-emerald-400 leading-none">✓</span>
-                                )}
-                                {_isCur && (
-                                  <span className="text-[7px] font-black text-amber-400 leading-none animate-pulse">★</span>
-                                )}
-                                {_isLocked && (
-                                  <span className="text-[6.5px] text-slate-500 leading-none">🔒</span>
-                                )}
-                              </div>
-
-                              <div className="relative flex items-center justify-center w-6 h-6 rounded-md" style={{
-                                background: _isCur ? `${_c}25` : 'transparent',
-                              }}>
-                                <span style={{
-                                  fontSize: 15,
-                                  lineHeight: 1,
-                                  opacity: _isLocked ? 0.35 : 1,
-                                  filter: _isCur ? `drop-shadow(0 1px 4px ${_c}80)` : 'none'
-                                }}>
-                                  {emoji}
-                                </span>
-                              </div>
-
-                              <div className="font-bold truncate w-full text-[7.5px] leading-tight" style={{
-                                color: _isCur ? (_light ? '#0f172a' : '#ffffff') : _pTxtColor,
-                                opacity: _isLocked ? 0.5 : 1,
-                              }}>
-                                {label}
-                              </div>
-
-                              <div className="w-full rounded py-0.2 text-[6.5px] font-black truncate leading-tight" style={{
-                                background: _isCur
-                                  ? `${_c}25`
-                                  : _isDone ? `${_c}15`
-                                  : (_light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)'),
-                                color: _isLocked ? (_light ? '#94a3b8' : '#64748b') : _c,
-                                border: `1px solid ${_isLocked ? 'transparent' : `${_c}30`}`,
-                              }}>
-                                {perk}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Bottom shimmer line of CARD 1 */}
-              <div className="absolute bottom-0 left-0 right-0 h-[1px]" style={{
-                background: `linear-gradient(90deg, transparent 0%, ${tierTheme.primary}70 50%, transparent 100%)`,
-              }} />
-            </div>
-          </div>
-
-          {/* ── GUEST MODE BANNER: BIND WITH GOOGLE ── */}
-          {isGuestUser && (
-            <div className="mx-3 mb-3 p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-amber-500/20 border border-amber-500/40 shadow-lg text-left relative overflow-hidden">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/25 border border-amber-500/50 flex items-center justify-center text-xl shrink-0">
-                  🛡️
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-black text-amber-300 uppercase tracking-wider">Guest Account Active</span>
-                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200">Temporary</span>
-                  </div>
-                  <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
-                    Apne account ko Google se bind karein taaki streak, marks aur coins hamesha safe rahein.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setGuestRestrictionModal({
-                    isOpen: true,
-                    featureName: 'Google Account Binding',
-                    customMessage: 'Apne guest account ko Google se bind karein taaki aapka progress, streak aur payment safe rahein.'
-                  })}
-                  className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-black text-xs shrink-0 shadow-md active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>Bind Google</span>
-                  <ArrowRight size={13} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── UNIFIED CARD: Refer & Earn (VIP), Theme Studio, Score History, Link Google Account ── */}
-          <div className="mx-3 mb-3 rounded-2xl overflow-hidden shadow-lg border" style={{ background: _pCard, border: _pBdrSoft }}>
-            {/* 1. Refer & Earn (VIP) Section */}
-            {(() => {
-              const refStats = getReferralStats(user);
-              const activeInvites = refStats.activeCount || 0;
-              const effectiveMilestones = getEffectiveReferralMilestones(settings?.referralMilestones);
-              const nextMilestone = effectiveMilestones.find(m => activeInvites < m.target) || effectiveMilestones[effectiveMilestones.length - 1];
-              const nextTarget = nextMilestone.target;
-              const canClaimAny = effectiveMilestones.some(m => activeInvites >= m.target && !(user.claimedReferralMilestones || []).includes(m.target));
-
-              return (
-                <div
-                  className="p-3 sm:p-3.5 relative overflow-hidden transition-all select-none border-b"
-                  style={{
-                    background: _light
-                      ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.10) 0%, rgba(255, 255, 255, 0.90) 100%)'
-                      : 'linear-gradient(135deg, rgba(234, 179, 8, 0.14) 0%, rgba(18, 27, 51, 0.96) 50%, rgba(11, 18, 34, 0.98) 100%)',
-                    borderColor: _pSep,
-                  }}
-                >
-                  <div className="relative z-10 flex items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <div
-                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs relative border"
-                        style={{
-                          background: 'linear-gradient(135deg, #fde68a 0%, #eab308 50%, #b45309 100%)',
-                          borderColor: 'rgba(253, 230, 138, 0.6)',
-                        }}
-                      >
-                        <Gift size={13} className="text-slate-950" />
-                        <span className="absolute -top-1 -right-1 text-[7px]">👑</span>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <h3 className={`text-xs font-black ${_pTxt} tracking-tight`}>
-                            Refer & Earn (VIP)
-                          </h3>
-                          <span className="text-[7px] font-black px-1.5 py-0.2 rounded-full bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 uppercase tracking-wider font-mono shadow-xs">
-                            FREE PASSES ⚡
-                          </span>
-                        </div>
-                        <p className="text-[9px] font-medium leading-tight text-amber-200/90 truncate">
-                          Doston ko invite karein aur paayein VIP Passes & Coins!
-                        </p>
-                      </div>
-                    </div>
-
-                    <span className="text-[9px] font-black px-2 py-0.2 rounded-md bg-amber-400/15 text-amber-300 border border-amber-400/35 shrink-0 font-mono">
-                      {activeInvites.toLocaleString('en-IN')} Active
-                    </span>
-                  </div>
-
-                  <div
-                    className="relative z-10 p-1.5 sm:p-2 rounded-lg mb-1.5 flex items-center justify-between gap-2 border"
-                    style={{
-                      background: _light ? 'rgba(0, 0, 0, 0.03)' : 'rgba(11, 18, 36, 0.85)',
-                      borderColor: 'rgba(234, 179, 8, 0.30)',
-                    }}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <div className="w-6 h-6 rounded-md bg-gradient-to-tr from-amber-400 via-amber-300 to-yellow-500 flex items-center justify-center shrink-0 text-slate-950 font-black text-xs border border-amber-200">
-                        🎁
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span className="text-[7px] font-black uppercase text-amber-300 bg-amber-400/15 px-1 py-0.2 rounded border border-amber-400/30">
-                            Prize Box
-                          </span>
-                          <span className="text-[8.5px] text-amber-200/90 font-semibold">Target: {nextTarget} Active</span>
-                        </div>
-                        <p className="text-[10px] font-black text-white mt-0.2 truncate">
-                          {nextMilestone.title} ({nextMilestone.rewardDescription})
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 hidden xs:block text-right">
-                      <span className="text-[7.5px] text-slate-400 block">Status</span>
-                      <span className="text-[9px] font-black text-amber-300">
-                        {canClaimAny ? 'Claim Ready!' : `${activeInvites}/${nextTarget}`}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="relative z-10 flex items-center gap-1.5">
-                    <button
-                      onClick={() => setShowReferralPopup(true)}
-                      className="flex-1 py-1.5 px-2.5 rounded-lg font-black text-[10px] flex items-center justify-center gap-1 transition-all active:scale-[0.98] cursor-pointer shadow-xs tracking-wide border border-amber-300"
-                      style={{
-                        background: 'linear-gradient(135deg, #fde68a 0%, #eab308 50%, #b45309 100%)',
-                        color: '#0f172a',
-                        boxShadow: '0 2px 10px rgba(234, 179, 8, 0.40)',
-                      }}
-                    >
-                      <Gift size={11} strokeWidth={2.6} className="text-slate-950" />
-                      <span>{canClaimAny ? 'Claim VIP Prize Now 🎁' : 'Claim Prizes & Invite 🎁'}</span>
-                    </button>
-
-                    <button
-                      onClick={() => setShowReferralPopup(true)}
-                      className="py-1.5 px-2 rounded-lg font-black text-[10px] flex items-center justify-center gap-0.5 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/35 transition-all active:scale-95 cursor-pointer shrink-0"
-                    >
-                      <span>Details</span>
-                      <ChevronRight size={11} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* 2. Theme Studio Row (Unlocked for Level 1) */}
-            <button
-              onClick={() => {
-                themeOpenerRef.current = 'PROFILE';
-                onTabChange('THEME_CUSTOMIZER' as any);
-              }}
-              className={`w-full px-4 py-3.5 flex items-center gap-3.5 ${_pHovCls} transition-colors cursor-pointer text-left`}
-              style={{ borderBottom: _pSep }}
-            >
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
-                style={{
-                  background: _light ? `${tierTheme.primary}18` : 'rgba(234, 179, 8, 0.15)',
-                  border: _light ? `1.5px solid ${tierTheme.primary}40` : '1.5px solid rgba(234, 179, 8, 0.40)',
-                }}
-              >
-                <Palette size={19} style={{ color: _light ? tierTheme.primary : '#fbbf24' }} />
-              </div>
-              <div className="flex-1 text-left min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className={`text-sm font-bold ${_pTxt}`}>Theme Studio</p>
-                  <span
-                    className="text-[8.5px] font-black px-1.5 py-0.2 rounded-full uppercase tracking-wide font-mono"
-                    style={{
-                      background: _light ? `${tierTheme.primary}20` : 'rgba(234, 179, 8, 0.15)',
-                      color: _light ? tierTheme.primary : '#fde047',
-                      border: _light ? `1px solid ${tierTheme.primary}35` : '1px solid rgba(234, 179, 8, 0.35)',
-                    }}
-                  >
-                    {user.personalTheme ? '🎨 Custom Active' : 'Studio'}
-                  </span>
-                </div>
-                <p className={`text-[10px] mt-0.5 truncate ${_pTxtSub}`}>
-                  App ke colors, top bar aur card themes badlein
-                </p>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="text-[10px] font-bold text-amber-400/90 hidden sm:inline">Customize</span>
-                <ChevronRight size={15} style={{ color: _pTxtMutedColor }} />
-              </div>
-            </button>
-
-            {/* ── Padhai Ka Tareeqa (Study Mode Rules) Row (Unlocked for Level 1) ── */}
-            {(() => {
-              const currentMode = user.studyMode || 'CREDIT';
-              const isCredit = currentMode === 'CREDIT';
-              return (
-                <div style={{ borderBottom: _pSep }}>
-                  <button
-                    type="button"
-                    onClick={() => setShowStudyModeModal(true)}
-                    className={`w-full px-4 py-3.5 flex items-center gap-3.5 ${_pHovCls} transition-colors cursor-pointer text-left`}
-                  >
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
-                      style={{
-                        background: _light ? (isCredit ? 'rgba(59,130,246,0.15)' : 'rgba(16,185,129,0.15)') : 'rgba(234, 179, 8, 0.15)',
-                        border: _light ? `1.5px solid ${isCredit ? 'rgba(59,130,246,0.35)' : 'rgba(16,185,129,0.35)'}` : '1.5px solid rgba(234, 179, 8, 0.40)',
-                      }}
-                    >
-                      {isCredit ? (
-                        <span className="text-base leading-none">💰</span>
-                      ) : (
-                        <GraduationCap size={19} className={_light ? "text-emerald-600" : "text-emerald-400"} />
-                      )}
-                    </div>
-                    <div className="flex-1 text-left min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className={`text-sm font-bold ${_pTxt}`}>Study Mode Rules</p>
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded-full font-mono" style={{
-                          background: _light ? 'rgba(99,102,241,0.12)' : 'rgba(234,179,8,0.15)',
-                          color: _light ? '#4f46e5' : '#fbbf24',
-                          border: `1px solid ${_light ? 'rgba(99,102,241,0.25)' : 'rgba(234,179,8,0.35)'}`,
-                        }}>
-                          Official Guide
-                        </span>
-                        <span
-                          className="text-[8.5px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wide font-mono"
-                          style={{
-                            background: _light ? (isCredit ? 'rgba(59,130,246,0.20)' : 'rgba(16,185,129,0.20)') : 'rgba(234,179,8,0.18)',
-                            color: _light ? (isCredit ? '#3b82f6' : '#10b981') : '#fde047',
-                            border: `1px solid ${_light ? (isCredit ? 'rgba(59,130,246,0.35)' : 'rgba(16,185,129,0.35)') : 'rgba(234,179,8,0.40)'}`,
-                          }}
-                        >
-                          {isCredit ? '💰 Credit Mode' : '🎓 Without Credit'}
-                        </span>
-                      </div>
-                      <p className={`text-[10px] mt-0.5 truncate ${_pTxtSub}`}>
-                        {isCredit
-                          ? '100% Freedom! Credit spend & earn economy ke sabhi niyam'
-                          : '0 Credits! Sequential reading (Mandatory 5 steps) ke sabhi niyam'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span className="text-[10px] font-bold text-amber-400/90 hidden sm:inline">Niyam Dekhein</span>
-                      <ChevronRight size={15} style={{ color: _pTxtMutedColor }} />
-                    </div>
-                  </button>
-
-                  {/* Sleek compact step sequence preview bar */}
-                  <div className="px-4 pb-3 pt-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowStudyModeModal(true)}
-                      className="w-full text-left rounded-xl p-2.5 transition-all flex items-center justify-between gap-2 border cursor-pointer active:scale-[0.99]"
-                      style={{
-                        background: _light
-                          ? (isCredit ? 'rgba(239, 246, 255, 0.85)' : 'rgba(236, 253, 245, 0.85)')
-                          : 'rgba(11, 18, 36, 0.75)',
-                        borderColor: _light
-                          ? (isCredit ? 'rgba(191, 219, 254, 0.8)' : 'rgba(167, 243, 208, 0.8)')
-                          : 'rgba(234, 179, 8, 0.25)',
-                      }}
-                    >
-                      {!isCredit ? (
-                        <div className="flex items-center gap-1.5 flex-wrap text-[9px] w-full justify-between">
-                          <span className="font-bold text-emerald-400 flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse" />
-                            5-Step Sequence:
-                          </span>
-                          <span className="text-slate-300 font-medium">1. Read → 2. MCQ → 3. Same Rev → 4. Today Rev → 5. Mistake Rev</span>
-                          <span className="text-amber-400 font-bold ml-auto shrink-0">Details →</span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between text-[9.5px] w-full">
-                          <span className="text-blue-300 font-medium">100% Direct Freedom · 1st Lesson of every subject Free</span>
-                          <span className="text-amber-400 font-bold shrink-0">Details →</span>
-                        </div>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* 3. Score History Row (Unlocked for Level 1) */}
-            <button
-              onClick={() => {
-                setShowScoreHistoryDirect(true);
-              }}
-              className={`w-full px-4 py-3.5 flex items-center gap-3.5 ${_pHovCls} transition-colors cursor-pointer text-left`}
-              style={{ borderBottom: _pSep }}
-            >
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{
-                background: _light ? _pIconBg : 'rgba(234, 179, 8, 0.15)',
-                border: _light ? _pIconBdr : '1px solid rgba(234, 179, 8, 0.40)',
-              }}>
-                <TrendingUp size={19} style={{ color: _light ? tierTheme.primary : '#fbbf24' }} />
-              </div>
-              <div className="flex-1 text-left min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className={`text-sm font-bold ${_pTxt}`}>Score History</p>
-                </div>
-                <p className={`text-[10px] mt-0.5 truncate ${_pTxtSub}`}>Apna activity score ka pura record</p>
-              </div>
-              <ChevronRight size={15} style={{ color: _pTxtMutedColor }} className="shrink-0" />
-            </button>
-
-            {/* 4. Leaderboard Row (Unlocked for Level 1) */}
-            <button
-              onClick={() => setShowLevelLeaderboard(true)}
-              className={`w-full px-4 py-3.5 flex items-center gap-3.5 ${_pHovCls} transition-colors cursor-pointer text-left`}
-              style={{ borderBottom: _pSep }}
-            >
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
-                style={{
-                  background: _light ? 'rgba(245,158,11,0.18)' : 'rgba(234, 179, 8, 0.15)',
-                  border: _light ? '1.5px solid rgba(245,158,11,0.40)' : '1.5px solid rgba(234, 179, 8, 0.40)',
-                }}
-              >
-                <Trophy size={19} className="text-amber-400" />
-              </div>
-              <div className="flex-1 text-left min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className={`text-sm font-bold ${_pTxt}`}>Leaderboard</p>
-                  <span className="text-[8.5px] font-black px-1.5 py-0.2 rounded-full uppercase tracking-wide font-mono bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                    Official
-                  </span>
-                </div>
-                <p className={`text-[10px] mt-0.5 truncate ${_pTxtSub}`}>
-                  Global level rankings aur top students ki list
-                </p>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="text-[10px] font-bold text-amber-400/90 hidden sm:inline">Rank Dekhein</span>
-                <ChevronRight size={15} style={{ color: _pTxtMutedColor }} />
-              </div>
-            </button>
-
-            {/* 4. Link Google Account Row */}
-            <button
-              onClick={async () => {
-                try {
-                  const googleProvider = new GoogleAuthProvider();
-                  await setPersistence(auth, browserLocalPersistence);
-                  const result = await signInWithPopup(auth, googleProvider);
-                  const gUser = result.user;
-                  const updated = {
-                    ...user,
-                    linkedGoogleUid: gUser.uid,
-                    linkedGoogleEmail: gUser.email || '',
-                    photoURL: user.photoURL || gUser.photoURL || '',
-                    avatarChoice: (user.avatarChoice === 'gmail' ? 'gmail' : (gUser.photoURL && !user.photoURL ? 'gmail' : user.avatarChoice)) as 'gmail' | 'app',
-                  };
-                  handleUserUpdate(updated);
-                  await saveUserToLive(updated);
-                  showAlert(`✅ Google account linked: ${gUser.email}`, 'SUCCESS');
-                } catch (err: any) {
-                  if (err?.code !== 'auth/popup-closed-by-user') {
-                    showAlert(err?.message || 'Google linking failed. Try again.', 'ERROR');
-                  }
-                }
-              }}
-              className={`w-full px-4 py-3.5 flex items-center gap-3.5 ${_pHovCls} transition-colors cursor-pointer text-left`}
-            >
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{
-                background: _light ? _pIconBg : 'rgba(234, 179, 8, 0.15)',
-                border: _light ? _pIconBdr : '1px solid rgba(234, 179, 8, 0.40)',
-              }}>
-                <Link2 size={18} className={_light ? "text-blue-600" : "text-blue-400"} />
-              </div>
-              <div className="flex-1 text-left min-w-0">
-                <p className={`text-sm font-bold ${_pTxt}`}>Link Google Account</p>
-                {user.linkedGoogleEmail
-                  ? <p className="text-[10px] text-emerald-400 font-semibold mt-0.5 truncate">✓ Linked: {user.linkedGoogleEmail}</p>
-                  : <p className={`text-[10px] mt-0.5 truncate ${_pTxtSub}`}>Google se bhi login kar sako ek hi account pe</p>
-                }
-              </div>
-              {user.linkedGoogleEmail ? (
-                <span className="text-[8.5px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 shrink-0">
-                  Linked
-                </span>
-              ) : (
-                <ChevronRight size={15} style={{ color: _pTxtMutedColor }} className="shrink-0" />
-              )}
-            </button>
-          </div>
-{/* ── MY AFFILIATIONS — School & Coaching ── */}
           {(() => {
-            const _userSchoolId   = (user as any).schoolId as string | undefined;
+            const _surfaceCard = _hasProfileWallpaper
+              ? (_light ? 'bg-white/92 backdrop-blur-md border-slate-200/90 text-slate-900' : 'bg-slate-900/90 backdrop-blur-md border-slate-700/80 text-slate-100')
+              : (_light ? 'bg-white border-slate-200/90 text-slate-900' : 'bg-slate-900 border-slate-800 text-slate-100');
+            const _subCard = _light
+              ? 'bg-slate-50 border-slate-200/80'
+              : 'bg-slate-950/60 border-slate-800';
+            const _divClr = _light ? 'border-slate-200/80' : 'border-slate-800';
+            const _divList = _light ? 'divide-slate-200/75' : 'divide-slate-800';
+            const _muted = _light ? 'text-slate-500' : 'text-slate-400';
+            const _soft = _light ? 'text-slate-600' : 'text-slate-300';
+            const _rowHover = _light ? 'hover:bg-slate-50 active:bg-slate-100/80' : 'hover:bg-slate-800/60 active:bg-slate-800';
+            const _iconBox = _light
+              ? 'bg-slate-100 border-slate-200/90 text-slate-600'
+              : 'bg-slate-800 border-slate-700 text-slate-300';
+            const _sectionLabel = _light ? 'text-slate-500' : 'text-slate-400';
+            const _shortXp = _pRawScore >= 1_000_000
+              ? `${(_pRawScore / 1_000_000).toFixed(1)}M`
+              : _pRawScore >= 100_000
+              ? `${Math.round(_pRawScore / 1000)}k`
+              : _pRawScore >= 1_000
+              ? `${(_pRawScore / 1000).toFixed(1)}k`
+              : String(_pRawScore);
+
+            const _hasSub = !!(user.isPremium || user.subscriptionTier || (user.subscriptionEndDate && !isNaN(new Date(user.subscriptionEndDate).getTime())));
+            const _isLifetime = user.subscriptionTier === 'LIFETIME';
+            const _endDate = user.subscriptionEndDate ? new Date(user.subscriptionEndDate) : null;
+            const _isValidEndDate = !!(_endDate && !isNaN(_endDate.getTime()));
+            const _daysLeft = _isValidEndDate ? Math.max(0, Math.ceil((_endDate!.getTime() - _profileNow) / (1000 * 60 * 60 * 24))) : 0;
+            const _isUrgent = _hasSub && !_isLifetime && _daysLeft <= 3 && _isValidEndDate;
+            const _planDisplay = user.subscriptionTier
+              ? (user.subscriptionTier.toUpperCase().includes('MONTH') ? 'Ultra Monthly' : `${user.subscriptionTier} Plan`)
+              : (user.isPremium ? 'Pro+ Membership' : 'Free Plan');
+
+            const _refStats = getReferralStats(user);
+            const _activeInvites = _refStats.activeCount || 0;
+            const _effectiveMilestones = getEffectiveReferralMilestones(settings?.referralMilestones);
+            const _nextMilestone = _effectiveMilestones.find(m => _activeInvites < m.target) || _effectiveMilestones[_effectiveMilestones.length - 1];
+            const _canClaimAny = _effectiveMilestones.some(m => _activeInvites >= m.target && !(user.claimedReferralMilestones || []).includes(m.target));
+
+            const _currentStudyMode = user.studyMode || 'CREDIT';
+            const _isCreditMode = _currentStudyMode === 'CREDIT';
+
+            const _userSchoolId = (user as any).schoolId as string | undefined;
             const _userCoachingId = (user as any).coachingId as string | undefined;
             const _userCoachingNm = (user as any).coachingName as string | undefined;
             const _hasSchool = Boolean(_userSchoolId || userSchool);
-            // Always show Coaching affiliation option in Profile so students can add/join a Coaching
-            const _hasCoaching = true;
 
             const _openSchoolPicker = async () => {
               setSchoolPickerLoading(true);
@@ -17733,880 +16575,1205 @@ export const StudentDashboard: React.FC<Props> = ({
               setSchoolCodeInput('');
               setSchoolCodeError('');
               setSchoolCodeTargetId(null);
-              try { const s = await getAllSchools(); setAllSchools(s.filter((x: any) => x.active)); } catch {}
+              try {
+                const s = await getAllSchools();
+                setAllSchools(s.filter((x: any) => x.active));
+              } catch {}
               setSchoolPickerLoading(false);
             };
 
-            const _openCoachingPicker = () => {
-              openCoachingLinkModal();
+            const _metaParts: string[] = [];
+            if (user.board) _metaParts.push(String(user.board));
+            if (user.classLevel) _metaParts.push(`Class ${user.classLevel}`);
+            if (_pJoinDate) _metaParts.push(`Joined ${_pJoinDate}`);
+
+            const _curLvl = _pLvl.level;
+            const _lvlAchievements: { lvl: number; emoji: string; label: string; perk: string }[] = [
+              { lvl: 1,  emoji: '🌱', label: 'Beginner', perk: 'Joined' },
+              { lvl: 2,  emoji: '🌿', label: 'Learner', perk: '1k XP' },
+              { lvl: 3,  emoji: '🔍', label: 'Active', perk: '2% OFF' },
+              { lvl: 4,  emoji: '✨', label: 'Consistent', perk: '3% OFF' },
+              { lvl: 5,  emoji: '⚡', label: 'Dedicated', perk: '5% OFF' },
+              { lvl: 6,  emoji: '🔥', label: 'Achiever', perk: '8% OFF' },
+              { lvl: 7,  emoji: '💫', label: 'Expert', perk: '10% OFF' },
+              { lvl: 8,  emoji: '💎', label: 'Master', perk: '13% OFF' },
+              { lvl: 9,  emoji: '🌟', label: 'Elite', perk: '17% OFF' },
+              { lvl: 10, emoji: '👑', label: 'Champion', perk: '20% OFF' },
+              { lvl: 11, emoji: '🏆', label: 'Legend', perk: '20% OFF' },
+              { lvl: 12, emoji: '🔮', label: 'Mythic', perk: '22% OFF' },
+              { lvl: 13, emoji: '⚜️', label: 'Supreme', perk: '25% OFF' },
+              { lvl: 14, emoji: '🌠', label: 'Eternal', perk: '28% OFF' },
+              { lvl: 15, emoji: '💠', label: 'Absolute', perk: '30% OFF' },
+            ];
+
+            const _openRecoveryModal = () => {
+              setRecoveryData({
+                mobile: (user as any).mobile || '',
+                password: (user as any).password || '',
+                email: user.email || '',
+                securityQuestion: user.securityQuestion || "Aapka favorite subject kaunsa hai?",
+                securityAnswer: user.securityAnswer || "",
+              });
+              setShowRecoveryModal(true);
             };
 
-            return (
-              <div className="px-3 mb-3">
-                <div className="rounded-2xl overflow-hidden" style={{ background: _pCard, border: _pBdrSoft }}>
+            const _handleLinkGoogle = async () => {
+              try {
+                const googleProvider = new GoogleAuthProvider();
+                await setPersistence(auth, browserLocalPersistence);
+                const result = await signInWithPopup(auth, googleProvider);
+                const gUser = result.user;
+                const updated = {
+                  ...user,
+                  linkedGoogleUid: gUser.uid,
+                  linkedGoogleEmail: gUser.email || '',
+                  photoURL: user.photoURL || gUser.photoURL || '',
+                  avatarChoice: (user.avatarChoice === 'gmail' ? 'gmail' : (gUser.photoURL && !user.photoURL ? 'gmail' : user.avatarChoice)) as 'gmail' | 'app',
+                };
+                handleUserUpdate(updated);
+                await saveUserToLive(updated);
+                showAlert(`Google account linked: ${gUser.email}`, 'SUCCESS');
+              } catch (err: any) {
+                if (err?.code !== 'auth/popup-closed-by-user') {
+                  showAlert(err?.message || 'Google linking failed. Try again.', 'ERROR');
+                }
+              }
+            };
 
-                  {/* Card header */}
-                  <div className="px-4 pt-3.5 pb-2 flex items-center gap-2" style={{ borderBottom: _pSep }}>
-                    <BadgeCheck size={15} className="text-amber-400 shrink-0" />
-                    <p className={`text-xs font-black uppercase tracking-widest ${_pTxt}`}>Affiliations</p>
+            const _isVipSub = hasActivePaidSubscription(user);
+            const _isSeqEnabled = isSequentialReadingEnforced(user, settings);
+            const _adminThemeAllowed = (user as any).useDefaultTheme === false;
+
+            return (
+              <div className="relative z-10 max-w-2xl mx-auto px-3.5 sm:px-5 pt-3.5 pb-6 space-y-4">
+
+                {/* ── 1. IDENTITY & RECOVERY HEADER ── */}
+                <section className={`rounded-2xl border overflow-hidden ${ _surfaceCard }`}>
+                  <div className="p-4 sm:p-5">
+                    <div className="flex items-start gap-3.5">
+                      {/* Avatar */}
+                      <div
+                        id="profile-avatar-circle"
+                        onClick={() => setShowPhotoFullscreen(true)}
+                        title="Tap to view photo fullscreen"
+                        className={`relative w-[76px] h-[92px] sm:w-[84px] sm:h-[100px] rounded-2xl overflow-hidden shrink-0 border flex items-center justify-center cursor-pointer group active:scale-[0.98] transition-transform select-none ${
+                          _light ? 'bg-slate-100 border-slate-200' : 'bg-slate-800 border-slate-700'
+                        }`}
+                      >
+                        {user.photoURL && (user.avatarChoice === 'gmail' || user.avatarChoice === 'custom' || !user.avatarChoice) ? (
+                          <img
+                            src={user.photoURL}
+                            alt="Profile"
+                            className="w-full h-full object-cover select-none"
+                          />
+                        ) : settings?.appLogo ? (
+                          <img
+                            src={settings.appLogo}
+                            alt="App logo"
+                            className="w-full h-full object-cover select-none"
+                          />
+                        ) : (
+                          <span className={`text-2xl font-bold ${_light ? 'text-slate-700' : 'text-slate-200'}`}>
+                            {(user.name || 'S').charAt(0).toUpperCase()}
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          id="profile-camera-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowCameraModal(true);
+                          }}
+                          title="Change profile photo"
+                          className="absolute bottom-1.5 right-1.5 w-7 h-7 rounded-lg bg-slate-900/85 text-white border border-white/20 flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+                        >
+                          <Camera size={13} strokeWidth={2.2} />
+                        </button>
+                      </div>
+
+                      {/* Identity Details */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <h2
+                            className="text-base sm:text-lg font-bold tracking-tight truncate"
+                            style={!nameFxOff && !_light ? (_nameStyle as object) : undefined}
+                          >
+                            {user.name || 'Student'}
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewNameInput(user.name || '');
+                              setShowNameChangeModal(true);
+                            }}
+                            title="Edit name"
+                            className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${_rowHover} ${_divClr}`}
+                          >
+                            <Edit3 size={13} className={_muted} />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                          <UserNameTierBadge user={user} size="xs" />
+                          <UserLevelBadge user={user} size="xs" onClick={() => onTabChange("LEVELS")} />
+                        </div>
+
+                        {_metaParts.length > 0 && (
+                          <p className={`text-xs mt-1.5 truncate ${_muted}`}>
+                            {_metaParts.join(' · ')}
+                          </p>
+                        )}
+
+                        {/* Roll ID & Avatar Source Row */}
+                        <div className="flex items-center justify-between gap-2 mt-2.5 flex-wrap">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`text-[11px] font-medium ${_muted}`}>ID:</span>
+                            <span className="text-xs font-mono font-semibold truncate">
+                              {isGuestUser ? 'Guest Account' : (user.displayId || user.id)}
+                            </span>
+                            {!isGuestUser && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  try {
+                                    navigator.clipboard.writeText(user.displayId || user.id);
+                                    showAlert('Student ID copied!', 'SUCCESS');
+                                  } catch {}
+                                }}
+                                title="Copy Student ID"
+                                className={`h-6 px-1.5 rounded-md border text-[11px] flex items-center gap-1 transition-colors cursor-pointer ${_rowHover} ${_divClr} ${_soft}`}
+                              >
+                                <Copy size={11} />
+                                <span>Copy</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {user.photoURL && (
+                            <div className={`inline-flex rounded-lg p-0.5 border shrink-0 ${_subCard}`}>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const updated = { ...user, avatarChoice: 'gmail' as const };
+                                  handleUserUpdate(updated);
+                                  await saveUserToLive(updated);
+                                }}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                  user.avatarChoice === 'gmail'
+                                    ? 'bg-indigo-600 text-white'
+                                    : _muted
+                                }`}
+                              >
+                                Gmail
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const updated = { ...user, avatarChoice: 'app' as const };
+                                  handleUserUpdate(updated);
+                                  await saveUserToLive(updated);
+                                }}
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                                  user.avatarChoice !== 'gmail'
+                                    ? 'bg-indigo-600 text-white'
+                                    : _muted
+                                }`}
+                              >
+                                App
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
-                  {/* ── SCHOOL ROW ── */}
-                  {_hasSchool && (
-                    <div className="px-4 py-3 flex items-center gap-2.5" style={{ borderBottom: _hasCoaching ? _pSep : undefined }}>
-                      <Building2 size={17} className={_light ? "text-blue-600 shrink-0" : "text-blue-400 shrink-0"} />
-                      <div className="flex-1 min-w-0">
-                        <span className="text-[11px] font-bold" style={{ color: _pTxtMutedColor }}>School: </span>
-                        <span className={`text-[13px] font-black ${_userSchoolId && userSchool ? _pTxt : _pTxtMuted}`}>
-                          {_userSchoolId && userSchool ? userSchool.name : _userSchoolId ? '…' : 'Not Joined'}
-                        </span>
-                      </div>
-                      {_userSchoolId ? (
-                        <div className="flex gap-1.5 shrink-0">
-                          <button onClick={_openSchoolPicker}
-                            className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
-                            style={{
-                              background: _light ? `${tierTheme.primary}18` : 'rgba(234, 179, 8, 0.15)',
-                              color: _light ? tierTheme.primary : '#fde047',
-                              border: _light ? `1px solid ${tierTheme.primary}30` : '1px solid rgba(234, 179, 8, 0.35)',
-                            }}>
-                            Change
-                          </button>
-                          <button onClick={handleRemoveSchool}
-                            className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
-                            style={{ background: 'rgba(239,68,68,0.10)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.25)' }}>
-                            Remove
-                          </button>
-                        </div>
-                      ) : (
-                        <button onClick={_openSchoolPicker}
-                          className="text-[11px] font-black px-3 py-1 rounded-lg active:scale-95 transition shrink-0 cursor-pointer"
-                          style={{
-                            background: _light ? `${tierTheme.primary}15` : 'linear-gradient(135deg, #fde68a 0%, #eab308 50%, #b45309 100%)',
-                            color: _light ? tierTheme.primary : '#0f172a',
-                            border: _light ? `1px solid ${tierTheme.primary}30` : '1px solid rgba(253, 230, 138, 0.5)',
-                            boxShadow: _light ? undefined : '0 2px 8px rgba(234, 179, 8, 0.35)',
-                          }}>
-                          Join →
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* ── COACHING ROW ── */}
-                  {_hasCoaching && (
-                    <div className="px-4 py-3 flex items-center gap-2.5">
-                      <BookOpen size={17} className={_light ? "text-purple-600 shrink-0" : "text-purple-400 shrink-0"} />
-                      <div className="flex-1 min-w-0">
-                        <span className="text-[11px] font-bold" style={{ color: _pTxtMutedColor }}>Coaching: </span>
-                        <span className={`text-[13px] font-black ${_userCoachingId ? _pTxt : _pTxtMuted}`}>
-                          {_userCoachingNm || 'Not Joined'}
-                        </span>
-                      </div>
-                      {isCoachingAdmin ? (
-                        <button onClick={() => onOpenCoaching?.()}
-                          className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition shrink-0 cursor-pointer"
-                          style={{
-                            background: _light ? 'rgba(139,92,246,0.18)' : 'rgba(234, 179, 8, 0.18)',
-                            color: _light ? '#8b5cf6' : '#fde047',
-                            border: _light ? '1px solid rgba(139,92,246,0.35)' : '1px solid rgba(234, 179, 8, 0.40)',
-                          }}>
-                          Manage →
-                        </button>
-                      ) : _userCoachingId ? (
-                        <div className="flex gap-1.5 shrink-0">
-                          <button onClick={() => onOpenCoaching?.()}
-                            className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
-                            style={{
-                              background: _light ? 'rgba(139,92,246,0.18)' : 'rgba(234, 179, 8, 0.18)',
-                              color: _light ? '#7c3aed' : '#fde047',
-                              border: _light ? '1px solid rgba(139,92,246,0.35)' : '1px solid rgba(234, 179, 8, 0.40)',
-                            }}>
-                            Open
-                          </button>
-                          <button onClick={_openCoachingPicker}
-                            className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
-                            style={{
-                              background: _light ? 'rgba(139,92,246,0.12)' : 'rgba(234, 179, 8, 0.15)',
-                              color: _light ? '#8b5cf6' : '#fde047',
-                              border: _light ? '1px solid rgba(139,92,246,0.25)' : '1px solid rgba(234, 179, 8, 0.35)',
-                            }}>
-                            Change
-                          </button>
-                          <button onClick={handleRemoveCoaching}
-                            className="text-[11px] font-black px-2.5 py-1 rounded-lg active:scale-95 transition cursor-pointer"
-                            style={{ background: 'rgba(239,68,68,0.10)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.25)' }}>
-                            Remove
-                          </button>
-                        </div>
-                      ) : (
-                        <button onClick={_openCoachingPicker}
-                          className="text-[11px] font-black px-3 py-1 rounded-lg active:scale-95 transition shrink-0 cursor-pointer"
-                          style={{
-                            background: _light ? 'rgba(139,92,246,0.10)' : 'linear-gradient(135deg, #fde68a 0%, #eab308 50%, #b45309 100%)',
-                            color: _light ? '#8b5cf6' : '#0f172a',
-                            border: _light ? '1px solid rgba(139,92,246,0.25)' : '1px solid rgba(253, 230, 138, 0.5)',
-                            boxShadow: _light ? undefined : '0 2px 8px rgba(234, 179, 8, 0.35)',
-                          }}>
-                          Add via Link →
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* ── SETTINGS HEADER ── */}
-          <div className="px-5 pt-3 pb-2 flex items-center gap-2">
-            <div className="w-1 h-4 rounded-full" style={{ background: _light ? tierTheme.mid : '#fbbf24' }} />
-            <p className="text-[10px] font-black uppercase tracking-[0.18em]" style={{ color: _light ? '#64748b' : '#fbbf24' }}>SETTINGS &amp; PREFERENCES</p>
-          </div>
-
-          {/* ── ACTIONS MENU ── */}
-          <div className="nst-card-animated mx-3 rounded-2xl overflow-hidden mb-3" style={{ background: _pCard, border: _pBdrSoft, boxShadow: _light ? undefined : '0 6px 24px rgba(0,0,0,0.35)' }}>
-
-            {/* Admin Panel */}
-            {(user.role === 'ADMIN' || user.role === 'SUB_ADMIN' || isImpersonating) && (
-              <button onClick={handleSwitchToAdmin}
-                className={`w-full px-4 py-4 flex items-center gap-3.5 ${_pHovCls} transition-colors`}
-                style={{ borderBottom: _pSep }}>
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{
-                  background: _light ? `${tierTheme.primary}20` : 'rgba(234, 179, 8, 0.15)',
-                  border: _light ? `1px solid ${tierTheme.primary}40` : '1px solid rgba(234, 179, 8, 0.40)',
-                }}>
-                  <LayoutGrid size={17} style={{ color: _light ? tierTheme.primary : '#fbbf24' }} />
-                </div>
-                <p className={`flex-1 text-sm font-bold text-left ${_pTxt}`}>Admin Panel</p>
-                <ChevronRight size={15} style={{ color: _pTxtMutedColor }} className="shrink-0" />
-              </button>
-            )}
-
-            {/* Teacher Store */}
-            {user.role === 'TEACHER' && (
-              <button onClick={() => onTabChange('TEACHER_STORE' as any)}
-                className={`w-full px-4 py-3.5 flex items-center gap-3 ${_pHovCls} transition-colors`}
-                style={{ borderBottom: _pSep }}>
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0" style={{
-                  background: _light ? 'rgba(139,92,246,0.15)' : 'rgba(234, 179, 8, 0.15)',
-                  border: _light ? '1px solid rgba(139,92,246,0.25)' : '1px solid rgba(234, 179, 8, 0.40)',
-                }}>
-                  <LayoutGrid size={16} style={{ color: _light ? '#a78bfa' : '#fbbf24' }} />
-                </div>
-                <p className={`flex-1 text-sm font-bold text-left ${_pTxt}`}>Teacher Store</p>
-                <ChevronRight size={14} style={{ color: _pTxtMutedColor }} className="shrink-0" />
-              </button>
-            )}
-
-            {/* ── Settings Button ── */}
-            <button
-              onClick={() => setShowProfileSettings(v => !v)}
-              className={`w-full px-4 py-3.5 flex items-center gap-3.5 ${_pHovCls} transition-colors cursor-pointer text-left`}
-              style={{ borderBottom: showProfileSettings ? _pSep : 'none' }}
-            >
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs" style={{
-                background: _light ? _pIconBg : 'rgba(234, 179, 8, 0.15)',
-                border: _light ? _pIconBdr : '1px solid rgba(234, 179, 8, 0.40)',
-              }}>
-                <Settings size={19} style={{ color: _light ? tierTheme.primary : '#fbbf24' }} />
-              </div>
-              <div className="flex-1 text-left min-w-0">
-                <p className={`text-sm font-bold ${_pTxt}`}>Settings</p>
-                <p className={`text-[10px] ${_pTxtSub} truncate mt-0.5`}>Preferences, theme lock, reading rules & animations</p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full font-mono" style={{
-                  background: _light ? `${tierTheme.primary}18` : 'rgba(234, 179, 8, 0.15)',
-                  color: _light ? tierTheme.primary : '#fde047',
-                  border: _light ? undefined : '1px solid rgba(234, 179, 8, 0.35)',
-                }}>
-                  {showProfileSettings ? 'Close' : 'Configure'}
-                </span>
-                <ChevronRight size={15} style={{ color: _pTxtMutedColor, transform: showProfileSettings ? 'rotate(90deg)' : 'none', transition: 'transform 0.2s' }} />
-              </div>
-            </button>
-
-            {/* ── SETTINGS COMPACT 2-COLUMN GRID (1 RAW ME 2) ── */}
-            {showProfileSettings && (
-              <div className="p-2.5 sm:p-3 bg-black/5 dark:bg-black/40 border-t" style={{ borderColor: _pSep }}>
-                <div className="grid grid-cols-2 gap-2">
-                  {/* Study Mode Quick Setting (Unlocked for Level 1) */}
-                  <button
-                    type="button"
-                    onClick={() => setShowStudyModeModal(true)}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
+                  {/* Recovery Data Strip */}
+                  <div
+                    id="profile-recovery-card"
+                    className={`px-4 py-2.5 border-t flex items-center justify-between gap-3 ${ _divClr } ${
+                      _light ? 'bg-slate-50/70' : 'bg-slate-950/40'
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: user.studyMode === 'CREDIT' ? 'rgba(59,130,246,0.15)' : 'rgba(16,185,129,0.15)',
-                        border: `1px solid ${user.studyMode === 'CREDIT' ? 'rgba(59,130,246,0.40)' : 'rgba(16,185,129,0.40)'}`,
-                      }}>
-                        <span className="text-xs leading-none">{user.studyMode === 'CREDIT' ? '💰' : '🎓'}</span>
-                      </div>
-                      <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                        user.studyMode === 'CREDIT' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <ShieldCheck size={15} className="text-emerald-500 shrink-0" />
+                      <span className={`text-xs font-medium ${_soft}`}>Recovery:</span>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-md border ${
+                        (user as any).mobile
+                          ? (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25')
+                          : (_light ? 'bg-white text-slate-500 border-slate-200' : 'bg-slate-900 text-slate-400 border-slate-700')
                       }`}>
-                        {user.studyMode === 'CREDIT' ? 'CREDIT' : '0 CR'}
+                        Mobile {(user as any).mobile ? '✓' : '—'}
+                      </span>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-md border ${
+                        user.email
+                          ? (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25')
+                          : (_light ? 'bg-white text-slate-500 border-slate-200' : 'bg-slate-900 text-slate-400 border-slate-700')
+                      }`}>
+                        Email {user.email ? '✓' : '—'}
+                      </span>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-md border ${
+                        user.securityAnswer
+                          ? (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25')
+                          : (_light ? 'bg-white text-slate-500 border-slate-200' : 'bg-slate-900 text-slate-400 border-slate-700')
+                      }`}>
+                        Key {user.securityAnswer ? '✓' : '—'}
                       </span>
                     </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Study Mode</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {user.studyMode === 'CREDIT' ? 'Credit Economy' : 'Without Credit'}
+                    <button
+                      type="button"
+                      onClick={_openRecoveryModal}
+                      className={`min-h-[32px] px-2.5 rounded-lg border text-xs font-medium shrink-0 transition-colors cursor-pointer ${_rowHover} ${_divClr}`}
+                    >
+                      Edit
+                    </button>
+                  </div>
+                </section>
+
+                {/* ── GUEST BIND BANNER (SINGLE INSTANCE) ── */}
+                {isGuestUser && (
+                  <div
+                    className={`rounded-2xl border p-4 flex items-center gap-3 ${
+                      _light
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-100'
+                    }`}
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                        _light
+                          ? 'bg-white border-amber-200 text-amber-600'
+                          : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                      }`}
+                    >
+                      <Link2 size={18} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold">Guest Account Active</p>
+                      <p className={`text-xs mt-0.5 leading-snug ${_light ? 'text-amber-800' : 'text-amber-200/80'}`}>
+                        Bind Google to get a permanent Student ID and keep your streak, XP, and progress safe.
                       </p>
                     </div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setGuestRestrictionModal({
+                        isOpen: true,
+                        featureName: 'Google Account Binding',
+                        customMessage: 'Apne guest account ko Google se bind karein taaki aapka progress, streak aur payment safe rahein.'
+                      })}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium shrink-0 flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span>Bind Google</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+                )}
 
-                  {/* 1. Change Name */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewNameInput(user.name || '');
-                      setShowNameChangeModal(true);
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: _light ? `${tierTheme.primary}18` : 'rgba(234, 179, 8, 0.15)',
-                        border: _light ? `1px solid ${tierTheme.primary}40` : '1px solid rgba(234, 179, 8, 0.35)',
-                      }}>
-                        <UserIcon size={13.5} className={_light ? "text-amber-600" : "text-amber-400"} />
-                      </div>
-                      <span className="text-[7.5px] font-bold px-1.5 py-0.5 rounded font-mono bg-amber-500/15 text-amber-400 border border-amber-500/25 shrink-0">
-                        100 Cr
+                {/* ── 2. COMPACT 4-STAT STRIP ── */}
+                <section className={`rounded-2xl border overflow-hidden ${_surfaceCard}`}>
+                  <div className={`grid grid-cols-4 divide-x ${_divList}`}>
+                    <button
+                      type="button"
+                      id="profile-diamonds-btn"
+                      onClick={() => {
+                        setStoreInitialTier(settings?.showDiamondsStore === true ? 'DIAMONDS' : 'SUBSCRIPTION');
+                        onTabChange("STORE");
+                      }}
+                      className={`py-3 px-1.5 flex flex-col items-center justify-center transition-colors cursor-pointer ${_rowHover}`}
+                      title="Open Diamonds Store"
+                    >
+                      <span className="text-sm sm:text-base font-bold tabular-nums leading-tight">
+                        {(user.diamonds ?? 0).toLocaleString('en-IN')}
                       </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Change Name</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>Profile name badlein</p>
-                    </div>
-                  </button>
+                      <span className={`text-[11px] mt-0.5 flex items-center gap-1 ${_muted}`}>
+                        <span className="text-[11px] leading-none">💎</span>
+                        <span>Gems</span>
+                      </span>
+                    </button>
 
-                  {/* 2. Sequential Reading */}
-                  {(() => {
-                    const isVip = hasActivePaidSubscription(user);
-                    const isCreditFree = (user.studyMode || 'CREDIT') === 'CREDIT';
-                    const isEnabled = isSequentialReadingEnforced(user, settings);
-                    return (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (isCreditFree) {
-                            showAlert('💎 Credit Mode ON hai — Sequential lock sirf Credit OFF (Free/Expired) users par lagta hai.', 'INFO', 'Credit Mode');
-                            return;
-                          }
-                          if (!isVip) {
-                            showAlert('🔒 Free / Expired plan users (Credit OFF) ke liye Sequential Study Flow hamesha ON rehta hai! Basic ya Ultra plan lene par yeh unlock ho jayega.', 'INFO', 'Active Recall Flow');
-                            return;
-                          }
-                          showAlert('✨ Aapke paas active VIP Subscription hai! Sequential Page lock aapke liye automatically OFF hai.', 'SUCCESS', 'Subscriber Benefit');
-                        }}
-                        className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                        style={{
-                          background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                          borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                          boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                        }}
+                    <button
+                      type="button"
+                      id="profile-credits-btn"
+                      onClick={() => {
+                        setStoreInitialTier(settings?.showCreditsStore === true ? 'CREDITS' : 'SUBSCRIPTION');
+                        onTabChange("STORE");
+                      }}
+                      className={`py-3 px-1.5 flex flex-col items-center justify-center transition-colors cursor-pointer ${_rowHover}`}
+                      title="Open Credits Store"
+                    >
+                      <span className="text-sm sm:text-base font-bold tabular-nums leading-tight">
+                        {(user.credits ?? 0).toLocaleString('en-IN')}
+                      </span>
+                      <span className={`text-[11px] mt-0.5 flex items-center gap-1 ${_muted}`}>
+                        <Coins size={11} className="text-amber-500" />
+                        <span>Credits</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="profile-streak-btn"
+                      onClick={() => setShowStreakPopup(true)}
+                      className={`py-3 px-1.5 flex flex-col items-center justify-center transition-colors cursor-pointer ${_rowHover}`}
+                      title="View study streak"
+                    >
+                      <span className="text-sm sm:text-base font-bold tabular-nums leading-tight">
+                        {user.streak > 0 ? user.streak : 0}
+                      </span>
+                      <span className={`text-[11px] mt-0.5 flex items-center gap-1 ${_muted}`}>
+                        <Flame size={11} className="text-orange-500" />
+                        <span>Streak</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="profile-xp-btn"
+                      onClick={() => setShowScorePanel(true)}
+                      className={`py-3 px-1.5 flex flex-col items-center justify-center transition-colors cursor-pointer ${_rowHover}`}
+                      title="View XP & Score breakdown"
+                    >
+                      <span className="text-sm sm:text-base font-bold tabular-nums leading-tight">
+                        {_shortXp}
+                      </span>
+                      <span className={`text-[11px] mt-0.5 flex items-center gap-1 ${_muted}`}>
+                        <Star size={11} className="text-indigo-500" />
+                        <span>XP</span>
+                      </span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* ── 3. UNIFIED MEMBERSHIP & LEVEL CARD ── */}
+                <section className={`rounded-2xl border overflow-hidden ${_surfaceCard}`}>
+                  {/* Subscription Row */}
+                  <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                          _hasSub
+                            ? (_light ? 'bg-amber-50 border-amber-200 text-amber-600' : 'bg-amber-500/15 border-amber-500/30 text-amber-400')
+                            : _iconBox
+                        }`}
                       >
-                        <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                          <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                            background: isEnabled ? 'rgba(14,165,233,0.15)' : 'rgba(100,116,139,0.15)',
-                            border: `1px solid ${isEnabled ? 'rgba(14,165,233,0.40)' : 'rgba(100,116,139,0.30)'}`,
-                          }}>
-                            <BookOpen size={13.5} className={isEnabled ? "text-sky-400" : "text-slate-400"} />
-                          </div>
-                          <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                            isEnabled ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                          }`}>
-                            {isCreditFree ? 'CREDIT FREE' : isVip ? 'VIP UNLOCK' : 'FREE ON'}
+                        <Crown size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-semibold truncate">{_planDisplay}</p>
+                          <span
+                            className={`text-[10px] font-medium px-2 py-0.5 rounded-md border shrink-0 ${
+                              _isUrgent
+                                ? (_light ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-rose-500/15 text-rose-300 border-rose-500/30')
+                                : _hasSub
+                                ? (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
+                                : (_light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700')
+                            }`}
+                          >
+                            {_hasSub ? (_isLifetime ? 'Lifetime' : _isUrgent ? 'Expiring' : 'Active') : 'Free'}
                           </span>
                         </div>
-                        <div className="w-full min-w-0">
-                          <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Sequential Page</p>
-                          <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                            {isEnabled ? 'Strict Active Recall' : 'No sequence lock'}
+                        <p className={`text-xs mt-0.5 truncate ${_muted}`}>
+                          {_hasSub
+                            ? (_isLifetime
+                                ? 'All premium tests & notes unlocked forever'
+                                : _isValidEndDate
+                                ? `Valid till ${_endDate!.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} · ${_daysLeft}d left`
+                                : 'All premium features unlocked')
+                            : 'Upgrade for unlimited tests, study notes & perks'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onTabChange('STORE' as any)}
+                      className={`min-h-[38px] px-3 rounded-xl text-xs font-medium shrink-0 transition-colors cursor-pointer ${
+                        _hasSub
+                          ? (_light ? 'border border-slate-200 text-slate-700 hover:bg-slate-50' : 'border border-slate-700 text-slate-200 hover:bg-slate-800')
+                          : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                      }`}
+                    >
+                      {_hasSub ? 'Manage' : 'Upgrade'}
+                    </button>
+                  </div>
+
+                  {/* Level Progress Row */}
+                  <button
+                    type="button"
+                    id="profile-user-card"
+                    onClick={() => setShowScorePanel(true)}
+                    className={`w-full px-4 py-3.5 border-t text-left transition-colors cursor-pointer ${_divClr} ${_rowHover}`}
+                  >
+                    <div className="flex items-center justify-between gap-3 mb-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-lg leading-none shrink-0">{_pLvl.emoji}</span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">
+                            Level {_pLvl.level} · {_pLvl.label}
+                          </p>
+                          <p className={`text-xs truncate ${_muted}`}>
+                            {_pRawScore.toLocaleString('en-IN')} XP total
                           </p>
                         </div>
-                      </button>
-                    );
-                  })()}
+                      </div>
+                      <span className={`text-xs font-semibold tabular-nums shrink-0 ${_soft}`}>
+                        {_pLvl.level >= 15 ? 'MAX' : `${_pProgress}%`}
+                      </span>
+                    </div>
+                    <div className={`w-full h-1.5 rounded-full overflow-hidden ${_light ? 'bg-slate-100' : 'bg-slate-800'}`}>
+                      <div
+                        className="h-full rounded-full bg-indigo-600 transition-all duration-500"
+                        style={{ width: `${_pLvl.level >= 15 ? 100 : _pProgress}%` }}
+                      />
+                    </div>
+                  </button>
 
-                  {/* 3. Admin Themes */}
-                  {(() => {
-                    const _adminAllowed = (user as any).useDefaultTheme === false;
-                    return (
+                  {/* Action Strip */}
+                  <div className={`grid grid-cols-3 border-t divide-x ${_divClr} ${_divList}`}>
+                    <button
+                      type="button"
+                      onClick={() => setShowScorePanel(true)}
+                      className={`min-h-[42px] px-2 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${_rowHover} ${_soft}`}
+                    >
+                      <TrendingUp size={13} />
+                      <span>Details</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLevelLeaderboard(true)}
+                      className={`min-h-[42px] px-2 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${_rowHover} ${_soft}`}
+                    >
+                      <Trophy size={13} />
+                      <span>Leaderboard</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowProfileLevelRoadmap(v => !v)}
+                      className={`min-h-[42px] px-2 text-xs font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${_rowHover} ${_soft}`}
+                    >
+                      <span>Roadmap</span>
+                      {showProfileLevelRoadmap ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    </button>
+                  </div>
+
+                  {/* Collapsible 1–15 Level Roadmap */}
+                  {showProfileLevelRoadmap && (
+                    <div className={`px-3 py-3 border-t overflow-x-auto scrollbar-none ${_divClr} ${_light ? 'bg-slate-50/70' : 'bg-slate-950/40'}`} style={{ scrollbarWidth: 'none' }}>
+                      <div className="flex gap-2">
+                        {_lvlAchievements.map(({ lvl, emoji, label, perk }) => {
+                          const _isDone = _curLvl > lvl;
+                          const _isCur = _curLvl === lvl;
+                          return (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => setShowScorePanel(true)}
+                              className={`shrink-0 w-[72px] rounded-xl border p-2 text-center transition-colors cursor-pointer ${
+                                _isCur
+                                  ? (_light ? 'bg-indigo-50 border-indigo-400 text-indigo-900' : 'bg-indigo-500/15 border-indigo-500 text-indigo-100')
+                                  : _isDone
+                                  ? (_light ? 'bg-white border-emerald-200 text-slate-800' : 'bg-slate-900 border-emerald-500/30 text-slate-200')
+                                  : (_light ? 'bg-slate-100/70 border-slate-200 text-slate-400' : 'bg-slate-900/50 border-slate-800 text-slate-500')
+                              }`}
+                            >
+                              <div className="text-[10px] font-semibold tabular-nums mb-1">
+                                L{lvl}{_isDone ? ' ✓' : _isCur ? ' •' : ''}
+                              </div>
+                              <div className={`text-base leading-none mb-1 ${_curLvl < lvl ? 'opacity-40' : ''}`}>
+                                {emoji}
+                              </div>
+                              <div className="text-[10px] font-medium truncate">{label}</div>
+                              <div className={`text-[9px] truncate mt-0.5 ${_muted}`}>{perk}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* ── 4. FOCUS GUARDIAN (STEP 1 — PLAY STORE SAFE) ── */}
+                <FocusGuardianCard
+                  userId={user.id}
+                  isLight={_light}
+                  onToast={(message, type) => showAlert(message, type || 'INFO')}
+                />
+
+                {/* ── 5. ACCOUNT & TOOLS (SINGLE CLEAN LIST, ZERO DUPLICATES) ── */}
+                <div>
+                  <p className={`text-xs font-semibold px-1 mb-2 ${_sectionLabel}`}>Account &amp; Tools</p>
+                  <div className={`rounded-2xl border overflow-hidden divide-y ${_surfaceCard} ${_divList}`}>
+                    {/* Refer & Earn */}
+                    <button
+                      type="button"
+                      onClick={() => setShowReferralPopup(true)}
+                      className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                        <Gift size={18} className="text-amber-500" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium truncate">Refer &amp; Earn</p>
+                          {_canClaimAny && (
+                            <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md border shrink-0 ${
+                              _light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            }`}>
+                              Claim Ready
+                            </span>
+                          )}
+                        </div>
+                        <p className={`text-xs truncate mt-0.5 ${_muted}`}>
+                          {_activeInvites} active · Next: {_nextMilestone.title}
+                        </p>
+                      </div>
+                      <ChevronRight size={16} className={_muted} />
+                    </button>
+
+                    {/* Theme Studio */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        themeOpenerRef.current = 'PROFILE';
+                        onTabChange('THEME_CUSTOMIZER' as any);
+                      }}
+                      className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                        <Palette size={18} className="text-indigo-500" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">Theme Studio</p>
+                        <p className={`text-xs truncate mt-0.5 ${_muted}`}>
+                          {user.personalTheme ? 'Custom theme active' : 'Customize app colors & cards'}
+                        </p>
+                      </div>
+                      <ChevronRight size={16} className={_muted} />
+                    </button>
+
+                    {/* Study Mode Rules (Single Instance) */}
+                    <button
+                      type="button"
+                      onClick={() => setShowStudyModeModal(true)}
+                      className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                        <GraduationCap size={18} className={_isCreditMode ? 'text-blue-500' : 'text-emerald-500'} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium truncate">Study Mode</p>
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md border shrink-0 ${
+                            _isCreditMode
+                              ? (_light ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-blue-500/15 text-blue-300 border-blue-500/30')
+                              : (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
+                          }`}>
+                            {_isCreditMode ? 'Credit Mode' : 'Without Credit'}
+                          </span>
+                        </div>
+                        <p className={`text-xs truncate mt-0.5 ${_muted}`}>
+                          {_isCreditMode
+                            ? 'Direct freedom · Credit earn & spend rules'
+                            : '5-step sequential study flow'}
+                        </p>
+                      </div>
+                      <ChevronRight size={16} className={_muted} />
+                    </button>
+
+                    {/* Score History */}
+                    <button
+                      type="button"
+                      onClick={() => setShowScoreHistoryDirect(true)}
+                      className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                        <TrendingUp size={18} className="text-emerald-500" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">Score History</p>
+                        <p className={`text-xs truncate mt-0.5 ${_muted}`}>Complete XP &amp; activity log</p>
+                      </div>
+                      <ChevronRight size={16} className={_muted} />
+                    </button>
+
+                    {/* Link Google Account (shown for non-guest users; guests see the Bind banner above) */}
+                    {!isGuestUser && (
+                      <button
+                        type="button"
+                        onClick={_handleLinkGoogle}
+                        className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                          <Link2 size={18} className="text-blue-500" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">Google Account</p>
+                          <p className={`text-xs truncate mt-0.5 ${user.linkedGoogleEmail ? 'text-emerald-500 font-medium' : _muted}`}>
+                            {user.linkedGoogleEmail ? `Linked: ${user.linkedGoogleEmail}` : 'Link Google for easy sign-in'}
+                          </p>
+                        </div>
+                        {user.linkedGoogleEmail ? (
+                          <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md border shrink-0 ${
+                            _light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          }`}>
+                            Linked
+                          </span>
+                        ) : (
+                          <ChevronRight size={16} className={_muted} />
+                        )}
+                      </button>
+                    )}
+
+                    {/* Admin Panel */}
+                    {(user.role === 'ADMIN' || user.role === 'SUB_ADMIN' || isImpersonating) && (
+                      <button
+                        type="button"
+                        onClick={handleSwitchToAdmin}
+                        className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                          <LayoutGrid size={18} className="text-indigo-500" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">Admin Panel</p>
+                          <p className={`text-xs truncate mt-0.5 ${_muted}`}>Switch to management console</p>
+                        </div>
+                        <ChevronRight size={16} className={_muted} />
+                      </button>
+                    )}
+
+                    {/* Teacher Store */}
+                    {user.role === 'TEACHER' && (
+                      <button
+                        type="button"
+                        onClick={() => onTabChange('TEACHER_STORE' as any)}
+                        className={`w-full px-4 py-3.5 min-h-[58px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                      >
+                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                          <LayoutGrid size={18} className="text-violet-500" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium truncate">Teacher Store</p>
+                          <p className={`text-xs truncate mt-0.5 ${_muted}`}>Teaching tools &amp; resources</p>
+                        </div>
+                        <ChevronRight size={16} className={_muted} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* ── 6. AFFILIATIONS (SCHOOL & COACHING) ── */}
+                <div>
+                  <p className={`text-xs font-semibold px-1 mb-2 ${_sectionLabel}`}>Affiliations</p>
+                  <div className={`rounded-2xl border overflow-hidden divide-y ${_surfaceCard} ${_divList}`}>
+                    {_hasSchool && (
+                      <div className="px-4 py-3.5 flex items-center gap-3">
+                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                          <Building2 size={18} className="text-blue-500" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className={`text-[11px] font-medium ${_muted}`}>School</p>
+                          <p className="text-sm font-medium truncate">
+                            {_userSchoolId && userSchool ? userSchool.name : _userSchoolId ? 'Loading...' : 'Not joined'}
+                          </p>
+                        </div>
+                        {_userSchoolId ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={_openSchoolPicker}
+                              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium cursor-pointer ${_rowHover} ${_divClr}`}
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleRemoveSchool}
+                              className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                                _light ? 'border-rose-200 text-rose-600 hover:bg-rose-50' : 'border-rose-500/30 text-rose-300 hover:bg-rose-500/10'
+                              }`}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={_openSchoolPicker}
+                            className="min-h-[34px] px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shrink-0 cursor-pointer"
+                          >
+                            Join
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="px-4 py-3.5 flex items-center gap-3">
+                      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                        <BookOpen size={18} className="text-violet-500" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className={`text-[11px] font-medium ${_muted}`}>Coaching</p>
+                        <p className="text-sm font-medium truncate">
+                          {_userCoachingNm || 'Not joined'}
+                        </p>
+                      </div>
+                      {isCoachingAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCoaching?.()}
+                          className="min-h-[34px] px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium shrink-0 cursor-pointer"
+                        >
+                          Manage
+                        </button>
+                      ) : _userCoachingId ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onOpenCoaching?.()}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium cursor-pointer"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            onClick={openCoachingLinkModal}
+                            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium cursor-pointer ${_rowHover} ${_divClr}`}
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRemoveCoaching}
+                            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                              _light ? 'border-rose-200 text-rose-600 hover:bg-rose-50' : 'border-rose-500/30 text-rose-300 hover:bg-rose-500/10'
+                            }`}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={openCoachingLinkModal}
+                          className={`min-h-[34px] px-3 rounded-lg border text-xs font-medium shrink-0 cursor-pointer ${_rowHover} ${_divClr}`}
+                        >
+                          Add via link
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* ── 7. PREFERENCES (COLLAPSIBLE, ZERO DUPLICATES) ── */}
+                <section className={`rounded-2xl border overflow-hidden ${_surfaceCard}`}>
+                  <button
+                    type="button"
+                    onClick={() => setShowProfileSettings(v => !v)}
+                    className={`w-full px-4 py-3.5 min-h-[56px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                  >
+                    <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${_iconBox}`}>
+                      <Settings size={18} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold truncate">Preferences</p>
+                      <p className={`text-xs truncate mt-0.5 ${_muted}`}>
+                        Reading lock, themes, haptics &amp; display effects
+                      </p>
+                    </div>
+                    <span className={`text-xs font-medium flex items-center gap-1 shrink-0 ${_muted}`}>
+                      <span>{showProfileSettings ? 'Hide' : 'Open'}</span>
+                      {showProfileSettings ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                    </span>
+                  </button>
+
+                  {showProfileSettings && (
+                    <div className={`p-3 border-t grid grid-cols-2 gap-2 ${_divClr} ${_light ? 'bg-slate-50/70' : 'bg-slate-950/40'}`}>
+                      {/* Sequential Page */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (_isCreditMode) {
+                            showAlert('Credit Mode ON hai — Sequential lock sirf Credit OFF (Free/Expired) users par lagta hai.', 'INFO', 'Credit Mode');
+                            return;
+                          }
+                          if (!_isVipSub) {
+                            showAlert('Free / Expired plan users (Credit OFF) ke liye Sequential Study Flow hamesha ON rehta hai! Basic ya Ultra plan lene par yeh unlock ho jayega.', 'INFO', 'Active Recall Flow');
+                            return;
+                          }
+                          showAlert('Aapke paas active VIP Subscription hai! Sequential Page lock aapke liye automatically OFF hai.', 'SUCCESS', 'Subscriber Benefit');
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <BookOpen size={15} className={_isSeqEnabled ? 'text-sky-500' : _muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            _isSeqEnabled
+                              ? (_light ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-sky-500/15 text-sky-300 border-sky-500/30')
+                              : (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
+                          }`}>
+                            {_isCreditMode ? 'Free' : _isVipSub ? 'Unlocked' : 'On'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Sequential Page</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {_isSeqEnabled ? 'Strict recall flow' : 'No sequence lock'}
+                        </p>
+                      </button>
+
+                      {/* Admin Themes */}
                       <button
                         type="button"
                         onClick={async () => {
                           try {
                             const uRef = doc(db, 'users', user.id);
-                            if (_adminAllowed) {
+                            if (_adminThemeAllowed) {
                               await updateDoc(uRef, { useDefaultTheme: deleteField() });
                               const updated = { ...user } as any;
                               delete updated.useDefaultTheme;
                               handleUserUpdate(updated);
-                              showAlert('🔒 App default theme locked! Admin themes will no longer override yours.', 'SUCCESS');
+                              showAlert('App default theme locked! Admin themes will no longer override yours.', 'SUCCESS');
                             } else {
                               await updateDoc(uRef, { useDefaultTheme: false });
                               const updated = { ...user, useDefaultTheme: false } as any;
                               handleUserUpdate(updated);
-                              showAlert('🔓 Admin themes enabled! You will now receive the theme set by admin.', 'SUCCESS');
+                              showAlert('Admin themes enabled! You will receive the theme set by admin.', 'SUCCESS');
                             }
                           } catch {
-                            showAlert('❌ Theme setting could not be updated', 'ERROR');
+                            showAlert('Theme setting could not be updated', 'ERROR');
                           }
                         }}
-                        className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                        style={{
-                          background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                          borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                          boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
                       >
-                        <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                          <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                            background: _adminAllowed ? 'rgba(245,158,11,0.15)' : `${tierTheme.primary}18`,
-                            border: `1px solid ${_adminAllowed ? 'rgba(245,158,11,0.40)' : tierTheme.primary + '40'}`,
-                          }}>
-                            <Palette size={13.5} className={_adminAllowed ? "text-amber-400" : "text-slate-400"} />
-                          </div>
-                          <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                            _adminAllowed ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Palette size={15} className={_adminThemeAllowed ? 'text-amber-500' : _muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            _adminThemeAllowed
+                              ? (_light ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-amber-500/15 text-amber-300 border-amber-500/30')
+                              : (_light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700')
                           }`}>
-                            {_adminAllowed ? 'BROADCAST' : 'LOCKED'}
+                            {_adminThemeAllowed ? 'Broadcast' : 'Locked'}
                           </span>
                         </div>
-                        <div className="w-full min-w-0">
-                          <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Admin Themes</p>
-                          <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                            {_adminAllowed ? 'Broadcast ON' : 'Default locked'}
-                          </p>
-                        </div>
+                        <p className="text-xs font-semibold truncate">Admin Themes</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {_adminThemeAllowed ? 'Follows admin' : 'Default locked'}
+                        </p>
                       </button>
-                    );
-                  })()}
 
-                  {/* 4. Name Effect */}
-                  <button
-                    type="button"
-                    id="profile-name-fx-toggle-btn"
-                    onClick={() => {
-                      const next = !nameFxOff;
-                      setNameFxOff(next);
-                      try { localStorage.setItem('nst_name_fx_off', next ? '1' : '0'); } catch {}
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: nameFxOff ? _pIconBg : `${_pLvl.color}22`,
-                        border: `1px solid ${nameFxOff ? 'rgba(255,255,255,0.10)' : _pLvl.color + '55'}`,
-                      }}>
-                        <Sparkles size={13.5} className={!nameFxOff ? "text-amber-400" : "text-slate-400"} />
-                      </div>
-                      <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                        !nameFxOff ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
-                      }`}>
-                        {!nameFxOff ? 'ACTIVE' : 'OFF'}
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Name Effect</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {nameFxOff ? 'Plain text' : `${_pLvl.emoji} L${_pLvl.level} glow`}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 5. Card Effect */}
-                  <button
-                    type="button"
-                    id="profile-card-fx-toggle-btn"
-                    onClick={() => {
-                      const next = !cardFxOff;
-                      setCardFxOff(next);
-                      try { localStorage.setItem('nst_card_fx_off', next ? '1' : '0'); } catch {}
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: cardFxOff ? _pIconBg : `${_displayLvl.color}22`,
-                        border: `1px solid ${cardFxOff ? 'rgba(255,255,255,0.10)' : _displayLvl.color + '55'}`,
-                      }}>
-                        <Award size={13.5} className={!cardFxOff ? "text-purple-400" : "text-slate-400"} />
-                      </div>
-                      <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                        !cardFxOff ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
-                      }`}>
-                        {!cardFxOff ? 'ACTIVE' : 'OFF'}
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Card Glow</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {cardFxOff ? 'Plain card' : `${_displayLvl.emoji} L${_displayLvl.level} aura`}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 6. Level Animation */}
-                  <button
-                    type="button"
-                    id="profile-level-anim-toggle-btn"
-                    onClick={() => {
-                      const next = !levelAnimOff;
-                      setLevelAnimOff(next);
-                      try {
-                        localStorage.setItem('nst_level_anim_off', next ? '1' : '0');
-                        window.dispatchEvent(new Event('nst-level-anim-change'));
-                      } catch {}
-                      showAlert(next ? '⏸️ Top Bar aur Profile Card animation off (Static)' : '⚡ Level animation on', 'SUCCESS');
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: !levelAnimOff ? `${_displayLvl.color}22` : _pIconBg,
-                        border: `1px solid ${!levelAnimOff ? _displayLvl.color + '55' : 'rgba(255,255,255,0.10)'}`,
-                      }}>
-                        <Zap size={13.5} className={!levelAnimOff ? "text-amber-400" : "text-slate-400"} />
-                      </div>
-                      <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                        !levelAnimOff ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
-                      }`}>
-                        {!levelAnimOff ? 'ACTIVE' : 'STATIC'}
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Level Anim</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {levelAnimOff ? 'Static mode' : 'Top bar & Card anim'}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 7. Haptic Vibration */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !hapticEnabled;
-                      setHapticEnabled(next);
-                      try { localStorage.setItem('nst_haptic_enabled', next ? '1' : '0'); } catch {}
-                      if (next) { try { navigator.vibrate?.(25); } catch {} }
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: hapticEnabled ? 'rgba(16,185,129,0.14)' : _pIconBg,
-                        border: `1px solid ${hapticEnabled ? 'rgba(16,185,129,0.45)' : 'rgba(255,255,255,0.10)'}`,
-                      }}>
-                        <Smartphone size={13.5} className={hapticEnabled ? "text-emerald-400" : "text-slate-400"} />
-                      </div>
-                      <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                        hapticEnabled ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
-                      }`}>
-                        {hapticEnabled ? 'ON' : 'OFF'}
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Haptic Touch</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {hapticEnabled ? 'Vibration on tap' : 'Silent feedback'}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 8. Card Border Animation */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !cardBorderAnimOff;
-                      setCardBorderAnimOff(next);
-                      try {
-                        localStorage.setItem('nst_card_border_anim_off', next ? '1' : '0');
-                        if (next) {
-                          document.documentElement.classList.remove('global-rotating-border-cards');
-                        } else {
-                          document.documentElement.classList.add('global-rotating-border-cards');
-                        }
-                        window.dispatchEvent(new Event('nst-card-border-anim-change'));
-                      } catch {}
-                      showAlert(next ? '✨ Card rotating border off' : '✨ Card rotating border on', 'SUCCESS');
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: !cardBorderAnimOff ? 'rgba(59,130,246,0.15)' : _pIconBg,
-                        border: `1px solid ${!cardBorderAnimOff ? 'rgba(59,130,246,0.45)' : 'rgba(255,255,255,0.10)'}`,
-                      }}>
-                        <Sparkles size={13.5} className={!cardBorderAnimOff ? "text-blue-400" : "text-slate-400"} />
-                      </div>
-                      <span className={`text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 ${
-                        !cardBorderAnimOff ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' : 'bg-slate-500/20 text-slate-400 border border-slate-500/30'
-                      }`}>
-                        {!cardBorderAnimOff ? 'ACTIVE' : 'OFF'}
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Border Glow</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {!cardBorderAnimOff ? 'Rotating glow' : 'Static border'}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 9. Level Style (Unlocked for Level 1) */}
-                  <button
-                    type="button"
-                    onClick={() => setShowLevelChooser(true)}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: `${_displayLvl.color}22`,
-                        border: `1px solid ${_displayLvl.color}55`,
-                      }}>
-                        <Trophy size={13.5} className="text-amber-400" />
-                      </div>
-                      <span className="text-[7.5px] font-black px-1.5 py-0.5 rounded font-mono shrink-0 bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                        L{_displayLvl.level}
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Level Style</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>
-                        {displayLevel && displayLevel !== _pLvl.level ? `${_displayLvl.label}` : 'Badge customize'}
-                      </p>
-                    </div>
-                  </button>
-
-                  {/* 10. Reset Settings */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const keysToRemove: string[] = [];
-                      for (let i = 0; i < localStorage.length; i++) {
-                        const key = localStorage.key(i);
-                        if (key && key.startsWith(`nst_credit_skip_${user.id}_`)) keysToRemove.push(key);
-                      }
-                      keysToRemove.forEach(k => localStorage.removeItem(k));
-                      showAlert('Settings reset successfully!', 'SUCCESS');
-                    }}
-                    className="p-2.5 rounded-xl border flex flex-col justify-between text-left active:scale-[0.97] transition-all cursor-pointer group"
-                    style={{
-                      background: _light ? 'rgba(255,255,255,0.85)' : '#141e36',
-                      borderColor: _light ? 'rgba(0,0,0,0.08)' : 'rgba(234, 179, 8, 0.28)',
-                      boxShadow: _light ? 'none' : '0 2px 10px rgba(0,0,0,0.30)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-1 mb-1.5 w-full">
-                      <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs" style={{
-                        background: _light ? `${tierTheme.primary}18` : 'rgba(234, 179, 8, 0.15)',
-                        border: _light ? `1px solid ${tierTheme.primary}35` : '1px solid rgba(234, 179, 8, 0.35)',
-                      }}>
-                        <RotateCcw size={14} style={{ color: _light ? tierTheme.primary : '#fbbf24' }} />
-                      </div>
-                      <span className="text-[7.5px] font-bold px-1.5 py-0.5 rounded font-mono bg-slate-500/20 text-slate-400 border border-slate-500/30 shrink-0">
-                        DEFAULT
-                      </span>
-                    </div>
-                    <div className="w-full min-w-0">
-                      <p className={`text-[11.5px] font-bold ${_pTxt} truncate leading-tight`}>Reset Settings</p>
-                      <p className={`text-[9px] ${_pTxtSub} truncate mt-0.5 leading-tight`}>Restore defaults</p>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-          {/* App info + Support — unified professional card */}
-          <div className="mx-4 mb-6 mt-2 rounded-2xl overflow-hidden" style={{
-             background: _pCard,
-             border: _pBdrSoft,
-          }}>
-            {/* App identity row */}
-            <div className="px-5 pt-4 pb-3 flex items-center justify-between" style={{ borderBottom: `1px solid ${_light ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.09)'}` }}>
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[11px] font-black" style={{ color: _light ? '#1e293b' : 'rgba(255,255,255,0.85)' }}>
-                  {settings?.appName || "NSTA"}
-                </span>
-                <span className="text-[10px]" style={{ color: _light ? '#64748b' : 'rgba(255,255,255,0.4)' }}>
-                  Developed by Nadim Anwar
-                </span>
-              </div>
-              <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full" style={{
-                background: _light ? 'rgba(0,0,0,0.06)' : 'rgba(234, 179, 8, 0.15)',
-                color: _light ? '#475569' : '#fde047',
-                border: _light ? '1px solid rgba(0,0,0,0.1)' : '1px solid rgba(234, 179, 8, 0.35)',
-                letterSpacing: '0.03em',
-              }}>v{APP_VERSION}</span>
-            </div>
-
-           {/* Contact & Support — icon-only app links */}
-           <div className="px-4 pt-3.5 pb-4">
-             <span className="text-[9px] font-black uppercase tracking-widest" style={{ color: _light ? '#64748b' : '#fbbf24' }}>
-               Connect &amp; Support
-             </span>
-             <div className="grid grid-cols-4 gap-2 mt-2.5">
-               <a
-                 href="https://wa.me/918227070298?text=Hello%20Support,%20I%20need%20help%20with%20NSTA%20App"
-                 target="_blank"
-                 rel="noopener noreferrer"
-                 aria-label="WhatsApp support"
-                 className="flex flex-col items-center justify-center py-2.5 rounded-xl transition-all active:scale-95 shadow-xs"
-                  style={{ background: _light ? 'rgba(16,185,129,0.09)' : 'rgba(11, 18, 36, 0.85)', border: _light ? '1px solid rgba(16,185,129,0.22)' : '1px solid rgba(234, 179, 8, 0.20)' }}
-               >
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center mb-1" style={{ background: 'rgba(16,185,129,0.18)', color: '#34d399' }}>
-                   <FaWhatsapp size={18} />
-                 </span>
-                 <span className="text-[10px] font-bold" style={{ color: _pTxtSubColor }}>WhatsApp</span>
-               </a>
-               <a
-                 href="https://instagram.com/thenadimanwarx"
-                 target="_blank"
-                 rel="noopener noreferrer"
-                 aria-label="Instagram profile @thenadimanwarx"
-                 className="flex flex-col items-center justify-center py-2.5 rounded-xl transition-all active:scale-95 shadow-xs"
-                  style={{ background: _light ? "rgba(225,48,108,0.09)" : 'rgba(11, 18, 36, 0.85)', border: _light ? "1px solid rgba(225,48,108,0.22)" : '1px solid rgba(234, 179, 8, 0.20)' }}
-               >
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center mb-1" style={{ background: "rgba(225,48,108,0.18)", color: "#e1306c" }}>
-                   <FaInstagram size={18} />
-                 </span>
-                 <span className="text-[10px] font-bold" style={{ color: _pTxtSubColor }}>Instagram</span>
-               </a>
-               <a
-                 href="https://youtube.com/@iic_apk?si=7dxoZZ8-vV6YoitR"
-                 target="_blank"
-                 rel="noopener noreferrer"
-                 aria-label="IIC YouTube channel"
-                 className="flex flex-col items-center justify-center py-2.5 rounded-xl transition-all active:scale-95 shadow-xs"
-                  style={{ background: _light ? 'rgba(244,63,94,0.08)' : 'rgba(11, 18, 36, 0.85)', border: _light ? '1px solid rgba(244,63,94,0.22)' : '1px solid rgba(234, 179, 8, 0.20)' }}
-               >
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center mb-1" style={{ background: 'rgba(244,63,94,0.18)', color: '#fb7185' }}>
-                   <FaYoutube size={18} />
-                 </span>
-                 <span className="text-[10px] font-bold" style={{ color: _pTxtSubColor }}>YouTube</span>
-               </a>
-               <a
-                 href={`mailto:${SUPPORT_EMAIL}?subject=Support%20Request`}
-                 aria-label="Email developer"
-                 className="flex flex-col items-center justify-center py-2.5 rounded-xl transition-all active:scale-95 shadow-xs"
-                  style={{ background: _light ? 'rgba(59,130,246,0.08)' : 'rgba(11, 18, 36, 0.85)', border: _light ? '1px solid rgba(59,130,246,0.22)' : '1px solid rgba(234, 179, 8, 0.20)' }}
-               >
-                  <span className="w-9 h-9 rounded-full flex items-center justify-center mb-1" style={{ background: 'rgba(59,130,246,0.18)', color: '#60a5fa' }}>
-                   <SiGmail size={17} />
-                 </span>
-                 <span className="text-[10px] font-bold" style={{ color: _pTxtSubColor }}>Email</span>
-               </a>
-             </div>
-           </div>
-
-          {/* ── ADMIN SUPPORT (SAB SE NICHE PROFILE PAGE ME) ── */}
-          {/* ── ADMIN SUPPORT CARD ON PROFILE PAGE ── */}
-          <div className="mx-3 sm:mx-4 mb-8">
-            <button
-                type="button"
-                onClick={() => {
-                  hapticStrong();
-                  setChatMode('SUPPORT');
-                  setShowChat(true);
-                }}
-                className="w-full p-4 rounded-2xl flex items-center justify-between text-left active:scale-[0.98] transition-all shadow-xl cursor-pointer relative overflow-hidden group"
-                style={{
-                  background: _light
-                    ? 'linear-gradient(135deg, rgba(234, 179, 8, 0.12) 0%, rgba(255, 255, 255, 0.96) 60%, rgba(202, 138, 4, 0.10) 100%)'
-                    : 'linear-gradient(135deg, rgba(234, 179, 8, 0.18) 0%, rgba(18, 27, 51, 0.96) 50%, rgba(202, 138, 4, 0.14) 100%)',
-                  border: '1.5px solid rgba(234, 179, 8, 0.55)',
-                  boxShadow: '0 0 25px rgba(234, 179, 8, 0.22), 0 8px 24px rgba(0, 0, 0, 0.35)',
-                }}
-              >
-                <div
-                  className="absolute inset-0 rounded-2xl pointer-events-none"
-                  style={{
-                    boxShadow: 'inset 0 0 15px rgba(234, 179, 8, 0.15)',
-                  }}
-                />
-                <div className="absolute -top-8 -left-8 w-24 h-24 rounded-full bg-amber-500/15 blur-xl pointer-events-none group-hover:bg-amber-500/25 transition-all" />
-                <div className="absolute -bottom-8 -right-8 w-24 h-24 rounded-full bg-yellow-500/15 blur-xl pointer-events-none group-hover:bg-yellow-500/25 transition-all" />
-
-                <div className="flex items-center gap-3.5 relative z-10">
-                  <div
-                    className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-md relative"
-                    style={{
-                      background: 'linear-gradient(135deg, #fde68a, #eab308, #b45309)',
-                      color: '#0f172a',
-                      boxShadow: '0 4px 14px rgba(234, 179, 8, 0.45)',
-                    }}
-                  >
-                    <Headphones size={22} className="text-slate-950 drop-shadow-sm" />
-                    <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 rounded-full border-2 border-slate-900 animate-pulse" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className={`text-sm font-black ${_pTxt}`}>Admin Support</h4>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[8.5px] font-black uppercase tracking-wider text-slate-950 font-mono shadow-xs"
-                        style={{
-                          background: 'linear-gradient(90deg, #fde68a, #eab308)',
-                        }}
+                      {/* Level Style */}
+                      <button
+                        type="button"
+                        onClick={() => setShowLevelChooser(true)}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
                       >
-                        Direct 24/7 Help
-                      </span>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Trophy size={15} className="text-amber-500" />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            _light ? 'bg-slate-100 text-slate-700 border-slate-200' : 'bg-slate-800 text-slate-300 border-slate-700'
+                          }`}>
+                            L{_displayLvl.level}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Level Style</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {displayLevel && displayLevel !== _pLvl.level ? _displayLvl.label : 'Badge style'}
+                        </p>
+                      </button>
+
+                      {/* Haptic Touch */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !hapticEnabled;
+                          setHapticEnabled(next);
+                          try { localStorage.setItem('nst_haptic_enabled', next ? '1' : '0'); } catch {}
+                          if (next) { try { navigator.vibrate?.(25); } catch {} }
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Smartphone size={15} className={hapticEnabled ? 'text-emerald-500' : _muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            hapticEnabled
+                              ? (_light ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30')
+                              : (_light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700')
+                          }`}>
+                            {hapticEnabled ? 'On' : 'Off'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Haptic Touch</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {hapticEnabled ? 'Vibration on tap' : 'Silent feedback'}
+                        </p>
+                      </button>
+
+                      {/* Name Effect */}
+                      <button
+                        type="button"
+                        id="profile-name-fx-toggle-btn"
+                        onClick={() => {
+                          const next = !nameFxOff;
+                          setNameFxOff(next);
+                          try { localStorage.setItem('nst_name_fx_off', next ? '1' : '0'); } catch {}
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Sparkles size={15} className={!nameFxOff ? 'text-indigo-500' : _muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            !nameFxOff
+                              ? (_light ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30')
+                              : (_light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700')
+                          }`}>
+                            {!nameFxOff ? 'On' : 'Off'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Name Effect</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {nameFxOff ? 'Plain text' : `Level ${_pLvl.level} style`}
+                        </p>
+                      </button>
+
+                      {/* Card Glow */}
+                      <button
+                        type="button"
+                        id="profile-card-fx-toggle-btn"
+                        onClick={() => {
+                          const next = !cardFxOff;
+                          setCardFxOff(next);
+                          try { localStorage.setItem('nst_card_fx_off', next ? '1' : '0'); } catch {}
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Award size={15} className={!cardFxOff ? 'text-violet-500' : _muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            !cardFxOff
+                              ? (_light ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-violet-500/15 text-violet-300 border-violet-500/30')
+                              : (_light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700')
+                          }`}>
+                            {!cardFxOff ? 'On' : 'Off'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Card Glow</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {cardFxOff ? 'Plain cards' : 'Accent aura'}
+                        </p>
+                      </button>
+
+                      {/* Border Glow */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !cardBorderAnimOff;
+                          setCardBorderAnimOff(next);
+                          try {
+                            localStorage.setItem('nst_card_border_anim_off', next ? '1' : '0');
+                            if (next) {
+                              document.documentElement.classList.remove('global-rotating-border-cards');
+                            } else {
+                              document.documentElement.classList.add('global-rotating-border-cards');
+                            }
+                            window.dispatchEvent(new Event('nst-card-border-anim-change'));
+                          } catch {}
+                          showAlert(next ? 'Card rotating border off' : 'Card rotating border on', 'SUCCESS');
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Sparkles size={15} className={!cardBorderAnimOff ? 'text-blue-500' : _muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            !cardBorderAnimOff
+                              ? (_light ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-blue-500/15 text-blue-300 border-blue-500/30')
+                              : (_light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700')
+                          }`}>
+                            {!cardBorderAnimOff ? 'On' : 'Off'}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Border Glow</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>
+                          {!cardBorderAnimOff ? 'Animated border' : 'Static border'}
+                        </p>
+                      </button>
+
+                      {/* Reset Settings */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const keysToRemove: string[] = [];
+                          for (let i = 0; i < localStorage.length; i++) {
+                            const key = localStorage.key(i);
+                            if (key && key.startsWith(`nst_credit_skip_${user.id}_`)) keysToRemove.push(key);
+                          }
+                          keysToRemove.forEach(k => localStorage.removeItem(k));
+                          showAlert('Settings reset successfully!', 'SUCCESS');
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${_surfaceCard} ${_rowHover}`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <RotateCcw size={15} className={_muted} />
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                            _light ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-slate-800 text-slate-400 border-slate-700'
+                          }`}>
+                            Default
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold truncate">Reset Settings</p>
+                        <p className={`text-[11px] truncate mt-0.5 ${_muted}`}>Restore defaults</p>
+                      </button>
                     </div>
-                    <p className={`text-[11px] mt-0.5 ${_pTxtSub}`}>
-                      Admin se direct chat karein ya query poochein
-                    </p>
-                  </div>
-                </div>
-                <div
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-black shadow-md shrink-0 relative z-10 transition-transform group-hover:translate-x-0.5"
-                  style={{
-                    background: 'linear-gradient(135deg, rgba(234, 179, 8, 0.20), rgba(202, 138, 4, 0.25))',
-                    color: _light ? '#854d0e' : '#fde047',
-                    border: '1px solid rgba(234, 179, 8, 0.45)',
-                  }}
-                >
-                  <ChevronRight size={16} />
-                </div>
-              </button>
-            </div>
+                  )}
+                </section>
 
-          {/* ── RARE MYTHIC LOGOUT CARD (SAB SE LAST ME PROFILE PAGE ME) ── */}
-          {(settings?.isLogoutEnabled !== false || user.role === 'ADMIN' || isImpersonating) && (
-            <div
-              className="mx-4 rounded-2xl overflow-hidden mb-12 relative select-none shadow-xl transition-all duration-200 group"
-              style={{
-                background: 'linear-gradient(135deg, rgba(225, 29, 72, 0.22) 0%, rgba(15, 23, 42, 0.96) 50%, rgba(136, 19, 55, 0.30) 100%)',
-                border: '1.5px solid rgba(244, 63, 94, 0.55)',
-                boxShadow: '0 6px 25px rgba(225, 29, 72, 0.28), inset 0 0 20px rgba(244, 63, 94, 0.10)',
-              }}
-            >
-              {/* Holographic obsidian shimmer line */}
-              <div
-                className="absolute top-0 left-0 right-0 h-[1.5px] pointer-events-none"
-                style={{
-                  background: 'linear-gradient(90deg, transparent 0%, rgba(251, 113, 133, 0.9) 50%, transparent 100%)',
-                }}
-              />
+                {/* ── 8. SUPPORT & APP INFO ── */}
+                <div>
+                  <p className={`text-xs font-semibold px-1 mb-2 ${_sectionLabel}`}>Support &amp; About</p>
+                  <section className={`rounded-2xl border overflow-hidden ${_surfaceCard}`}>
+                    {/* Direct Admin Support */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticStrong();
+                        setChatMode('SUPPORT');
+                        setShowChat(true);
+                      }}
+                      className={`w-full px-4 py-3.5 min-h-[60px] flex items-center gap-3.5 text-left transition-colors cursor-pointer ${_rowHover}`}
+                    >
+                      <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                        _light ? 'bg-indigo-50 border-indigo-200 text-indigo-600' : 'bg-indigo-500/15 border-indigo-500/30 text-indigo-400'
+                      }`}>
+                        <Headphones size={18} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold truncate">Direct Admin Support</p>
+                        <p className={`text-xs truncate mt-0.5 ${_muted}`}>Chat directly with support team</p>
+                      </div>
+                      <ChevronRight size={16} className={_muted} />
+                    </button>
 
-              <button
-                type="button"
-                onClick={() => setConfirmDialog({
-                  isOpen: true,
-                  message: 'Kya aap logout karna chahte hain?',
-                  onConfirm: () => { setConfirmDialog(null); onLogout?.(); }
-                })}
-                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-all active:scale-[0.98] cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-rose-400/40 shadow-lg relative overflow-hidden"
-                    style={{
-                      background: 'linear-gradient(135deg, #e11d48, #9f1239)',
-                      boxShadow: '0 0 14px rgba(225, 29, 72, 0.5)',
-                    }}
-                  >
-                    <LogOut size={18} className="text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.7)]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-black tracking-wide text-rose-200 drop-shadow-[0_0_8px_rgba(244,63,94,0.4)]">
-                        Logout Account
-                      </span>
-                      <span className="text-[7.5px] font-black px-1.5 py-0.2 rounded-full uppercase tracking-widest font-mono bg-rose-500/25 text-rose-300 border border-rose-500/40">
-                        ⚡ RARE EXIT
-                      </span>
+                    {/* Social & Email Links */}
+                    <div className={`grid grid-cols-4 border-t divide-x ${_divClr} ${_divList}`}>
+                      <a
+                        href="https://wa.me/918227070298?text=Hello%20Support,%20I%20need%20help%20with%20NSTA%20App"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="WhatsApp support"
+                        className={`py-3 flex flex-col items-center justify-center gap-1 transition-colors ${_rowHover}`}
+                      >
+                        <FaWhatsapp size={17} className="text-emerald-500" />
+                        <span className={`text-[11px] font-medium ${_muted}`}>WhatsApp</span>
+                      </a>
+                      <a
+                        href="https://instagram.com/thenadimanwarx"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Instagram profile @thenadimanwarx"
+                        className={`py-3 flex flex-col items-center justify-center gap-1 transition-colors ${_rowHover}`}
+                      >
+                        <FaInstagram size={17} className="text-pink-500" />
+                        <span className={`text-[11px] font-medium ${_muted}`}>Instagram</span>
+                      </a>
+                      <a
+                        href="https://youtube.com/@iic_apk?si=7dxoZZ8-vV6YoitR"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="IIC YouTube channel"
+                        className={`py-3 flex flex-col items-center justify-center gap-1 transition-colors ${_rowHover}`}
+                      >
+                        <FaYoutube size={17} className="text-rose-500" />
+                        <span className={`text-[11px] font-medium ${_muted}`}>YouTube</span>
+                      </a>
+                      <a
+                        href={`mailto:${SUPPORT_EMAIL}?subject=Support%20Request`}
+                        aria-label="Email developer"
+                        className={`py-3 flex flex-col items-center justify-center gap-1 transition-colors ${_rowHover}`}
+                      >
+                        <SiGmail size={16} className="text-blue-500" />
+                        <span className={`text-[11px] font-medium ${_muted}`}>Email</span>
+                      </a>
                     </div>
-                    <p className="text-[10px] text-rose-300/70 mt-0.5 truncate">
-                      Sign out &amp; end active session safely
-                    </p>
-                  </div>
+
+                    {/* App Version Footer */}
+                    <div className={`px-4 py-2.5 border-t flex items-center justify-between gap-2 text-[11px] ${_divClr} ${_muted} ${_light ? 'bg-slate-50/70' : 'bg-slate-950/40'}`}>
+                      <span className="truncate">
+                        {settings?.appName || 'NSTA'} · Developed by Nadim Anwar
+                      </span>
+                      <span className="font-mono font-medium shrink-0">v{APP_VERSION}</span>
+                    </div>
+                  </section>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[9.5px] font-black text-rose-400/90 uppercase tracking-wider font-mono hidden xs:inline">
-                    Sign Out
-                  </span>
-                  <div
-                    className="w-7 h-7 rounded-lg flex items-center justify-center border border-rose-400/30 text-rose-300 bg-rose-500/15 group-hover:translate-x-0.5 transition-transform"
+                {/* ── 9. LOGOUT ACCOUNT (CLEAN & RESTRAINED) ── */}
+                {(settings?.isLogoutEnabled !== false || user.role === 'ADMIN' || isImpersonating) && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDialog({
+                      isOpen: true,
+                      message: 'Kya aap logout karna chahte hain?',
+                      onConfirm: () => { setConfirmDialog(null); onLogout?.(); }
+                    })}
+                    className={`w-full min-h-[48px] rounded-2xl border text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                      _light
+                        ? 'bg-white border-rose-200 text-rose-600 hover:bg-rose-50'
+                        : 'bg-slate-900 border-rose-500/30 text-rose-400 hover:bg-rose-500/10'
+                    }`}
                   >
-                    <ChevronRight size={14} />
-                  </div>
-                </div>
-              </button>
-            </div>
-          )}
-          </div>
+                    <LogOut size={16} />
+                    <span>Log out</span>
+                  </button>
+                )}
+
+              </div>
+            );
+          })()}
+
           {/* ── Level Style Chooser Sheet ── */}
           {showLevelChooser && (
-            <div className="fixed inset-0 flex items-end" style={{ zIndex: 900, background: 'rgba(0,0,0,0.72)' }}
-              onClick={() => setShowLevelChooser(false)}>
-              <div className="w-full rounded-t-2xl overflow-hidden" style={{ maxHeight: '72vh', background: _pCard, border: `1px solid ${tierTheme.primary}28` }}
-                onClick={e => e.stopPropagation()}>
-
-                {/* Header */}
-                <div className="sticky top-0 px-4 pt-4 pb-3 flex items-center justify-between" style={{ background: _pCard, borderBottom: _pSep }}>
+            <div
+              className="fixed inset-0 flex items-end bg-black/60 backdrop-blur-xs"
+              style={{ zIndex: 900 }}
+              onClick={() => setShowLevelChooser(false)}
+            >
+              <div
+                className={`w-full max-w-2xl mx-auto rounded-t-2xl border overflow-hidden ${
+                  _light
+                    ? 'bg-white border-slate-200 text-slate-900'
+                    : 'bg-slate-900 border-slate-800 text-slate-100'
+                }`}
+                style={{ maxHeight: '72vh' }}
+                onClick={e => e.stopPropagation()}
+              >
+                <div className={`sticky top-0 px-4 py-3.5 border-b flex items-center justify-between ${
+                  _light ? 'bg-white border-slate-200' : 'bg-slate-900 border-slate-800'
+                }`}>
                   <div>
-                    <p className={`font-black text-[15px] ${_pTxt}`}>Level Style Chooser</p>
-                    <p className={`text-[10px] mt-0.5 ${_pTxtSub}`}>Choose a name/card effect for any unlocked level</p>
+                    <p className="font-semibold text-sm">Level Style</p>
+                    <p className={`text-xs mt-0.5 ${_light ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Choose any unlocked level appearance
+                    </p>
                   </div>
-                  <button onClick={() => setShowLevelChooser(false)} className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.10)' }}>
-                    <X size={14} style={{ color: _pTxtSubColor }} />
+                  <button
+                    type="button"
+                    onClick={() => setShowLevelChooser(false)}
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                      _light ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <X size={16} />
                   </button>
                 </div>
 
-                {/* Level grid — scrollable */}
-                <div className="overflow-y-auto" style={{ maxHeight: 'calc(72vh - 100px)' }}>
+                <div className="overflow-y-auto" style={{ maxHeight: 'calc(72vh - 76px)' }}>
                   <div className="p-3 grid grid-cols-3 gap-2">
                     {LEVEL_INFO.filter(li => li.level <= _pLvl.level).map(li => {
                       const isSelected = (displayLevel ?? _pLvl.level) === li.level;
                       return (
-                        <button key={li.level}
+                        <button
+                          key={li.level}
+                          type="button"
                           onClick={() => {
                             const newLvl = li.level === _pLvl.level && !displayLevel ? null : li.level === _pLvl.level ? null : li.level;
                             setDisplayLevel(newLvl);
@@ -18616,36 +17783,38 @@ export const StudentDashboard: React.FC<Props> = ({
                             } catch {}
                             setShowLevelChooser(false);
                           }}
-                          className="flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl transition-all active:scale-95"
-                          style={{
-                            background: isSelected ? `${li.color}25` : 'rgba(255,255,255,0.05)',
-                            border: isSelected ? `1.5px solid ${li.color}88` : '1.5px solid rgba(255,255,255,0.07)',
-                          }}>
-                          <span className="text-[22px] leading-none">{li.emoji}</span>
-                          <span className="text-[9px] font-black uppercase tracking-wider leading-none" style={{ color: li.nameColor || li.color }}>{li.label}</span>
-                          <span className="text-[8px] font-semibold" style={{ color: _pTxtSubColor }}>L{li.level}</span>
-                          {isSelected && (
-                            <span className="text-[7px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: `${li.color}44`, color: li.color }}>
-                              Active
-                            </span>
-                          )}
+                          className={`flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl border transition-colors cursor-pointer ${
+                            isSelected
+                              ? (_light ? 'bg-indigo-50 border-indigo-400 text-indigo-900' : 'bg-indigo-500/15 border-indigo-500 text-indigo-100')
+                              : (_light ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100' : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800')
+                          }`}
+                        >
+                          <span className="text-xl leading-none">{li.emoji}</span>
+                          <span className="text-[11px] font-semibold leading-none">{li.label}</span>
+                          <span className={`text-[10px] ${_light ? 'text-slate-500' : 'text-slate-400'}`}>
+                            L{li.level}{isSelected ? ' · Active' : ''}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* Reset button */}
                   {displayLevel && (
-                    <div className="px-4 pb-4">
+                    <div className="px-3 pb-4">
                       <button
+                        type="button"
                         onClick={() => {
                           setDisplayLevel(null);
                           try { localStorage.removeItem('nst_display_level'); } catch {}
                           setShowLevelChooser(false);
                         }}
-                        className="w-full py-2.5 rounded-xl text-xs font-bold transition-all"
-                        style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: _pTxtSubColor }}>
-                        Reset → Current Level ({_pLvl.emoji} L{_pLvl.level} {_pLvl.label})
+                        className={`w-full min-h-[42px] rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                          _light
+                            ? 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                            : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        Reset to current level ({_pLvl.emoji} L{_pLvl.level} {_pLvl.label})
                       </button>
                     </div>
                   )}
@@ -20343,10 +19512,10 @@ export const StudentDashboard: React.FC<Props> = ({
                         const isMailboxUnlocked = true;
                         const isScoreHistoryUnlocked = true;
                         const isNotesTrackerUnlocked = true;
-                        const isPedroUnlocked = true;
+                        const isPedroUnlocked = isPedroAppEnabled;
 
                         const items: ListItem[] = [
-                          ...(isMailboxUnlocked ? (pedroTopBarState.showMailboxButton ? [{
+                          ...(isMailboxUnlocked ? ((!isPedroAppEnabled || pedroTopBarState.showMailboxButton) ? [{
                             label: 'Mail Box',
                             right: totalMailBadge > 0 ? `📬 ${totalMailBadge}` : '✉️',
                             action: () => {
@@ -20487,10 +19656,12 @@ export const StudentDashboard: React.FC<Props> = ({
                   id="topbar-row2-greeting"
                   data-student-name={fullName}
                   onClick={() => {
-                    pedroSpeak(`Hey ${fullName}! Aapka NSTA mein swagat hai!`, { rate: 1.08, pitch: 1.15, showBubble: true });
+                    if (isPedroAppEnabled) {
+                      pedroSpeak(`Hey ${fullName}! Aapka NSTA mein swagat hai!`, { rate: 1.08, pitch: 1.15, showBubble: true });
+                    }
                   }}
                   className="overflow-hidden shrink-0 cursor-pointer active:scale-95 transition-transform"
-                  title={`Student: ${fullName} (Tap karke Pedro se suniye)`}
+                  title={isPedroAppEnabled ? `Student: ${fullName} (Tap karke Pedro se suniye)` : `Student: ${fullName}`}
                   style={isLong ? { maskImage: 'linear-gradient(to right, black 78%, transparent 100%)', maxWidth: '85px' } : {}}
                 >
                   <span
@@ -32890,7 +32061,7 @@ RULES:
       )}
 
       {/* ═══════════ PEDRO AI ASSISTANT MODAL & FLOATING ROBOT ═══════════ */}
-      {(() => {
+      {isPedroAppEnabled && (() => {
         const effectivePedroPage = (() => {
           if (showUpdatesPage) return 'PRO';
           if (showSelfStudyScreen) return 'SELF_STUDY';
@@ -32962,7 +32133,7 @@ RULES:
                 !!mathViewerEntry ||
                 (!!lucentNoteViewer && lucentImmersive)
               }
-              guidePowerEnabled={settings?.pedroConfig?.guidePowerEnabled !== false && settings?.pedroConfig?.enabled !== false}
+              guidePowerEnabled={settings?.pedroConfig?.guidePowerEnabled !== false && isPedroAppEnabled}
               userName={user?.name || (user as any)?.displayName || 'Student'}
               user={user}
               studyTimerSeconds={(user?.activeMinutes || 0) * 60}
@@ -35593,13 +34764,13 @@ Explanation: Yahan explanation...`}</p>
           setShowWhatsAppChatModal(true);
         }}
         onQuickAccess={handleQuickAccessAction}
-        onOpenPedro={() => {
+        onOpenPedro={isPedroAppEnabled ? () => {
           setIsPedroHidden(false);
           setShowPedro(true);
-        }}
-        onOpenPedro360={() => {
+        } : undefined}
+        onOpenPedro360={isPedroAppEnabled ? () => {
           setShowPedro3DViewer(true);
-        }}
+        } : undefined}
         mistakeCount={mistakeCount}
         appName={settings?.appShortName || settings?.appName || "NSTA"}
         appLogo={(settings?.appLogo && !settings.appLogo.includes('placeholder')) ? settings.appLogo : '/branding/nsta-logo.svg'}
@@ -35608,11 +34779,13 @@ Explanation: Yahan explanation...`}</p>
       />
 
       {/* Pedro 360° Full Screen 3D Viewer Studio Modal */}
-      <Pedro3DViewerModal
-        isOpen={showPedro3DViewer}
-        onClose={() => setShowPedro3DViewer(false)}
-        user={user}
-      />
+      {isPedroAppEnabled && (
+        <Pedro3DViewerModal
+          isOpen={showPedro3DViewer}
+          onClose={() => setShowPedro3DViewer(false)}
+          user={user}
+        />
+      )}
 
       {/* Refer & Earn VIP Modal */}
       {showReferralPopup && (
@@ -35988,7 +35161,7 @@ Explanation: Yahan explanation...`}</p>
       )}
 
       {/* ── PEDRO VIP 24-HOUR EXPIRY WARNING MODAL (LEVEL 1+ POWER) ── */}
-      {showPedroVipExpiryModal && pedroVipExpiryData && (
+      {isPedroAppEnabled && showPedroVipExpiryModal && pedroVipExpiryData && (
         <PedroVipExpiryModal
           isOpen={showPedroVipExpiryModal}
           onClose={() => setShowPedroVipExpiryModal(false)}

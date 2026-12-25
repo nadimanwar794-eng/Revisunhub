@@ -684,22 +684,94 @@ export async function clearCustomZipBank(): Promise<void> {
   });
 }
 
+const MCQ_BANK_OFFLINE_CACHE = 'nsta-mcq-bank-v1';
+const NATIVE_BANK_FALLBACK_BASE = 'https://nsta20-xi.vercel.app';
+
+async function fetchWithTimeout(url: string, timeoutMs = 12000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
+async function readJsonFromOfflineCache<T>(path: string): Promise<T | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await caches.open(MCQ_BANK_OFFLINE_CACHE);
+    const hit = await cache.match(path);
+    if (!hit) return null;
+    const ct = (hit.headers.get('content-type') || '').toLowerCase();
+    if (ct.includes('text/html')) return null;
+    return (await hit.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+function getCandidateBankUrls(path: string): string[] {
+  const urls = [path];
+  if (typeof window !== 'undefined') {
+    const origin = window.location.origin || '';
+    const isLocalShell = origin.startsWith('https://localhost') || origin.startsWith('capacitor://') || origin.startsWith('file://');
+    if (isLocalShell && !urls.includes(`${NATIVE_BANK_FALLBACK_BASE}${path}`)) {
+      urls.push(`${NATIVE_BANK_FALLBACK_BASE}${path}`);
+    }
+  }
+  return urls;
+}
+
 // ─── Static Built-in Bank Loaders (/data/mcq-bank/) ──────────────────────────
 export async function loadBankManifest(): Promise<QuestionBankManifest | null> {
   if (_manifestCache) return _manifestCache;
   if (_manifestPromise) return _manifestPromise;
 
   _manifestPromise = (async () => {
-    try {
-      const res = await fetch('/data/mcq-bank/manifest.json');
-      if (!res.ok) return null;
-      const data = (await res.json()) as QuestionBankManifest;
-      if (data && Array.isArray(data.files)) {
-        _manifestCache = data;
-        return data;
+    const manifestPath = '/data/mcq-bank/manifest.json';
+
+    // 1. Instant hit from offline cache if already saved
+    const cached = await readJsonFromOfflineCache<QuestionBankManifest>(manifestPath);
+    if (cached && Array.isArray(cached.files)) {
+      _manifestCache = cached;
+      // Quietly refresh cache in background when online
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void fetchWithTimeout(manifestPath, 10000)
+          .then(async (res) => {
+            if (!res.ok) return;
+            const ct = (res.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('text/html')) return;
+            if ('caches' in window) {
+              const cache = await caches.open(MCQ_BANK_OFFLINE_CACHE);
+              await cache.put(manifestPath, res.clone());
+            }
+            const fresh = (await res.json()) as QuestionBankManifest;
+            if (fresh && Array.isArray(fresh.files)) _manifestCache = fresh;
+          })
+          .catch(() => {});
       }
-    } catch (e) {
-      console.warn('[DefaultBank] Failed to load manifest.json:', e);
+      return cached;
+    }
+
+    // 2. Network with timeout + localhost APK fallback
+    for (const url of getCandidateBankUrls(manifestPath)) {
+      try {
+        const res = await fetchWithTimeout(url, 12000);
+        if (!res.ok) continue;
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html')) continue;
+        const data = (await res.clone().json()) as QuestionBankManifest;
+        if (data && Array.isArray(data.files)) {
+          _manifestCache = data;
+          if (typeof window !== 'undefined' && 'caches' in window) {
+            void caches.open(MCQ_BANK_OFFLINE_CACHE).then((c) => c.put(manifestPath, res.clone())).catch(() => {});
+          }
+          return data;
+        }
+      } catch (e) {
+        console.warn('[DefaultBank] Failed to load manifest.json:', e);
+      }
     }
     return null;
   })();
@@ -716,18 +788,33 @@ export function getCachedManifest(): QuestionBankManifest | null {
 }
 
 async function fetchJsonPayloadFromUrl(url: string): Promise<SubjectQuestionBankPayload | null> {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    // Guard against Vite / SPA fallback returning index.html with 200 OK
-    if (ct.includes('text/html')) return null;
-    const payload = (await res.json()) as SubjectQuestionBankPayload;
-    if (payload && payload.lessons && typeof payload.lessons === 'object') {
-      return payload;
+  const isRelativeBankPath = url.startsWith('/data/mcq-bank/');
+
+  if (isRelativeBankPath) {
+    const cached = await readJsonFromOfflineCache<SubjectQuestionBankPayload>(url);
+    if (cached && cached.lessons && typeof cached.lessons === 'object') {
+      return cached;
     }
-  } catch {
-    // Ignore invalid JSON or network failures
+  }
+
+  const candidates = isRelativeBankPath ? getCandidateBankUrls(url) : [url];
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithTimeout(candidate, 15000);
+      if (!res.ok) continue;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      // Guard against Vite / SPA fallback returning index.html with 200 OK
+      if (ct.includes('text/html')) continue;
+      const payload = (await res.clone().json()) as SubjectQuestionBankPayload;
+      if (payload && payload.lessons && typeof payload.lessons === 'object') {
+        if (isRelativeBankPath && typeof window !== 'undefined' && 'caches' in window) {
+          void caches.open(MCQ_BANK_OFFLINE_CACHE).then((c) => c.put(url, res.clone())).catch(() => {});
+        }
+        return payload;
+      }
+    } catch {
+      // Ignore invalid JSON or network failures
+    }
   }
   return null;
 }

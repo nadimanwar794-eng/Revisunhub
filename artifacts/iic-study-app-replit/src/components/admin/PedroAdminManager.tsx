@@ -35,7 +35,7 @@ const FEATURE_LIST: { key: string; label: string; icon: string; desc: string }[]
 export const PedroAdminManager: React.FC<Props> = ({ settings, onSave, onBack }) => {
   // Master Pedro Config State
   const initialConfig: PedroSystemConfig = settings.pedroConfig || {
-    enabled: true,
+    enabled: false,
     robotName: 'Pedro',
     defaultPitch: 1.48,
     defaultRate: 1.05,
@@ -195,7 +195,7 @@ export const PedroAdminManager: React.FC<Props> = ({ settings, onSave, onBack })
       return;
     }
     setPedroConfig({
-      enabled: true,
+      enabled: false,
       robotName: 'Pedro',
       defaultPitch: 1.48,
       defaultRate: 1.05,
@@ -389,27 +389,31 @@ export const PedroAdminManager: React.FC<Props> = ({ settings, onSave, onBack })
             <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/80 px-3 py-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
               <div className="text-left">
                 <p className="text-[11px] font-black text-slate-800 dark:text-slate-200">
-                  Pedro Companion Robot
+                  Pedro in App (Auth ke alawa)
                 </p>
                 <p className="text-[9px] text-slate-500">
-                  {pedroConfig.enabled !== false ? '✨ Visible Companion' : 'Mascot Quiet'}
+                  {pedroConfig.enabled === true ? '✅ ON — App mein active' : 'OFF (Default) — Sirf Auth screen par'}
                 </p>
               </div>
               <button
-                onClick={() => setPedroConfig(p => ({ ...p, enabled: p.enabled !== false ? false : true }))}
+                onClick={() => setPedroConfig(p => ({ ...p, enabled: p.enabled !== true }))}
                 className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer ml-2 ${
-                  pedroConfig.enabled !== false ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                  pedroConfig.enabled === true ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
                 }`}
               >
                 <div 
                   className={`w-4 h-4 rounded-full bg-white transition-transform shadow-sm absolute top-1 ${
-                    pedroConfig.enabled !== false ? 'left-6' : 'left-1'
+                    pedroConfig.enabled === true ? 'left-6' : 'left-1'
                   }`} 
                 />
               </button>
             </div>
           </div>
         </div>
+
+        <p className="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-3 py-2">
+          Note: Login / Sign up (Auth) screen par Pedro hamesha ON rahega. Baki poore app mein Pedro default OFF hai — yahan se ON karke Save karne par hi dikhega.
+        </p>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-1">
           <div>

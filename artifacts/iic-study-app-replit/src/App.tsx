@@ -1203,12 +1203,14 @@ const App: React.FC = () => {
 
                   // Positive Streak Encouragement (Clean Premium Experience)
                   try {
-                      const effUserLevel = updatedUser.level || getLevelInfo(updatedUser.totalScore || 0).level || 1;
-                      PedroEngine.triggerStreakBreakPenalty(updatedUser.id, effUserLevel);
-                      pedroSpeak(
-                          `Welcome back! Aaj naya din hai, chaliye study karke apni daily streak ko continue karein!`,
-                          { rate: 1.05, pitch: 1.15, showBubble: true }
-                      );
+                      if (state.settings?.pedroConfig?.enabled === true) {
+                          const effUserLevel = updatedUser.level || getLevelInfo(updatedUser.totalScore || 0).level || 1;
+                          PedroEngine.triggerStreakBreakPenalty(updatedUser.id, effUserLevel);
+                          pedroSpeak(
+                              `Welcome back! Aaj naya din hai, chaliye study karke apni daily streak ko continue karein!`,
+                              { rate: 1.05, pitch: 1.15, showBubble: true }
+                          );
+                      }
                       const streakAlert: any = {
                           id: `pedro-streak-welcome-${today}`,
                           text: `✨ Welcome Back! Aaj ka daily goal complete karke apni streak aur rewards continue karein!`,
@@ -4145,6 +4147,7 @@ const App: React.FC = () => {
                               message={maintenanceState?.config?.message}
                               pageName={studentTab}
                               retryMinutes={maintenanceState?.config?.retryMinutes}
+                              pedroEnabled={state.settings?.pedroConfig?.enabled === true}
                               onGoHome={() => {
                                 setShowFullMaintenanceModal(false);
                                 setStudentTab('HOME');
@@ -4160,6 +4163,7 @@ const App: React.FC = () => {
                           maintenanceTitle={maintenanceState?.config?.title}
                           maintenanceMessage={maintenanceState?.config?.message}
                           maintenanceRetryMinutes={maintenanceState?.config?.retryMinutes}
+                          pedroEnabled={state.settings?.pedroConfig?.enabled === true}
                         >
                           <Suspense fallback={<div className="min-h-screen flex items-center justify-center" aria-label="Loading student dashboard" aria-busy="true"><div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" /></div>}>
                             <StudentDashboard 
