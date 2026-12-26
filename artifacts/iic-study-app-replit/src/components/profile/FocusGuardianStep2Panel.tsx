@@ -15,6 +15,13 @@ import {
   Eye,
   Layers,
   RefreshCw,
+  Gamepad2,
+  MessageSquareOff,
+  Download,
+  Globe,
+  Moon,
+  BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   DEFAULT_DISTRACTING_APPS,
@@ -22,6 +29,7 @@ import {
   UNINSTALL_COOLDOWN_MS,
   endActiveBreakAndResumeFocus,
   fetchInstalledAppsNative,
+  getDailyUsageReport,
   getNativeFocusStatus,
   isNativeFocusGuardianAvailable,
   openNativePermissionSettings,
@@ -29,6 +37,7 @@ import {
   readRoutineBreakState,
   readStep2Config,
   writeStep2Config,
+  type DailyUsageReport,
   type FocusGuardianStep2Config,
   type InstalledAppInfo,
   type NativeFocusStatus,
@@ -39,6 +48,7 @@ import {
 interface FocusGuardianStep2PanelProps {
   userId?: string;
   isLight: boolean;
+  isAdmin?: boolean;
   onToast?: (message: string, type?: 'SUCCESS' | 'ERROR' | 'INFO') => void;
   strictLockActive?: boolean;
   strictRemainingMs?: number;
@@ -61,9 +71,26 @@ function formatCooldown(ms: number): string {
   return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
 }
 
+function formatHour12(h24: number): string {
+  const h = ((h24 % 24) + 24) % 24;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const disp = h % 12 || 12;
+  return `${disp} ${suffix}`;
+}
+
+function formatMins(mins: number): string {
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => i);
+
 export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = ({
   userId,
   isLight,
+  isAdmin = false,
   onToast,
   strictLockActive = false,
   strictRemainingMs = 0,
@@ -73,6 +100,8 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
   const [cfg, setCfg] = useState<FocusGuardianStep2Config>(() => readStep2Config(userId));
   const [brk, setBrk] = useState<RoutineBreakRecord>(() => readRoutineBreakState(userId));
   const [nativeStatus, setNativeStatus] = useState<NativeFocusStatus | null>(null);
+  const [usageReport, setUsageReport] = useState<DailyUsageReport | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [showAppPicker, setShowAppPicker] = useState(false);
   const [installedApps, setInstalledApps] = useState<InstalledAppInfo[]>([]);
@@ -90,8 +119,14 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
 
   const refreshNativeStatus = useCallback(async () => {
     if (!hasNative) return;
-    const st = await getNativeFocusStatus();
-    setNativeStatus(st);
+    setUsageLoading(true);
+    try {
+      const [st, rep] = await Promise.all([getNativeFocusStatus(), getDailyUsageReport()]);
+      setNativeStatus(st);
+      setUsageReport(rep);
+    } finally {
+      setUsageLoading(false);
+    }
   }, [hasNative]);
 
   useEffect(() => {
@@ -197,7 +232,36 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
       ? Math.ceil((brk.activeBreakUntilMs - nowMs) / 1000)
       : 0;
 
+  const effectiveUninstallGuardOn =
+    cfg.uninstallGuardEnabled || Boolean(nativeStatus?.uninstallGuardEnabled);
+
+  const handleAdminSetUninstallGuard = async (enabled: boolean) => {
+    const nextUnlockAt = enabled ? Date.now() + UNINSTALL_COOLDOWN_MS : null;
+    const next: FocusGuardianStep2Config = {
+      ...cfg,
+      uninstallGuardEnabled: enabled,
+      uninstallUnlockAtMs: nextUnlockAt,
+    };
+    setCfg(next);
+    writeStep2Config(next, userId);
+    setUninstallConfirmStep(0);
+    await pushNativeFocusConfig(userId);
+    if (hasNative) {
+      await refreshNativeStatus();
+    }
+    onToast?.(
+      enabled
+        ? 'Admin: Uninstall Guard ON kar diya gaya.'
+        : 'Admin: Uninstall Guard OFF ho gaya — ab aap APK delete/update kar sakte hain.',
+      'SUCCESS'
+    );
+  };
+
   const handleToggleUninstallGuard = () => {
+    if (isAdmin) {
+      void handleAdminSetUninstallGuard(!effectiveUninstallGuardOn);
+      return;
+    }
     if (!cfg.uninstallGuardEnabled) {
       if (hasNative && !nativeStatus?.accessibilityEnabled) {
         onToast?.('Pehle niche Accessibility Service Allow karein tabhi Uninstall Guard real block karega.', 'INFO');
@@ -243,7 +307,11 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
     }
     for (const app of installedApps) {
       if (!map.has(app.packageName)) {
-        map.set(app.packageName, { packageName: app.packageName, label: app.label });
+        map.set(app.packageName, {
+          packageName: app.packageName,
+          label: app.label,
+          category: app.isGame ? 'Game (Auto-blocked)' : undefined,
+        });
       }
     }
     const list = Array.from(map.values());
@@ -375,6 +443,44 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
         </div>
       </div>
 
+      {/* Auto Daily Focus (ON by default — auto-unlocks after Today's Routine) */}
+      <div className="px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <ShieldCheck size={17} className={cfg.autoDailyFocusEnabled ? 'text-emerald-500' : mutedTxt} />
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">Auto Daily Focus Mode</p>
+            <p className={`text-xs truncate ${mutedTxt}`}>
+              Har subah auto-ON · Aaj ka task complete hote hi auto-unlock
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={cfg.autoDailyFocusEnabled}
+          onClick={() => {
+            if (cfg.autoDailyFocusEnabled && strictLockActive) {
+              onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki).`, 'INFO');
+              return;
+            }
+            const nextVal = !cfg.autoDailyFocusEnabled;
+            updateCfg(
+              { autoDailyFocusEnabled: nextVal, focusModeEnabled: nextVal ? true : cfg.focusModeEnabled },
+              nextVal ? 'Auto Daily Focus ON — task ke baad auto-unlock.' : 'Auto Daily Focus OFF.'
+            );
+          }}
+          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+            cfg.autoDailyFocusEnabled ? 'bg-indigo-600' : toggleOffTrack
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+              cfg.autoDailyFocusEnabled ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </div>
+
       {/* App Blocker Toggle + Picker */}
       <div className="px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -401,32 +507,101 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
           <button
             type="button"
             role="switch"
-            aria-checked={cfg.focusModeEnabled}
+            aria-checked={cfg.focusModeEnabled || cfg.autoDailyFocusEnabled}
             onClick={() => {
-              if (cfg.focusModeEnabled && strictLockActive) {
+              const activeNow = cfg.focusModeEnabled || cfg.autoDailyFocusEnabled;
+              if (activeNow && strictLockActive) {
                 onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki) — Blocker band nahi kar sakte.`, 'INFO');
                 return;
               }
-              const nextOn = !cfg.focusModeEnabled;
+              const nextOn = !activeNow;
               if (nextOn && hasNative && (!nativeStatus?.accessibilityEnabled || !nativeStatus?.overlayEnabled)) {
                 onToast?.('Full blocking ke liye niche Accessibility aur Draw Over Other Apps Allow karein.', 'INFO');
               }
               updateCfg(
-                { focusModeEnabled: nextOn },
+                { focusModeEnabled: nextOn, autoDailyFocusEnabled: nextOn },
                 nextOn ? 'App Blocker Focus Mode ON.' : 'App Blocker Focus Mode OFF.'
               );
             }}
             className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
-              cfg.focusModeEnabled ? 'bg-indigo-600' : toggleOffTrack
+              cfg.focusModeEnabled || cfg.autoDailyFocusEnabled ? 'bg-indigo-600' : toggleOffTrack
             }`}
           >
             <span
               className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                cfg.focusModeEnabled ? 'translate-x-5' : 'translate-x-0'
+                cfg.focusModeEnabled || cfg.autoDailyFocusEnabled ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
           </button>
         </div>
+      </div>
+
+      {/* Auto-Block ALL Games */}
+      <div className="px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Gamepad2 size={17} className={cfg.blockAllGamesEnabled ? 'text-amber-500' : mutedTxt} />
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">Auto-Block All Games</p>
+            <p className={`text-xs truncate ${mutedTxt}`}>
+              Har game automatic block (chahe list mein na ho)
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={cfg.blockAllGamesEnabled}
+          onClick={() => {
+            if (cfg.blockAllGamesEnabled && strictLockActive) {
+              onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki).`, 'INFO');
+              return;
+            }
+            updateCfg({ blockAllGamesEnabled: !cfg.blockAllGamesEnabled });
+          }}
+          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+            cfg.blockAllGamesEnabled ? 'bg-indigo-600' : toggleOffTrack
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+              cfg.blockAllGamesEnabled ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Block New App / Game Downloads */}
+      <div className="px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Download size={17} className={cfg.blockNewInstallsEnabled ? 'text-rose-500' : mutedTxt} />
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">Block New Game Downloads</p>
+            <p className={`text-xs truncate ${mutedTxt}`}>
+              Play Store installs aur naye apps auto-block rahenge
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={cfg.blockNewInstallsEnabled}
+          onClick={() => {
+            if (cfg.blockNewInstallsEnabled && strictLockActive) {
+              onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki).`, 'INFO');
+              return;
+            }
+            updateCfg({ blockNewInstallsEnabled: !cfg.blockNewInstallsEnabled });
+          }}
+          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+            cfg.blockNewInstallsEnabled ? 'bg-indigo-600' : toggleOffTrack
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+              cfg.blockNewInstallsEnabled ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
       </div>
 
       {/* Reels & Shorts Blocker */}
@@ -463,14 +638,48 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
         </button>
       </div>
 
-      {/* Non-Educational YouTube Block */}
+      {/* WhatsApp Status / Updates / Channels Blocker */}
+      <div className="px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <MessageSquareOff size={17} className={cfg.whatsappStatusBlockEnabled ? 'text-emerald-500' : mutedTxt} />
+          <div className="min-w-0">
+            <p className="text-sm font-medium truncate">WhatsApp Status Blocker</p>
+            <p className={`text-xs truncate ${mutedTxt}`}>
+              Chats &amp; study groups khule · Status/Channels blocked
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={cfg.whatsappStatusBlockEnabled}
+          onClick={() => {
+            if (cfg.whatsappStatusBlockEnabled && strictLockActive) {
+              onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki).`, 'INFO');
+              return;
+            }
+            updateCfg({ whatsappStatusBlockEnabled: !cfg.whatsappStatusBlockEnabled });
+          }}
+          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+            cfg.whatsappStatusBlockEnabled ? 'bg-indigo-600' : toggleOffTrack
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+              cfg.whatsappStatusBlockEnabled ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Strict Study-Only YouTube Allowlist */}
       <div className="px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <Tv size={17} className={mutedTxt} />
           <div className="min-w-0">
-            <p className="text-sm font-medium truncate">Block Non-Educational YouTube</p>
+            <p className="text-sm font-medium truncate">Study-Only YouTube (Strict)</p>
             <p className={`text-xs truncate ${mutedTxt}`}>
-              Study videos allowed · Gaming, vlogs &amp; Shorts blocked
+              Sirf study/lecture videos allowed · Baaki sab blocked
             </p>
           </div>
         </div>
@@ -497,38 +706,284 @@ export const FocusGuardianStep2Panel: React.FC<FocusGuardianStep2PanelProps> = (
         </button>
       </div>
 
-      {/* 24h Uninstall Guard */}
+      {/* Clock-Tamper Native Alert */}
+      {nativeStatus?.clockTamperSuspected && (
+        <div
+          className={`px-4 py-2.5 flex items-center gap-2 text-xs ${
+            isLight ? 'bg-rose-50 text-rose-700' : 'bg-rose-500/10 text-rose-300'
+          }`}
+        >
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>Phone clock change detect hua — break timers monotonic protection se safe hain.</span>
+        </div>
+      )}
+
+      {/* Browser Bypass Blocker */}
       <div className="px-4 py-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <ShieldAlert size={17} className={cfg.uninstallGuardEnabled ? 'text-amber-500' : mutedTxt} />
+          <Globe size={17} className={cfg.browserBlockEnabled ? 'text-indigo-500' : mutedTxt} />
           <div className="min-w-0">
-            <p className="text-sm font-medium truncate">Uninstall Guard (24h Cooldown)</p>
+            <p className="text-sm font-medium truncate">Browser Bypass Blocker</p>
             <p className={`text-xs truncate ${mutedTxt}`}>
-              {isUninstallLocked
-                ? `Locked for ${formatCooldown(uninstallRemainingMs)}`
-                : 'Blocks accidental uninstall even after routine completes'}
+              Chrome/Brave mein Reels, Shorts &amp; game sites blocked
             </p>
           </div>
         </div>
         <button
           type="button"
           role="switch"
-          aria-checked={cfg.uninstallGuardEnabled}
-          onClick={handleToggleUninstallGuard}
+          aria-checked={cfg.browserBlockEnabled}
+          onClick={() => {
+            if (cfg.browserBlockEnabled && strictLockActive) {
+              onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki).`, 'INFO');
+              return;
+            }
+            updateCfg({ browserBlockEnabled: !cfg.browserBlockEnabled });
+          }}
           className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
-            cfg.uninstallGuardEnabled
-              ? isUninstallLocked
-                ? 'bg-amber-600'
-                : 'bg-indigo-600'
-              : toggleOffTrack
+            cfg.browserBlockEnabled ? 'bg-indigo-600' : toggleOffTrack
           }`}
         >
           <span
             className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-              cfg.uninstallGuardEnabled ? 'translate-x-5' : 'translate-x-0'
+              cfg.browserBlockEnabled ? 'translate-x-5' : 'translate-x-0'
             }`}
           />
         </button>
+      </div>
+
+      {/* Sleep / Night Lock */}
+      <div className="px-4 py-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Moon size={17} className={cfg.sleepLockEnabled ? 'text-indigo-400' : mutedTxt} />
+            <div className="min-w-0">
+              <p className="text-sm font-medium truncate">
+                Sleep / Night Lock
+                {nativeStatus?.sleepLockActiveNow ? ' · Active' : ''}
+              </p>
+              <p className={`text-xs truncate ${mutedTxt}`}>
+                {formatHour12(cfg.sleepStartHour)} – {formatHour12(cfg.sleepEndHour)} · Calls, Alarms &amp; NSTA khule
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={cfg.sleepLockEnabled}
+            onClick={() => {
+              if (cfg.sleepLockEnabled && strictLockActive) {
+                onToast?.(`12h Strict Lock active (${formatCooldown(strictRemainingMs)} baki).`, 'INFO');
+                return;
+              }
+              updateCfg({ sleepLockEnabled: !cfg.sleepLockEnabled });
+            }}
+            className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+              cfg.sleepLockEnabled ? 'bg-indigo-600' : toggleOffTrack
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                cfg.sleepLockEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+        {cfg.sleepLockEnabled && (
+          <div className="grid grid-cols-2 gap-2 pl-7">
+            <label className="space-y-1">
+              <span className={`text-[10px] font-medium block ${mutedTxt}`}>Lock Start</span>
+              <select
+                value={cfg.sleepStartHour}
+                onChange={(e) => updateCfg({ sleepStartHour: Number(e.target.value) })}
+                className={`w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none focus:border-indigo-500 ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200 text-slate-900'
+                    : 'bg-slate-950 border-slate-700 text-white'
+                }`}
+              >
+                {HOUR_OPTIONS.map((h) => (
+                  <option key={h} value={h}>
+                    {formatHour12(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className={`text-[10px] font-medium block ${mutedTxt}`}>Unlock Time</span>
+              <select
+                value={cfg.sleepEndHour}
+                onChange={(e) => updateCfg({ sleepEndHour: Number(e.target.value) })}
+                className={`w-full px-2.5 py-1.5 rounded-lg border text-xs outline-none focus:border-indigo-500 ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-200 text-slate-900'
+                    : 'bg-slate-950 border-slate-700 text-white'
+                }`}
+              >
+                {HOUR_OPTIONS.map((h) => (
+                  <option key={h} value={h}>
+                    {formatHour12(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+      </div>
+
+      {/* 24h Uninstall Guard */}
+      <div className="px-4 py-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <ShieldAlert size={17} className={effectiveUninstallGuardOn ? 'text-amber-500' : mutedTxt} />
+            <div className="min-w-0">
+              <p className="text-sm font-medium truncate">Uninstall Guard (24h Cooldown)</p>
+              <p className={`text-xs truncate ${mutedTxt}`}>
+                {isUninstallLocked
+                  ? `Locked for ${formatCooldown(uninstallRemainingMs)}`
+                  : 'Blocks Uninstall, Force Stop & Clear Data (Cache allowed)'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={effectiveUninstallGuardOn}
+            onClick={handleToggleUninstallGuard}
+            className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer ${
+              effectiveUninstallGuardOn
+                ? isUninstallLocked
+                  ? 'bg-amber-600'
+                  : 'bg-indigo-600'
+                : toggleOffTrack
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                effectiveUninstallGuardOn ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {isAdmin && (
+          <div
+            className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+              isLight
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : 'bg-amber-500/10 border-amber-500/30 text-amber-100'
+            }`}
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold">Admin Guard Override</p>
+              <p className={`text-[10px] ${isLight ? 'text-amber-700' : 'text-amber-200/80'}`}>
+                {effectiveUninstallGuardOn
+                  ? 'Uninstall Guard abhi ON hai (24h bypass available)'
+                  : 'Uninstall Guard OFF hai — APK update/delete kar sakte hain'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleAdminSetUninstallGuard(!effectiveUninstallGuardOn)}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 cursor-pointer ${
+                effectiveUninstallGuardOn
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+            >
+              {effectiveUninstallGuardOn ? 'Guard OFF Now' : 'Guard ON'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Real Daily Screen-Time Report Card */}
+      <div className="px-4 py-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <BarChart3 size={16} className="text-indigo-500 shrink-0" />
+            <p className="text-xs font-semibold truncate">Aaj Ka Screen-Time Report</p>
+          </div>
+          {hasNative && (
+            <button
+              type="button"
+              onClick={() => void refreshNativeStatus()}
+              disabled={usageLoading}
+              className={`inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer ${mutedTxt}`}
+            >
+              <RefreshCw size={12} className={usageLoading ? 'animate-spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          )}
+        </div>
+
+        {!hasNative ? (
+          <p className={`text-[11px] ${mutedTxt}`}>
+            Direct APK mein Usage Access ON karne ke baad yahan NSTA Study vs Games/Social ka real daily time dikhega.
+          </p>
+        ) : !usageReport?.usageStatsEnabled ? (
+          <div className="flex items-center justify-between gap-2">
+            <p className={`text-[11px] ${mutedTxt}`}>Real app usage dekhne ke liye Usage Access Allow karein.</p>
+            <button
+              type="button"
+              onClick={() => void handleOpenPermission('usage', 'Usage Access')}
+              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-medium shrink-0 cursor-pointer"
+            >
+              Allow
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <div className={`rounded-xl border px-2 py-2 text-center ${isLight ? 'bg-emerald-50 border-emerald-200' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
+                <p className={`text-sm font-semibold tabular-nums ${isLight ? 'text-emerald-700' : 'text-emerald-300'}`}>
+                  {formatMins(usageReport.studyMinutesToday)}
+                </p>
+                <p className={`text-[10px] ${mutedTxt}`}>NSTA Study</p>
+              </div>
+              <div className={`rounded-xl border px-2 py-2 text-center ${isLight ? 'bg-rose-50 border-rose-200' : 'bg-rose-500/10 border-rose-500/30'}`}>
+                <p className={`text-sm font-semibold tabular-nums ${isLight ? 'text-rose-700' : 'text-rose-300'}`}>
+                  {formatMins(usageReport.distractingMinutesToday)}
+                </p>
+                <p className={`text-[10px] ${mutedTxt}`}>Distracting</p>
+              </div>
+              <div className={`rounded-xl border px-2 py-2 text-center ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-slate-950/60 border-slate-800'}`}>
+                <p className="text-sm font-semibold tabular-nums">
+                  {formatMins(usageReport.totalScreenMinutesToday)}
+                </p>
+                <p className={`text-[10px] ${mutedTxt}`}>Total</p>
+              </div>
+            </div>
+
+            {usageReport.topApps.length > 0 && (
+              <div className="space-y-1.5">
+                {usageReport.topApps.map((app) => {
+                  const maxMins = Math.max(1, usageReport.topApps[0].minutes);
+                  const pct = Math.max(6, Math.round((app.minutes / maxMins) * 100));
+                  return (
+                    <div key={app.packageName} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="truncate font-medium">
+                          {app.label}
+                          {app.isStudy ? ' · Study' : app.isGame ? ' · Game' : ''}
+                        </span>
+                        <span className={`tabular-nums shrink-0 ${mutedTxt}`}>{formatMins(app.minutes)}</span>
+                      </div>
+                      <div className={`h-1.5 w-full rounded-full overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-slate-800'}`}>
+                        <div
+                          className={`h-full rounded-full ${
+                            app.isStudy ? 'bg-emerald-500' : app.isGame ? 'bg-amber-500' : 'bg-indigo-500'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Native Android Permissions Checklist (Step 2 Direct APK) */}

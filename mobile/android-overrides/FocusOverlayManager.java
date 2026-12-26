@@ -105,36 +105,71 @@ public final class FocusOverlayManager {
         String bodyText;
         String accentHex;
 
-        if (FocusBlockerActivity.REASON_UNINSTALL_GUARD.equals(reason)) {
-            badgeText = "UNINSTALL GUARD ACTIVE";
-            titleText = "App Delete Locked";
-            bodyText = "NSTA Uninstall Guard active hai (24-hour cooldown). Study discipline bachane ke liye abhi uninstall ya force-stop block hai.";
+        boolean isUninstallNotice = FocusBlockerActivity.REASON_UNINSTALL_GUARD.equals(reason);
+
+        if (isUninstallNotice) {
+            badgeText = "APP PROTECTED";
+            titleText = "Ye App Delete Nahi Ho Sakti";
+            bodyText = "Is app ko Uninstall, Force Stop ya Clear Data nahi kiya ja sakta.\n\nSirf Clear Cache allowed hai — baaki sab apps aur Settings normal kaam karenge.";
             accentHex = "#F59E0B";
         } else if (FocusBlockerActivity.REASON_REELS_BLOCKED.equals(reason)) {
             badgeText = "REELS & SHORTS BLOCKED";
             titleText = "No Doom-Scrolling";
-            bodyText = "Reels / Shorts abhi blocked hain. 1 subject ka daily work complete karo -> 10 min break milega, phir Focus Mode auto-start hoga.";
+            bodyText = "Instagram Reels, YouTube Shorts aur FB Reels abhi blocked hain. 1 subject ka daily work complete karo -> 10 min break milega, phir Focus Mode auto-start hoga.";
             accentHex = "#F43F5E";
+        } else if (FocusBlockerActivity.REASON_WHATSAPP_STATUS_BLOCKED.equals(reason)) {
+            badgeText = "WHATSAPP STATUS BLOCKED";
+            titleText = "Chats Open · Status Locked";
+            bodyText = "Padhai ke liye WhatsApp Chats aur Study Groups khule hain, lekin Status / Updates / Channels aaj ka routine complete hone tak blocked hain.";
+            accentHex = "#10B981";
         } else if (FocusBlockerActivity.REASON_YT_NON_EDU.equals(reason)) {
             badgeText = "STUDY-ONLY YOUTUBE";
-            titleText = "Non-Study Video Blocked";
-            bodyText = "Padhai wale videos allowed hain. Entertainment/gaming video blocked hai — NSTA mein Safe YouTube Mode use karein.";
+            titleText = "Sirf Study Videos Allowed";
+            bodyText = "Ye video padhai se related nahi lag raha isliye block kiya gaya. Notes, Lecture, NCERT, JEE/NEET ya subject videos search karke dekhein.";
             accentHex = "#6366F1";
+        } else if (FocusBlockerActivity.REASON_GAME_BLOCKED.equals(reason)) {
+            badgeText = "ALL GAMES AUTO-BLOCKED";
+            titleText = "Game Locked Till Routine Done";
+            bodyText = "Saare games automatically blocked hain — naye downloaded games bhi. 1 subject complete karo -> 10 min break, aaj ka poora task complete hone par auto-unlock!";
+            accentHex = "#F59E0B";
+        } else if (FocusBlockerActivity.REASON_NEW_DOWNLOAD_BLOCKED.equals(reason)) {
+            badgeText = "DOWNLOAD GUARD ACTIVE";
+            titleText = "Naya Game/App Download Blocked";
+            bodyText = "Focus Mode active hai isliye naye games ya apps install karna blocked hai. Aaj ka study routine complete hote hi Play Store unlock ho jayega.";
+            accentHex = "#F43F5E";
+        } else if (FocusBlockerActivity.REASON_BROWSER_BLOCKED.equals(reason)) {
+            badgeText = "BROWSER BYPASS BLOCKED";
+            titleText = "Sirf Study Sites Allowed";
+            bodyText = "Browser mein Reels, Shorts, social media ya online game website blocked hai. Google search, NCERT aur study PDFs khule rahenge.";
+            accentHex = "#F43F5E";
+        } else if (FocusBlockerActivity.REASON_SLEEP_LOCK.equals(reason)) {
+            badgeText = "SLEEP LOCK ACTIVE";
+            titleText = "Ab Sone Ka Time Hai";
+            bodyText = "Night Lock (" + NstaFocusPrefs.formatSleepWindow(ctx) + ") active hai. Calls, Alarms aur NSTA khule hain — baaki distracting apps subah unlock honge.";
+            accentHex = "#818CF8";
         } else {
-            badgeText = "FOCUS MODE ON";
+            badgeText = "AUTO FOCUS MODE ON";
             titleText = "Wapas Padhai Par Jao!";
-            bodyText = "Ye app abhi locked hai. 1 subject ka daily work (Notes + MCQ) complete karo -> 10 min break milega, phir Focus Mode auto-start ho jayega.";
+            bodyText = "Ye app abhi locked hai. 1 subject ka daily work (Notes + MCQ) complete karo -> 10 min break milega. Aaj ka poora task complete hote hi saare apps auto-unlock ho jayenge.";
             accentHex = "#6366F1";
         }
 
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(Color.parseColor("#F5020617"));
+        root.setBackgroundColor(Color.parseColor(isUninstallNotice ? "#B8020617" : "#F5020617"));
         int pad = dp(ctx, 28);
         root.setPadding(pad, pad, pad, pad);
         root.setClickable(true);
         root.setFocusable(true);
+        if (isUninstallNotice) {
+            root.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dismissInternal();
+                }
+            });
+        }
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -144,8 +179,9 @@ public final class FocusOverlayManager {
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setColor(Color.parseColor("#0F172A"));
         cardBg.setCornerRadius(dp(ctx, 24));
-        cardBg.setStroke(dp(ctx, 1), Color.parseColor("#334155"));
+        cardBg.setStroke(dp(ctx, 1), Color.parseColor(isUninstallNotice ? "#92400E" : "#334155"));
         card.setBackground(cardBg);
+        card.setClickable(true);
 
         TextView badge = new TextView(ctx);
         badge.setText(badgeText);
@@ -161,7 +197,7 @@ public final class FocusOverlayManager {
 
         TextView title = new TextView(ctx);
         title.setText(titleText);
-        title.setTextSize(22);
+        title.setTextSize(isUninstallNotice ? 20 : 22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
         title.setGravity(Gravity.CENTER);
@@ -185,39 +221,41 @@ public final class FocusOverlayManager {
         bodyLp.topMargin = dp(ctx, 10);
         card.addView(body, bodyLp);
 
-        if (targetPkg != null && !targetPkg.isEmpty() && !FocusBlockerActivity.REASON_UNINSTALL_GUARD.equals(reason)) {
-            TextView pkgView = new TextView(ctx);
-            pkgView.setText("Blocked: " + targetPkg);
-            pkgView.setTextSize(11);
-            pkgView.setTextColor(Color.parseColor("#64748B"));
-            LinearLayout.LayoutParams pkgLp = new LinearLayout.LayoutParams(
+        if (!isUninstallNotice) {
+            if (targetPkg != null && !targetPkg.isEmpty()) {
+                TextView pkgView = new TextView(ctx);
+                pkgView.setText("Blocked: " + targetPkg);
+                pkgView.setTextSize(11);
+                pkgView.setTextColor(Color.parseColor("#64748B"));
+                LinearLayout.LayoutParams pkgLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                );
+                pkgLp.topMargin = dp(ctx, 10);
+                card.addView(pkgView, pkgLp);
+            }
+
+            int blockedToday = NstaFocusPrefs.getBlockedAttemptsToday(ctx);
+            TextView statsView = new TextView(ctx);
+            statsView.setText("Aaj distraction block kiye: " + blockedToday + " baar");
+            statsView.setTextSize(12);
+            statsView.setTextColor(Color.parseColor("#94A3B8"));
+            LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             );
-            pkgLp.topMargin = dp(ctx, 10);
-            card.addView(pkgView, pkgLp);
+            statsLp.topMargin = dp(ctx, 14);
+            card.addView(statsView, statsLp);
         }
 
-        int blockedToday = NstaFocusPrefs.getBlockedAttemptsToday(ctx);
-        TextView statsView = new TextView(ctx);
-        statsView.setText("Aaj distraction block kiye: " + blockedToday + " baar");
-        statsView.setTextSize(12);
-        statsView.setTextColor(Color.parseColor("#94A3B8"));
-        LinearLayout.LayoutParams statsLp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        );
-        statsLp.topMargin = dp(ctx, 14);
-        card.addView(statsView, statsLp);
-
         Button primaryBtn = new Button(ctx);
-        primaryBtn.setText("Wapas NSTA Study Mein Jao");
+        primaryBtn.setText(isUninstallNotice ? "OK, Samajh Gaya" : "Wapas NSTA Study Mein Jao");
         primaryBtn.setAllCaps(false);
         primaryBtn.setTextSize(14);
         primaryBtn.setTypeface(Typeface.DEFAULT_BOLD);
         primaryBtn.setTextColor(Color.WHITE);
         GradientDrawable btnBg = new GradientDrawable();
-        btnBg.setColor(Color.parseColor("#4F46E5"));
+        btnBg.setColor(Color.parseColor(isUninstallNotice ? "#D97706" : "#4F46E5"));
         btnBg.setCornerRadius(dp(ctx, 14));
         primaryBtn.setBackground(btnBg);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
@@ -229,39 +267,43 @@ public final class FocusOverlayManager {
             @Override
             public void onClick(View v) {
                 dismissInternal();
-                try {
-                    Intent i = new Intent(ctx, MainActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    ctx.startActivity(i);
-                } catch (Exception ignored) {}
+                if (!isUninstallNotice) {
+                    try {
+                        Intent i = new Intent(ctx, MainActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        ctx.startActivity(i);
+                    } catch (Exception ignored) {}
+                }
             }
         });
         card.addView(primaryBtn, btnLp);
 
-        Button homeBtn = new Button(ctx);
-        homeBtn.setText("Home Screen");
-        homeBtn.setAllCaps(false);
-        homeBtn.setTextSize(13);
-        homeBtn.setTextColor(Color.parseColor("#94A3B8"));
-        homeBtn.setBackgroundColor(Color.TRANSPARENT);
-        LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            dp(ctx, 42)
-        );
-        homeLp.topMargin = dp(ctx, 8);
-        homeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dismissInternal();
-                try {
-                    Intent home = new Intent(Intent.ACTION_MAIN);
-                    home.addCategory(Intent.CATEGORY_HOME);
-                    home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    ctx.startActivity(home);
-                } catch (Exception ignored) {}
-            }
-        });
-        card.addView(homeBtn, homeLp);
+        if (!isUninstallNotice) {
+            Button homeBtn = new Button(ctx);
+            homeBtn.setText("Home Screen");
+            homeBtn.setAllCaps(false);
+            homeBtn.setTextSize(13);
+            homeBtn.setTextColor(Color.parseColor("#94A3B8"));
+            homeBtn.setBackgroundColor(Color.TRANSPARENT);
+            LinearLayout.LayoutParams homeLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(ctx, 42)
+            );
+            homeLp.topMargin = dp(ctx, 8);
+            homeBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dismissInternal();
+                    try {
+                        Intent home = new Intent(Intent.ACTION_MAIN);
+                        home.addCategory(Intent.CATEGORY_HOME);
+                        home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(home);
+                    } catch (Exception ignored) {}
+                }
+            });
+            card.addView(homeBtn, homeLp);
+        }
 
         root.addView(card, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,

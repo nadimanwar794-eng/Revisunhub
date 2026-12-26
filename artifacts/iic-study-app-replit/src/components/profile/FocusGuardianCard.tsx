@@ -22,6 +22,7 @@ import { FocusGuardianStep2Panel } from './FocusGuardianStep2Panel';
 import {
   FOCUS_GUARDIAN_UPDATED_EVENT,
   pushNativeFocusConfig,
+  readRoutineBreakState,
   readStep2Config,
   writeStep2Config,
 } from '../../utils/focusGuardianBridge';
@@ -29,6 +30,7 @@ import {
 interface FocusGuardianCardProps {
   userId?: string;
   isLight: boolean;
+  isAdmin?: boolean;
   onToast?: (message: string, type?: 'SUCCESS' | 'ERROR' | 'INFO') => void;
 }
 
@@ -200,6 +202,7 @@ type PinModalMode = 'SETUP' | 'CHANGE' | 'VERIFY_STOP' | 'VERIFY_UNPIN' | 'VERIF
 export const FocusGuardianCard: React.FC<FocusGuardianCardProps> = ({
   userId,
   isLight,
+  isAdmin = false,
   onToast,
 }) => {
   const [state, setState] = useState<FocusGuardianState>(() => readStoredState(userId));
@@ -402,7 +405,11 @@ export const FocusGuardianCard: React.FC<FocusGuardianCardProps> = ({
     state.strictLockActive && state.strictUnlockAtMs
       ? Math.max(0, state.strictUnlockAtMs - nowMs)
       : 0;
-  const isProtected = state.sessionActive || state.strictLockActive;
+  const step2Cfg = readStep2Config(userId);
+  const routineBrk = readRoutineBreakState(userId);
+  const autoFocusEngaged =
+    (step2Cfg.autoDailyFocusEnabled || step2Cfg.focusModeEnabled) && !routineBrk.allRoutineDoneToday;
+  const isProtected = state.sessionActive || state.strictLockActive || autoFocusEngaged;
   const focusMinutesToday = Math.floor(dailyStats.focusedSeconds / 60);
 
   // Actions
@@ -688,6 +695,10 @@ export const FocusGuardianCard: React.FC<FocusGuardianCardProps> = ({
                     ? '12h Locked'
                     : state.sessionActive
                     ? 'Active'
+                    : routineBrk.allRoutineDoneToday
+                    ? 'Unlocked'
+                    : autoFocusEngaged
+                    ? 'Auto-ON'
                     : 'Ready'}
                 </span>
               </div>
@@ -1005,6 +1016,7 @@ export const FocusGuardianCard: React.FC<FocusGuardianCardProps> = ({
             <FocusGuardianStep2Panel
               userId={userId}
               isLight={isLight}
+              isAdmin={isAdmin}
               onToast={onToast}
               strictLockActive={state.strictLockActive}
               strictRemainingMs={strictRemainingMs}

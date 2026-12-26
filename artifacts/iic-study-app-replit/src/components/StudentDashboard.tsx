@@ -26,6 +26,7 @@ import { StudentLevelPage } from "./StudentLevelPage";
 import { TopBarRow2XpBar } from "./TopBarRow2XpBar";
 import { UserLevelBadge, UserNameTierBadge, UserBadgeGroup } from "./UserLevelBadge";
 import { FocusGuardianCard } from "./profile/FocusGuardianCard";
+import { pushNativeFocusConfig } from "../utils/focusGuardianBridge";
 import {
   User,
   Subject,
@@ -797,6 +798,10 @@ export const StudentDashboard: React.FC<Props> = ({
     window.addEventListener('nst-dark-theme-change', handler);
     return () => window.removeEventListener('nst-dark-theme-change', handler);
   }, []);
+
+  useEffect(() => {
+    void pushNativeFocusConfig(user?.id);
+  }, [user?.id]);
 
   useEffect(() => {
     const handleOpenEventsPage = () => {
@@ -17098,6 +17103,7 @@ export const StudentDashboard: React.FC<Props> = ({
                 <FocusGuardianCard
                   userId={user.id}
                   isLight={_light}
+                  isAdmin={user.role === 'ADMIN'}
                   onToast={(message, type) => showAlert(message, type || 'INFO')}
                 />
 
